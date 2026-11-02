@@ -108,3 +108,21 @@ for (const how of ['new', 'replace']) {
 test('a close after a failed write leaves alone a file saved since into the blocks it freed', { skip }, () => {
   assert.equal(runHarness('writefail', 'reuse'), 'write=-3 again=-1 close=-1 free=15,0 files=2 data=old other=new');
 });
+
+test('the exact open takes only those sizes, and nothing between them', { skip }, () => {
+  const sizes = {
+    174848: 'd64 35',
+    175531: 'd64 35',
+    175532: 'none',
+    180000: 'none',
+    196608: 'd64 40',
+    197376: 'd64 40',
+    349696: 'd71 70',
+    351062: 'd71 70',
+    819200: 'd81 80',
+    819201: 'none',
+    822400: 'd81 80',
+    1000000: 'none',
+  };
+  for (const [size, expected] of Object.entries(sizes)) assert.equal(runHarness('exact', size), expected, `${size} bytes`);
+});
