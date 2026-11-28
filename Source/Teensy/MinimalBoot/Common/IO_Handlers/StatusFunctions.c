@@ -209,13 +209,59 @@ FLASHMEM void SelectSerialStringBuf()
    StringOffset = 0;
 }
 
+//The Teensy cannot sense its RTC cell while it runs: the backup domain is fed from 3.3V
+//then, with a cell or without.  What it can know is whether that domain kept power
+//through the last power-off: SNVS_LPGPR0 lives there, so a magic left in it is still
+//there at the next power-on only with a working cell.
+//A USB flash ends in the same reset cause as a power-on, so a word in RAM2 tells the two
+//apart: RAM keeps it through any reset and loses it with the power.  A flash that follows
+//something overwriting that word (a heap grown to the top of RAM2, an extension lent all
+//of it) is taken for a power-on, and reads OK with no cell.
+#define RTCBackupMagic      0x52544300u //the verdict goes in the low byte
+#define RTCBackupRAMWord    (*(volatile uint32_t *)0x2027FF40) //a cache line of its own, directly below the extension fail record (VMHostABI.h)
+//The check runs about 5 seconds after startup.c restarts a clock whose backup was lost.
+//Shorter than that and a lost backup reads as untested, as it does whenever main first
+//starts later than this after power-on (MinimalBoot ran an autolaunched cartridge first).
+//Longer, and this firmware's first start reads as lost on a board whose backup domain
+//first got power that recently.
+#define RTCBackupFreshSecs  60
+enum {rtcbUntested, rtcbHeld, rtcbLost};
+uint8_t RTCBackupState;
+
+FLASHMEM void RTCBackupCheck()
+{
+   uint32_t Kept = SNVS_LPGPR0;
+
+   if ((Kept & 0xffffff00) == RTCBackupMagic)
+   {
+      if ((SRC_SRSR & SRC_SRSR_IPP_RESET_B) && RTCBackupRAMWord != RTCBackupMagic) RTCBackupState = rtcbHeld;
+      else RTCBackupState = Kept & 0xff; //a reset with the power on says nothing new
+   }
+   //No magic: lost with the power, or never left (this firmware's first start, whatever the
+   //reset).  Only a backup lost on this boot has its clock just restarted, at startup.c's default.
+   else if (Teensy3Clock.get() - 1546300800u < RTCBackupFreshSecs) RTCBackupState = rtcbLost;
+
+   if (Kept != (RTCBackupMagic | RTCBackupState))
+   {
+      SNVS_LPCR |= SNVS_LPCR_GPR_Z_DIS; //SNVS_LPGPR0 reads back 0 without it
+      delay(2); //the bit crosses into the 32kHz backup domain, as SRTC_ENV does in the core's rtc_set
+      SNVS_LPGPR0 = RTCBackupMagic | RTCBackupState;
+   }
+   //Cleared so a later reset with the power on is not taken for a power-on.  Bit 8 alone
+   //clears on a 0; CrashReport's print reads it and bits 1-7 after this.
+   SRC_SRSR = (SRC_SRSR & SRC_SRSR_TEMPSENSE_RST_B) | SRC_SRSR_IPP_RESET_B;
+   RTCBackupRAMWord = RTCBackupMagic;
+   arm_dcache_flush((void *)&RTCBackupRAMWord, sizeof(uint32_t)); //RAM2 is cached, and a reset drops what has not been written through
+}
+
 //Builds into the caller's buffer.  The C64 reads SerialStringBuf one byte per access
 //from the ISR -- directory names are copied into it for that -- so a caller reached
 //from USB, asynchronously to the C64, must not build there: VersionInfoToken did, and a
 //companion app's version query landed in the middle of the file names on screen.
 FLASHMEM void MakeBuildInfo(char *Buf, size_t Size)
 {
-   snprintf(Buf, Size, "  FW: %s\r\n      %s, %s\r\n  Teensy: %luMHz  %.1fC  UID: %lu\r", strVersionNumber, __DATE__, __TIME__, (F_CPU_ACTUAL/1000000), tempmonGetTemp(), TR_ChipSerialNum());
+   snprintf(Buf, Size, "  FW: %s\r\n      %s, %s\r\n  Teensy: %luMHz  %.1fC  UID: %lu\r\n%s\r", strVersionNumber, __DATE__, __TIME__, (F_CPU_ACTUAL/1000000), tempmonGetTemp(), TR_ChipSerialNum(),
+      RTCBackupState == rtcbHeld ? PSTR("  RTC Batt: OK") : RTCBackupState == rtcbLost ? PSTR("  RTC Batt: not detected") : PSTR("  RTC Batt: cycle power to test"));
 
    //No clamp here, unlike MakeExtHostStr: this string is deliberately multi-line and
    //prints at column 0, so a 37 character cut would take most of it away.

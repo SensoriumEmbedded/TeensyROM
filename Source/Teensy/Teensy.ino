@@ -209,6 +209,7 @@ void setup()
    LatestSIDLoaded = (char*)malloc(MaxPathLength); //Last loaded Source/SID path/filename
    BigBuf = (uint32_t*)malloc(BigBufSize*sizeof(uint32_t));
 
+   RTCBackupCheck();
    char BuildInfo[sizeof SerialStringBuf];
    MakeBuildInfo(BuildInfo, sizeof BuildInfo);
    Serial.printf("\n%s\n%s is on-line\n", BuildInfo, strVersionNumber);

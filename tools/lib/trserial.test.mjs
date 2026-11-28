@@ -43,6 +43,15 @@ test('MinimalBoot answering is told apart from the full firmware', () => {
   assert.equal(boardKind(info.version), 'tr-plus');
 });
 
+// The full firmware's reply with its RTC battery line (MakeBuildInfo in StatusFunctions.c).
+const WITH_RTC = '\xcc\x64\n  FW: TeensyROM+ v0.9.0.1\r\n      Nov 25 2026, 22:19:52\r\n  Teensy: 816MHz  47.9C  UID: 19277260\r\n' +
+  '  RTC Batt: not detected\r\n  C64  NTSC Vid  60 Hz\n  Boot: complete\n';
+
+test('the RTC battery line leaves the build, its date and the chip ID as they read without it', () => {
+  const { raw, ...info } = parseBanner(WITH_RTC);
+  assert.deepEqual(info, { version: 'TeensyROM+ v0.9.0.1', built: 'Nov 25 2026, 22:19:52', uid: '19277260', minimal: false });
+});
+
 test('no answer is all nulls', () => {
   const { raw, ...info } = parseBanner('');
   assert.deepEqual(info, { version: null, built: null, uid: null, minimal: false });

@@ -200,6 +200,7 @@ Retrieves firmware version and build information from the TeensyROM.
   FW: TeensyROM+ v0.7.2
       Jul 27 2026, 09:41:32
   Teensy: 816MHz  59.1C  UID: 19307720
+  RTC Batt: OK
   C128  NTSC Vid  60 Hz
   Boot: complete
 ```
@@ -211,7 +212,7 @@ Retrieves firmware version and build information from the TeensyROM.
   Teensy: 816MHz  59.1C  UID: 19307720
 ```
 
-**Handler:** Device acknowledges the token, then returns firmware version, build date, and Teensy clock speed/temperature as a formatted string. Full FW (only) appends a fourth line with the detected machine info (C64/C128, NTSC/PAL, TOD Hz), and a fifth with the menu's boot state, `Boot: in progress` or `Boot: complete` (see [Knowing When the Menu Has Booted](#knowing-when-the-menu-has-booted)).
+**Handler:** Device acknowledges the token, then returns firmware version, build date, and Teensy clock speed/temperature as a formatted string. Full FW (only) appends a fourth line with the RTC battery status (`RTC Batt:` then `OK`, `not detected` or `cycle power to test`; see Info: General in [General_Usage.md](General_Usage.md)), a fifth with the detected machine info (C64/C128, NTSC/PAL, TOD Hz), and a sixth with the menu's boot state, `Boot: in progress` or `Boot: complete` (see [Knowing When the Menu Has Booted](#knowing-when-the-menu-has-booted)). Find a line by its label, not by its position.
 
 A development build may carry more in the version than digits and dots: a build tag appends `-<tag>` (`FW: TeensyROM+ v0.9-pr65`), and a build from uncommitted sources ends the version with `*`. Read the version up to the first space or `(`, not as a number.
 

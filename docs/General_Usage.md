@@ -222,6 +222,7 @@
     * FW version and build date/time
     * Teensy clock speed and internal temperature
     * Unique Teensy hardware ID (also shown via the Version Info remote command — see [ControlComms.md](ControlComms.md))
+    * RTC Batt: whether the RTC battery kept the clock running through the last power-off — `OK`, `not detected`, or `cycle power to test` (not powered off and on yet since this firmware was installed). The battery can't be checked while the power is on, so a newly fitted one reads `OK` only after the next power-off with it in place.
     * Detected C64/128 clock rates (PAL/NTSC and CIA TOD) — handy for confirming what machine video/mains power standard the TR sees
 
 ### 8. Info: Ethernet

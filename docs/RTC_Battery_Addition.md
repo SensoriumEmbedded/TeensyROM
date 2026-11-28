@@ -30,6 +30,7 @@ The TeensyROM+ (v0.4) has a built-in battery holder for a CR1225 coin cell, but 
     * Go to the settings menu (F8), press "6" for the Time Format/Real Time Clock page, then press "c" to Synch RTC via Ethernet and set the RTC time
     * Adjust the time zone to your area using b/B
     * Ethernet cable is no longer needed for time synch, the time will be retained through future power cycles.
+    * To confirm the battery is working, power off and back on, then check the `RTC Batt` line on the Info: General settings page (see [General Usage](General_Usage.md)). It shows `not detected` on the first power-up after a battery is installed or replaced, and `OK` from the next power-up on.
 
     If you find a better battery holder or storage method, please [let me know](mailto:travis@sensoriumembedded.com).
     <br>    Thank you!
