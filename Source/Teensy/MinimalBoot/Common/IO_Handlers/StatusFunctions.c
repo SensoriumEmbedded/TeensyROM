@@ -1536,7 +1536,7 @@ void (*StatusFunction[])() = //match RegStatusTypes order
    &ShowExtPackages,     // rsShowExtPackages
    &DeleteFileCheck,     // rsDeleteFileCheck
    &DeleteSelectedFile,  // rsDeleteFile
-   &PlaySidInHost,       // rsPlaySidInHost
+   &PlaySidInHost,       // rsOpenInHost
 };
 static_assert(sizeof(StatusFunction) / sizeof(StatusFunction[0]) == rsNumStatusTypes,
               "StatusFunction[] / RegStatusTypes count mismatch");

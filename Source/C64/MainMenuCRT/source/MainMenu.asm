@@ -802,7 +802,7 @@ PlaySidInHost:
    jsr PrintBanner ;clear screen for messaging
    lda TblEscC+EscNameColor
    sta $0286  ;set text color
-   lda #rCtlPlaySidInHostWAIT
+   lda #rCtlOpenInHostWAIT
    sta wRegControl+IO1Port
    jsr WaitForTRDots ;returns only when the TR refused, after showing its message
    jsr IRQEnable  ;background SID carries on as it was: a refusal is not a failed load
