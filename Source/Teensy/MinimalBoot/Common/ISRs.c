@@ -143,6 +143,66 @@ FASTRUN void isrExtResetDetect()
    __attribute__((always_inline)) inline void SnoopTap_ImmediateAssert() {}
 #endif
 
+#ifdef DbgDoubleSample
+   #if !defined(Dbg_SerTimChg) || defined(MinimumBuild)
+      #error DbgDoubleSample is read with serial tq, which only the main image has, among its Dbg_SerTimChg commands
+   #endif
+   // A first read taken before the bus settled differs from a second one taken after it: a count above
+   // zero says the knob that timed the first read is below its edge.  Every line this adds runs after
+   // the read it checks, and each compares against values isrPHI2 already holds at that point: keeping
+   // the raw first read alive to the end of the cycle moved the prologue, and every read with it.
+   #define nS_DblSampleHi   300  // from Phi2 rising: past nS_DataSetup, where a write already relies on the selects
+   #define nS_DblSampleMax  470  // from Phi2 rising: a second read later than this belongs to another cycle
+   #define nS_DblSampleLo    50  // past nS_VICStart in a VIC cycle that drove nothing: time for a late /ROMH to show
+   #define GP9_DblSelMask   (CORE_PIN2_BITMASK | CORE_PIN3_BITMASK | CORE_PIN4_BITMASK | CORE_PIN5_BITMASK)  // IO1, IO2, ROML, ROMH
+   volatile uint32_t DblCycles[2];     // cycles compared: Phi2 high (the selects' compare), the VIC's half
+   volatile uint32_t DblAddrCount[2];  // Phi2 high, address or R/W changed: BA low (the VIC's fetch, or the CPU about to halt), BA high
+   volatile uint32_t DblSelCount;      // Phi2 high, a select changed
+   volatile uint32_t DblVicCount;      // the VIC's half: /ROMH changed, or an address line the fetch uses
+   volatile uint32_t DblBits[4];       // every line that changed, OR'd, as GPIO6 and GPIO9 bits: Phi2 high, then the VIC's half
+
+   // Right after the selects' read, so the second read comes at nS_PLAprop: leave that knob at its
+   // default while nS_RWnReady is swept.
+   __attribute__((always_inline)) inline void DblSample_Addr(uint16_t Address, bool R_Wn, uint32_t GPIO_9)
+   {
+      uint32_t Again = ReadGPIO6;
+      uint32_t Bus = ((uint32_t)(GP6_Address(Again) ^ Address) << CORE_PIN19_BIT) | ((bool)GP6_R_Wn(Again) != R_Wn ? CORE_PIN0_BITMASK : 0);
+      // an entry late enough to find Phi2 low, or /DMA down, had no cycle of the C64's to read
+      if (Bus && GP6_Phi2(Again) && DMA_State == DMA_S_DisableReady)
+      {
+         DblAddrCount[GP9_BA(GPIO_9) ? 1 : 0]++;
+         DblBits[0] |= Bus;
+      }
+   }
+   __attribute__((always_inline)) inline void DblSample_Sel(uint32_t GPIO_9)
+   {
+      if (DMA_State != DMA_S_DisableReady) return;
+      WaitUntil_nS(nS_DblSampleHi);
+      uint32_t Sel = (ReadGPIO9 ^ GPIO_9) & GP9_DblSelMask;
+      // Phi2 is read after the selects, so still high here covers their read too.  A handler that ran a DMA of
+      // its own returns with Phi2 low; one that ran into the next cycle is past nS_DblSampleMax.
+      if (!GP6_Phi2(ReadGPIO6) || (ARM_DWT_CYCCNT - StartCycCnt) > nSToCyc(nS_DblSampleMax)) return;
+      DblCycles[0]++;
+      if (Sel) { DblSelCount++; DblBits[1] |= Sel; }
+   }
+   __attribute__((always_inline)) inline void DblSample_Vic(uint16_t Address, uint32_t GPIO_9)
+   {
+      if (GP9_ROMH(GPIO_9)) WaitUntil_nS(nS_VICStart + nS_DblSampleLo);
+      uint32_t Sel = (ReadGPIO9 ^ GPIO_9) & CORE_PIN5_BITMASK;
+      uint32_t Again = ReadGPIO6;
+      if (GP6_Phi2(Again) || DMA_State != DMA_S_DisableReady) return;  // Phi2 has risen: the VIC's address is gone
+      uint32_t Bus = (uint32_t)(GP6_Address(Again) ^ Address) << CORE_PIN19_BIT;
+      DblCycles[1]++;
+      if (Sel | (Bus & (0x1FFF << CORE_PIN19_BIT))) DblVicCount++;  // the fetch indexes ROMH with A0-A12
+      DblBits[2] |= Bus;
+      DblBits[3] |= Sel;
+   }
+#else
+   __attribute__((always_inline)) inline void DblSample_Addr(uint16_t, bool, uint32_t) {}
+   __attribute__((always_inline)) inline void DblSample_Sel(uint32_t) {}
+   __attribute__((always_inline)) inline void DblSample_Vic(uint16_t, uint32_t) {}
+#endif
+
 void DMAWaitAssertReady()
 {
    WaitUntil_nS(nS_DMAAssert); 
@@ -208,6 +268,7 @@ FASTRUN void isrPHI2()
    uint32_t GPIO_9 = ReadGPIO9; //Now read the derived signals
    SnoopTap_Stamp(SnoopG9At);
    SnoopTap_LateDecode(Address, R_Wn);
+   DblSample_Addr(Address, R_Wn, GPIO_9);
 
    if (!GP9_ROML(GPIO_9)) //ROML: 8000-9FFF address space, *usually* read only
    {
@@ -244,6 +305,7 @@ FASTRUN void isrPHI2()
    
    if (IOHandler[CurrentIOHandler]->CycleHndlr != NULL) IOHandler[CurrentIOHandler]->CycleHndlr(R_Wn);
    SnoopTap_AfterHandlers(R_Wn);
+   DblSample_Sel(GPIO_9);
 
    
    if (EmulateVicCycles || DMA_State > DMA_S_BeginStartStates)
@@ -318,6 +380,7 @@ FASTRUN void isrPHI2()
          {
             if (HIROM_Image!=NULL) DataPortWriteWaitVIC(HIROM_Image[Address & 0x1FFF]); //uses nS_VICDHold hold time
          } 
+         DblSample_Vic(Address, GPIO_9);
       }
    }
    

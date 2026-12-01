@@ -527,6 +527,26 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                GetDigits(3, &nS_KSenseSample);
                break;
          #endif
+         #ifdef DbgDoubleSample
+            case 'q': //double-sample counts since the last tq, then cleared (a count landing between the two is dropped)
+            {
+               uint32_t Cyc[2] = {DblCycles[0], DblCycles[1]}, Addr[2] = {DblAddrCount[0], DblAddrCount[1]};
+               uint32_t Sel = DblSelCount, Vic = DblVicCount, Bits[4] = {DblBits[0], DblBits[1], DblBits[2], DblBits[3]};
+               for (uint8_t Num = 0; Num < 2; Num++)
+               {
+                  DblCycles[Num] = 0;
+                  DblAddrCount[Num] = 0;
+               }
+               for (uint8_t Num = 0; Num < 4; Num++) DblBits[Num] = 0;
+               DblSelCount = 0;
+               DblVicCount = 0;
+               CmdChannel->printf(PSTR("DblSample addr: changed %lu (BA low) %lu (BA high), lines %08lx\n"), Addr[0], Addr[1], Bits[0]);
+               CmdChannel->printf(PSTR("DblSample sel:  changed %lu of %lu cycles, lines %08lx\n"), Sel, Cyc[0], Bits[1]);
+               CmdChannel->printf(PSTR("DblSample VIC:  changed %lu of %lu cycles, addr lines %08lx, sel lines %08lx\n"),
+                  Vic, Cyc[1], Bits[2], Bits[3]);
+               break;
+            }
+         #endif
             case 'd': //Set Defaults
             {  //match what detection would have set, or a sweep resumes from the wrong standard's values
                SetVideoStdTiming(); //MaxAdj and the DMA setup/hold set
