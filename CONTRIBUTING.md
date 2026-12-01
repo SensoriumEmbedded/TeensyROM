@@ -131,7 +131,9 @@ A quick check that saves a review round:
   hardware later.
 - Write commit messages that explain *why*, not just what (see `git log` for the house
   style — e.g. "Fix RR38 freeze-bit set logic and remove no-op special-button stubs" rather
-  than "update IOH_RetroReplay.c").
+  than "update IOH_RetroReplay.c"). Start the subject with the area: `firmware:`,
+  `c64:`, `tools:`, `docs:`, `test:`, `ci:`, and `firmware-dbg:` for firmware that only a
+  `Dbg_*` define compiles in, so a reader can tell from the log what the release images carry.
 - If your change touches the shared cartridge register map, edit only
   `Source/Teensy/MinimalBoot/Common/Menu_Regs.h`. `npm run build:c64` regenerates
   `Source/C64/MainMenuCRT/source/Menu_Regs.i` from it, overwriting any hand edit, and the
