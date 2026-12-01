@@ -347,7 +347,8 @@ FASTRUN void SampleStoreWatch(uint16_t Address, bool R_Wn)
 }
 
 // The watch takes fBusSnoopLate, which isrPHI2 calls after the handlers, so it runs beside whatever holds
-// fBusSnoop.  Masked so isrPHI2 never sees the new address with the old watch state.
+// fBusSnoop, except on a cycle that holder takes: isrPHI2 leaves before the slot.  Masked so isrPHI2 never
+// sees the new address with the old watch state.
 MASKEDRUN void SampleWatchStart(uint16_t Address)
 {
    __disable_irq();
