@@ -155,9 +155,9 @@ FASTRUN void isrExtResetDetect()
    #define nS_DblSampleMax  470  // from Phi2 rising: a second read later than this belongs to another cycle
    #define nS_DblSampleLo    50  // past nS_VICStart in a VIC cycle that drove nothing: time for a late /ROMH to show
    #define GP9_DblSelMask   (CORE_PIN2_BITMASK | CORE_PIN3_BITMASK | CORE_PIN4_BITMASK | CORE_PIN5_BITMASK)  // IO1, IO2, ROML, ROMH
-   volatile uint32_t DblCycles[2];     // cycles compared: Phi2 high (the selects' compare), the VIC's half
+   volatile uint32_t DblCycles[2];     // cycles compared: Phi2 high with no select low (the selects' compare), the VIC's half
    volatile uint32_t DblAddrCount[2];  // Phi2 high, address or R/W changed: BA low (the VIC's fetch, or the CPU about to halt), BA high
-   volatile uint32_t DblSelCount;      // Phi2 high, a select changed
+   volatile uint32_t DblSelCount;      // Phi2 high, a select low that was high at its read
    volatile uint32_t DblVicCount;      // the VIC's half: /ROMH changed, or an address line the fetch uses
    volatile uint32_t DblBits[4];       // every line that changed, OR'd, as GPIO6 and GPIO9 bits: Phi2 high, then the VIC's half
 
@@ -176,7 +176,11 @@ FASTRUN void isrExtResetDetect()
    }
    __attribute__((always_inline)) inline void DblSample_Sel(uint32_t GPIO_9)
    {
-      if (DMA_State != DMA_S_DisableReady) return;
+      // A cycle with a select low at its first read was served, and its handler has held the bus until just
+      // before Phi2 falls.  Reading again there, on top of the other two compares, made isrPHI2 late enough
+      // to break a cartridge that runs from ROMH with its VIC cycles served (Jupiter Lander, on a PAL C64C).
+      // A select that comes late is high at the first read, so it is still counted.
+      if (DMA_State != DMA_S_DisableReady || (~GPIO_9 & GP9_DblSelMask)) return;
       WaitUntil_nS(nS_DblSampleHi);
       uint32_t Sel = (ReadGPIO9 ^ GPIO_9) & GP9_DblSelMask;
       // Phi2 is read after the selects, so still high here covers their read too.  A handler that ran a DMA of
