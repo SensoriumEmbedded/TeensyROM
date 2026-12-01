@@ -409,7 +409,10 @@ const uint8_t OutputPins[] = {
                                  //       12/31/24 v0.6.4:      365 to 390 release build to accommodate all. Measurement show this is the max for staying within the Phi2 half cycle
                                  
 // Times from Phi2 falling:
-#define Def_nS_VICStart     215  //    delay from Phi2 falling to look for ROMH.  Too long or short will manifest as general screen noise (missing data) on ROMH games such as JupiterLander and RadarRatRace
+#define Def_nS_VICStart     220  //    delay from Phi2 falling to look for ROMH.  Too long or short will manifest as general screen noise (missing data) on ROMH games such as JupiterLander and RadarRatRace
+                                 //       12/1/26: 215 to 220. A C64C (PAL) fetches ROMH wrong at 208 and right from 210
+                                 //          (bus counters, vicrom's picture), so 215 left 7nS. The other machines' edges
+                                 //          sit at 193 and below; the late side is clean to 280 on the tightest (NTSC C64).
 #define Def_nS_VICDHold     370  //    On a C64 VIC cycle read, when to stop driving the data bus.  Higher breaks UltiMax carts on NTSC
 //DMA timing, from here through the NTSC C128 set: docs/Architecture/DMA-Phi2-Timing.md copies these values
 //   into per-cycle positions and a diagram - update it when they change
