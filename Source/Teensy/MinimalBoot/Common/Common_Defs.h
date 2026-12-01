@@ -503,23 +503,23 @@ uint32_t nS_KSenseSample = Def_nS_KSenseSample;
 extern volatile uint32_t SnoopDriveAt, SnoopReleaseAt, SnoopSampleAt, SnoopSampled;
 extern volatile bool SnoopReleasedOnFall;
 
-   #define SnoopTap_Stamp(At)   ((At) = ARM_DWT_CYCCNT)
-   __attribute__((always_inline)) inline void SnoopTap_Driven()
+   #define DbgSnoopTap_Stamp(At)   ((At) = ARM_DWT_CYCCNT)
+   __attribute__((always_inline)) inline void DbgSnoopTap_Driven()
    {
       SnoopDriveAt = ARM_DWT_CYCCNT;
       SnoopReleasedOnFall = false;
    }
-   __attribute__((always_inline)) inline void SnoopTap_ReleasedOnFall() { SnoopReleasedOnFall = true; }
-   __attribute__((always_inline)) inline void SnoopTap_Sampled(uint32_t GPIO7)
+   __attribute__((always_inline)) inline void DbgSnoopTap_ReleasedOnFall() { SnoopReleasedOnFall = true; }
+   __attribute__((always_inline)) inline void DbgSnoopTap_Sampled(uint32_t GPIO7)
    {
       SnoopSampleAt = ARM_DWT_CYCCNT;
       SnoopSampled = GPIO7;
    }
 #else
-   #define SnoopTap_Stamp(At)
-   __attribute__((always_inline)) inline void SnoopTap_Driven() {}
-   __attribute__((always_inline)) inline void SnoopTap_ReleasedOnFall() {}
-   __attribute__((always_inline)) inline void SnoopTap_Sampled(uint32_t) {}
+   #define DbgSnoopTap_Stamp(At)
+   __attribute__((always_inline)) inline void DbgSnoopTap_Driven() {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_ReleasedOnFall() {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_Sampled(uint32_t) {}
 #endif
 
 __attribute__((always_inline)) inline void DataPortWriteWait(uint8_t Data)
@@ -534,17 +534,17 @@ __attribute__((always_inline)) inline void DataPortWriteWait(uint8_t Data)
    uint32_t RegBits = (Data & 0x0F) | ((Data & 0xF0) << 12);
    CORE_PIN10_PORTSET = RegBits;
    CORE_PIN10_PORTCLEAR = ~RegBits & GP7_DataMask;
-   SnoopTap_Driven();
+   DbgSnoopTap_Driven();
    
    //WaitUntil_nS(nS_DataHold);  
    uint32_t Cyc_DataHold = nSToCyc(nS_DataHold); //avoid calculating every time
    while((ARM_DWT_CYCCNT-StartCycCnt) < Cyc_DataHold)
       if(!GP6_Phi2(ReadGPIO6))
       {
-         SnoopTap_ReleasedOnFall();
+         DbgSnoopTap_ReleasedOnFall();
          break; //make sure Phi2 is still high, about 50nS of overshoot into VIC cycle if detected
       }
-   SnoopTap_Stamp(SnoopReleaseAt);
+   DbgSnoopTap_Stamp(SnoopReleaseAt);
    
 #ifdef Fab04_DataBufAlwaysEnabled
    SetDataPortDirIn; //set data ports back to inputs/default
@@ -592,7 +592,7 @@ __attribute__((always_inline)) inline uint8_t DataPortWaitRead()
 #endif
    WaitUntil_nS(nS_DataSetup);  //could poll Phi2 for falling edge...  only 30nS typ hold time
    uint32_t DataIn = ReadGPIO7;
-   SnoopTap_Sampled(DataIn);
+   DbgSnoopTap_Sampled(DataIn);
 #ifndef Fab04_DataBufAlwaysEnabled
    DataBufDisable;
    SetDataPortDirOut; //set data ports to outputs (default)

@@ -90,57 +90,57 @@ FASTRUN void isrExtResetDetect()
 
 #ifdef SnoopTapBuild
    // The late taps find the interrupted context above isrPHI2's SP, so these inline into it.
-   __attribute__((always_inline)) inline const uint32_t *SnoopTap_SP()
+   __attribute__((always_inline)) inline const uint32_t *DbgSnoopTap_SP()
    {
       uint32_t *SP;
       asm volatile("mov %0, sp" : "=r"(SP));
       return SP;
    }
-   __attribute__((always_inline)) inline void SnoopTap_Entry(uint32_t CycSinceLast)
+   __attribute__((always_inline)) inline void DbgSnoopTap_Entry(uint32_t CycSinceLast)
    {
       SnoopEntryAt = LastCycCnt;
       SnoopEntryGap = CycSinceLast;
       // StartDisable holds /DMA, and an auto-run transfer leaves it there for an entry late by the whole transfer.
       if (SnoopMarkBus && CycSinceLast > nSToCyc(nS_SnoopLateEntry) &&
           (DMA_State == DMA_S_DisableReady || DMA_State > DMA_S_StartDisable))
-         SnoopLateEntryTap(SnoopTap_SP());
+         SnoopLateEntryTap(DbgSnoopTap_SP());
    }
-   __attribute__((always_inline)) inline void SnoopTap_Access(uint16_t Address, bool R_Wn)
+   __attribute__((always_inline)) inline void DbgSnoopTap_Access(uint16_t Address, bool R_Wn)
    {
       SnoopPrevAccess = SnoopThisAccess;
       SnoopThisAccess = Address | (R_Wn ? 0x10000 : 0);
    }
-   __attribute__((always_inline)) inline void SnoopTap_LateDecode(uint16_t Address, bool R_Wn)
+   __attribute__((always_inline)) inline void DbgSnoopTap_LateDecode(uint16_t Address, bool R_Wn)
    {
       // The address, not GPIO9's IO selects: a decode late enough reads GPIO9 after Phi2 fell,
       // when the PLA has already released them.
       if ((Address & 0xFE00) == 0xDE00 && SnoopMarkBus && !GP6_Phi2(ReadGPIO6))
-         SnoopLateDecodeTap(Address, R_Wn, SnoopTap_SP());
+         SnoopLateDecodeTap(Address, R_Wn, DbgSnoopTap_SP());
    }
    // After the handlers: recording first holds back their answer, so a read of a page they
    // serve came back too late for the C64.
-   __attribute__((always_inline)) inline void SnoopTap_AfterHandlers(bool R_Wn)
+   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool R_Wn)
    {
       const uint16_t Address = SnoopThisAccess;
       if (SnoopHot[Address >> 8]) SnoopTap(Address, R_Wn);
    }
-   __attribute__((always_inline)) inline void SnoopTap_AsynchAssert()
+   __attribute__((always_inline)) inline void DbgSnoopTap_AsynchAssert()
    {
       // A timeout leaves DMACycleCount at DMA_TIMEOUT_CYCLES + 2; a bad line read can find it at + 1.
       if (SnoopMarkBus) SnoopAssertTap(DMA_State == DMA_S_StartAsynch_Wait_LWr ? SnoopAssertAfterWrite :
                                        DMACycleCount > DMA_TIMEOUT_CYCLES + 1 ? SnoopAssertTimeout : SnoopAssertBadLine);
    }
-   __attribute__((always_inline)) inline void SnoopTap_ImmediateAssert()
+   __attribute__((always_inline)) inline void DbgSnoopTap_ImmediateAssert()
    {
       if (SnoopMarkBus) SnoopAssertTap(SnoopAssertImmediate);
    }
 #else
-   __attribute__((always_inline)) inline void SnoopTap_Entry(uint32_t) {}
-   __attribute__((always_inline)) inline void SnoopTap_Access(uint16_t, bool) {}
-   __attribute__((always_inline)) inline void SnoopTap_LateDecode(uint16_t, bool) {}
-   __attribute__((always_inline)) inline void SnoopTap_AfterHandlers(bool) {}
-   __attribute__((always_inline)) inline void SnoopTap_AsynchAssert() {}
-   __attribute__((always_inline)) inline void SnoopTap_ImmediateAssert() {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_Entry(uint32_t) {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_Access(uint16_t, bool) {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_LateDecode(uint16_t, bool) {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool) {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_AsynchAssert() {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_ImmediateAssert() {}
 #endif
 
 #ifdef DbgDoubleSample
@@ -163,7 +163,7 @@ FASTRUN void isrExtResetDetect()
 
    // Right after the selects' read, so the second read comes at nS_PLAprop: leave that knob at its
    // default while nS_RWnReady is swept.
-   __attribute__((always_inline)) inline void DblSample_Addr(uint16_t Address, bool R_Wn, uint32_t GPIO_9)
+   __attribute__((always_inline)) inline void DbgDblSample_Addr(uint16_t Address, bool R_Wn, uint32_t GPIO_9)
    {
       uint32_t Again = ReadGPIO6;
       uint32_t Bus = ((uint32_t)(GP6_Address(Again) ^ Address) << CORE_PIN19_BIT) | ((bool)GP6_R_Wn(Again) != R_Wn ? CORE_PIN0_BITMASK : 0);
@@ -174,7 +174,7 @@ FASTRUN void isrExtResetDetect()
          DblBits[0] |= Bus;
       }
    }
-   __attribute__((always_inline)) inline void DblSample_Sel(uint32_t GPIO_9)
+   __attribute__((always_inline)) inline void DbgDblSample_Sel(uint32_t GPIO_9)
    {
       // A cycle with a select low at its first read was served, and its handler has held the bus until just
       // before Phi2 falls.  Reading again there, on top of the other two compares, made isrPHI2 late enough
@@ -189,7 +189,7 @@ FASTRUN void isrExtResetDetect()
       DblCycles[0]++;
       if (Sel) { DblSelCount++; DblBits[1] |= Sel; }
    }
-   __attribute__((always_inline)) inline void DblSample_Vic(uint16_t Address, uint32_t GPIO_9)
+   __attribute__((always_inline)) inline void DbgDblSample_Vic(uint16_t Address, uint32_t GPIO_9)
    {
       if (GP9_ROMH(GPIO_9)) WaitUntil_nS(nS_VICStart + nS_DblSampleLo);
       uint32_t Sel = (ReadGPIO9 ^ GPIO_9) & CORE_PIN5_BITMASK;
@@ -202,16 +202,16 @@ FASTRUN void isrExtResetDetect()
       DblBits[3] |= Sel;
    }
 #else
-   __attribute__((always_inline)) inline void DblSample_Addr(uint16_t, bool, uint32_t) {}
-   __attribute__((always_inline)) inline void DblSample_Sel(uint32_t) {}
-   __attribute__((always_inline)) inline void DblSample_Vic(uint16_t, uint32_t) {}
+   __attribute__((always_inline)) inline void DbgDblSample_Addr(uint16_t, bool, uint32_t) {}
+   __attribute__((always_inline)) inline void DbgDblSample_Sel(uint32_t) {}
+   __attribute__((always_inline)) inline void DbgDblSample_Vic(uint16_t, uint32_t) {}
 #endif
 
 void DMAWaitAssertReady()
 {
    WaitUntil_nS(nS_DMAAssert); 
    SetDMAAssert;
-   SnoopTap_AsynchAssert();
+   DbgSnoopTap_AsynchAssert();
    DMA_State = DMA_AutoRun ? DMA_S_TransferExecuting : DMA_S_TransferReady;
 }
 
@@ -234,7 +234,7 @@ FASTRUN void isrPHI2()
       #endif
    }
    
-   SnoopTap_Entry(CycSinceLast);
+   DbgSnoopTap_Entry(CycSinceLast);
 
 #ifdef DbgSignalIsrPHI2
    SetDebugAssert;
@@ -255,10 +255,10 @@ FASTRUN void isrPHI2()
    const uint32_t PLApropCyc = nSToCyc(nS_PLAprop);
    WaitUntil_nS(nS_RWnReady); 
    uint32_t GPIO_6 = ReadGPIO6; //Address bus and  R/*W are (almost) valid on Phi2 rising, Read now
-   SnoopTap_Stamp(SnoopG6At);
+   DbgSnoopTap_Stamp(SnoopG6At);
    uint16_t Address = GP6_Address(GPIO_6); //parse out address
    bool R_Wn = GP6_R_Wn(GPIO_6);  //parse read/write bit
-   SnoopTap_Access(Address, R_Wn);
+   DbgSnoopTap_Access(Address, R_Wn);
    
 #ifndef Fab04_DataBufAlwaysEnabled
    if (R_Wn) SetDataBufOut; //set data buffer direction (on pcb v0.3+)
@@ -276,9 +276,9 @@ FASTRUN void isrPHI2()
    
    while ((ARM_DWT_CYCCNT - StartCycCnt) < PLApropCyc);
    uint32_t GPIO_9 = ReadGPIO9; //Now read the derived signals
-   SnoopTap_Stamp(SnoopG9At);
-   SnoopTap_LateDecode(Address, R_Wn);
-   DblSample_Addr(Address, R_Wn, GPIO_9);
+   DbgSnoopTap_Stamp(SnoopG9At);
+   DbgSnoopTap_LateDecode(Address, R_Wn);
+   DbgDblSample_Addr(Address, R_Wn, GPIO_9);
 
    if (!GP9_ROML(GPIO_9)) //ROML: 8000-9FFF address space, *usually* read only
    {
@@ -317,8 +317,8 @@ FASTRUN void isrPHI2()
 #if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
    if (fBusSnoopLate != NULL) fBusSnoopLate(Address, R_Wn);
 #endif
-   SnoopTap_AfterHandlers(R_Wn);
-   DblSample_Sel(GPIO_9);
+   DbgSnoopTap_AfterHandlers(R_Wn);
+   DbgDblSample_Sel(GPIO_9);
 
    
    if (EmulateVicCycles || DMA_State > DMA_S_BeginStartStates)
@@ -372,7 +372,7 @@ FASTRUN void isrPHI2()
             case DMA_S_StartImmediate:
                WaitUntil_nS(nS_DMAAssert); 
                SetDMAAssert;
-               SnoopTap_ImmediateAssert();
+               DbgSnoopTap_ImmediateAssert();
                DMA_State = DMA_S_ActiveReady;
                return;
          }
@@ -393,7 +393,7 @@ FASTRUN void isrPHI2()
          {
             if (HIROM_Image!=NULL) DataPortWriteWaitVIC(HIROM_Image[Address & 0x1FFF]); //uses nS_VICDHold hold time
          } 
-         DblSample_Vic(Address, GPIO_9);
+         DbgDblSample_Vic(Address, GPIO_9);
       }
    }
    
