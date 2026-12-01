@@ -315,7 +315,7 @@ FLASHMEM bool HoldC64()
 #define DMA_SPANS_CEILING_mS  (C64SlicesMax * 5 + 1000)
 
 // The extension image includes this file but never reaches the store watch or locked slices,
-// and FASTRUN would put SampleStoreSnoop in its ITCM regardless, so they are main-image only.
+// and FASTRUN would put SampleStoreWatch in its ITCM regardless, so they are main-image only.
 #ifndef MinimumBuild
 // The sample store watch: every CPU write to SampleStoreAddr is counted against the time since
 // the one before it, so a host that knows the store's period can count the stores that did not
@@ -326,9 +326,9 @@ volatile bool SampleLockArmed, SampleHaveLast;
 volatile uint32_t SampleLastStoreCyc;
 volatile SampleWatchStats SampleStats;
 
-FASTRUN bool SampleStoreSnoop(uint16_t Address, bool R_Wn)
+FASTRUN void SampleStoreWatch(uint16_t Address, bool R_Wn)
 {
-   if (R_Wn || Address != SampleStoreAddr) return false;
+   if (R_Wn || Address != SampleStoreAddr) return;
    const uint32_t Now = StartCycCnt;
    if (SampleHaveLast)
    {
@@ -344,30 +344,23 @@ FASTRUN bool SampleStoreSnoop(uint16_t Address, bool R_Wn)
       SampleLockArmed = false;
       DMA_State = DMA_S_StartAsynch;
    }
-   return false;
 }
 
-// False when another user holds the single bus snoop slot, the way BusAnalysis declines it.  The
-// test is masked with the install because a C64 write to rCtlRunningPRG claims the slot from isrPHI2.
-MASKEDRUN bool SampleWatchStart(uint16_t Address)
+// The watch takes fBusSnoopLate, which isrPHI2 calls after the handlers, so it runs beside whatever holds
+// fBusSnoop.  Masked so isrPHI2 never sees the new address with the old watch state.
+MASKEDRUN void SampleWatchStart(uint16_t Address)
 {
    __disable_irq();
-   if (fBusSnoop != &SampleStoreSnoop && (fBusSnoop != NULL || PendingfBusSnoop != NULL))
-   {
-      __enable_irq();
-      return false;
-   }
-   if (fBusSnoop != &SampleStoreSnoop || SampleStoreAddr != Address) SampleHaveLast = false;
+   if (fBusSnoopLate != &SampleStoreWatch || SampleStoreAddr != Address) SampleHaveLast = false;
    SampleStoreAddr = Address;
-   fBusSnoop = &SampleStoreSnoop;
+   fBusSnoopLate = &SampleStoreWatch;
    __enable_irq();
-   return true;
 }
 
 MASKEDRUN void SampleWatchStop()
 {
    __disable_irq();
-   if (fBusSnoop == &SampleStoreSnoop) fBusSnoop = NULL;
+   if (fBusSnoopLate == &SampleStoreWatch) fBusSnoopLate = NULL;
    SampleLockArmed = SampleHaveLast = false;
    __enable_irq();
 }
@@ -570,7 +563,7 @@ struct DMAAutoRunJob
 // mid-transfer may have partly landed and is not counted.
 //
 // Locked, each slice starts on the cycle after a watched store (SampleWatchStart must have
-// succeeded) and GapuS is instead how long to wait for one.  The ISR runs the slice and releases
+// been called) and GapuS is instead how long to wait for one.  The ISR runs the slice and releases
 // the bus itself, since a round trip through thread mode costs more halt than the period allows.
 FLASHMEM bool WriteC64Spans(const C64Span *Spans, uint32_t Count, uint8_t *Payload, uint32_t SliceBytes, uint32_t GapuS,
                             uint32_t *Landed, bool Locked)

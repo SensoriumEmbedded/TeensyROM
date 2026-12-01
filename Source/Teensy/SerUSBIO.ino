@@ -1476,7 +1476,7 @@ FLASHMEM void WriteC64SpansCommand()
    // WriteC64Mem's reach.
    const C64SpansCheck Check = CheckC64Spans(Spans + First, Count - First, Head[1], 0x10000, &Total);
    if (Check != C64SpansCheck::OK) return RefuseSpans(Why[(int)Check], 0, Began);
-   if (Locked && !SampleWatchStart(Spans[0].Addr)) return RefuseSpans("Bus snoop in use", 0, Began);
+   if (Locked) SampleWatchStart(Spans[0].Addr);
    DMAStage Stage(Total);
    if (!Stage.Buf) return RefuseSpans("No memory to stage the payload", 0, Began);
    SendU16(AckToken);
@@ -1517,12 +1517,7 @@ FLASHMEM void SampleWatchCommand()
       return;
    }
    if (Mode == 0) SampleWatchStop();
-   else if (!SampleWatchStart(Addr))
-   {
-      SendU16(FailToken);
-      CmdChannel->println("Bus snoop in use");
-      return;
-   }
+   else SampleWatchStart(Addr);
    const SampleWatchStats Stats = SampleWatchTake();
    SendU16(AckToken);
    SendU32(Stats.Intervals);

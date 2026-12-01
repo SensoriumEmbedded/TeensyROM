@@ -250,6 +250,9 @@ FASTRUN void isrPHI2()
    }
 #endif
 
+   // Converted before the first wait, which absorbs it; after the GPIO6 read the conversion would
+   // delay the GPIO9 read.
+   const uint32_t PLApropCyc = nSToCyc(nS_PLAprop);
    WaitUntil_nS(nS_RWnReady); 
    uint32_t GPIO_6 = ReadGPIO6; //Address bus and  R/*W are (almost) valid on Phi2 rising, Read now
    SnoopTap_Stamp(SnoopG6At);
@@ -262,13 +265,16 @@ FASTRUN void isrPHI2()
    else SetDataBufIn;
 #endif
 
+   // Tight path from the GPIO6 read to the GPIO9 read: at the default values nS_PLAprop has already
+   // passed when its wait below is reached, so everything in between delays the GPIO9 read and the
+   // data drive.
    if (fBusSnoop != NULL) if (fBusSnoop(Address, R_Wn)) return;
    
 #ifdef Fab04_GlobalKernalReplace
    if (fKernRepl != NULL) if (fKernRepl(Address, R_Wn)) return;
 #endif
    
-   WaitUntil_nS(nS_PLAprop);
+   while ((ARM_DWT_CYCCNT - StartCycCnt) < PLApropCyc);
    uint32_t GPIO_9 = ReadGPIO9; //Now read the derived signals
    SnoopTap_Stamp(SnoopG9At);
    SnoopTap_LateDecode(Address, R_Wn);
@@ -308,6 +314,9 @@ FASTRUN void isrPHI2()
    }
    
    if (IOHandler[CurrentIOHandler]->CycleHndlr != NULL) IOHandler[CurrentIOHandler]->CycleHndlr(R_Wn);
+#if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
+   if (fBusSnoopLate != NULL) fBusSnoopLate(Address, R_Wn);
+#endif
    SnoopTap_AfterHandlers(R_Wn);
    DblSample_Sel(GPIO_9);
 

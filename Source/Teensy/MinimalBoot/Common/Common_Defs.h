@@ -199,6 +199,12 @@ volatile uint8_t DMA_State = DMA_S_DisableReady;
 volatile bool DMA_AutoRun = false;
 
 bool (*fBusSnoop)(uint16_t Address, bool R_Wn) = NULL;    //Bus snoop routine, return true to skip out of phi2 isr
+#if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
+// Late bus snoop routine: sees each cycle but cannot take it, so isrPHI2 calls it after the handlers.
+// Called through fBusSnoop, between the GPIO6 (address) and GPIO9 (derived signals) reads, the
+// sample store watch delayed the GPIO9 read and the data drive by about 30 nS.
+void (*fBusSnoopLate)(uint16_t Address, bool R_Wn) = NULL;
+#endif
 
 //PRG-load IO handler swap handshake (see HandshakeSnoop in IOH_TeensyROM.c):
 bool (*PendingfBusSnoop)(uint16_t Address, bool R_Wn) = NULL;  //staged by an IO handler's InitHndlr instead of touching fBusSnoop directly
@@ -389,7 +395,11 @@ const uint8_t OutputPins[] = {
                                  //       2/4/24: Jupiter Lander ship requires 135 on NTSC Reloaded MKII (via alterationx10) 
                                  //       12/14/24: C128 & C64C JL also needs this
                                  //       9/12/25: Removing non-delay (95nS) option in settings, set to 135nS (delayed)
-#define Def_nS_PLAprop      150  //    delay through PLA to decode address (IO1/2, ROML/H)
+#define Def_nS_PLAprop      178  //    delay through PLA to decode address (IO1/2, ROML/H)
+                                 //       12/1/26: 150 to 178. At 150 the wait had run out before it was reached, so the
+                                 //          selects were read about 168nS in, 2nS past a C64C's edge (PAL: wrong below 166).
+                                 //          Window across a C64, a C64C, a Kawari C64 and a C128, PAL and NTSC: 166 to 214
+                                 //          (an NTSC C64 drives IO2 data too late above 214).
 #define Def_nS_DataSetup    221  //    On a C64 write, when to latch data bus.
 #define Def_nS_DataHold     390  //    On a C64 read, when to stop driving the data bus
                                  //       02/01/24 v0.5.10+:    From 350 to 365 to accommodate prg load on NTSC Reloaded MKII (via alterationx10)

@@ -488,7 +488,7 @@ Smaller slices and longer gaps make the job slower: that 4 KiB took 6.3 mS as on
 
 **Locked to a sample store (flag `0x01`).** For a C64 playing samples from a timer NMI, the gap can be replaced by the player's own timing. With the flag set, the first span entry is `{ store address, 0 }` (the player's sample store, `$D418` for a `$D418` DAC) and is not written, and the gap byte becomes the longest wait for a store, in µs. Each slice then starts on the cycle after the C64 next writes that address, and runs and releases the bus from the interrupt handler, without the per-slice overhead above. Size the slice to the cycles the player leaves free between its store and the next timer underflow, and no halt ever covers an underflow. On an NTSC C64 with a 12 kHz NMI (85 cycles), a `$D418` player that stores 28 cycles after the underflow and needs 19 more cycles to return leaves 38 cycles: 33-byte slices lost no NMIs at any payload, against 5% of them for 1 KiB writes with `WriteC64Mem`, and carried 270–300 KiB/s for 1–2 KiB writes. A slice whose store has not come within the wait starts anyway, so a stopped player costs time, not a hung write.
 
-The flag needs at least one span after the store entry, and the store entry's length must be `0`. The store is watched with the board's one bus snoop: if another user holds it (a cartridge's handler), the command is refused with `Bus snoop in use`. A user that takes the snoop while a job is running leaves the remaining slices to time out and start unlocked. Firmware without the flag refuses every flagged header with `Flags must be 0`. A sender can therefore probe with the header `01 00 00 00`: firmware with the flag refuses it for its span count (`Want 1 to 64 spans`), and firmware without it with `Flags must be 0`. Either way no span list or payload is owed.
+The flag needs at least one span after the store entry, and the store entry's length must be `0`. The store has a watch of its own, so the flag works beside a cartridge's handler. Firmware without the flag refuses every flagged header with `Flags must be 0`. A sender can therefore probe with the header `01 00 00 00`: firmware with the flag refuses it for its span count (`Want 1 to 64 spans`), and firmware without it with `Flags must be 0`. Either way no span list or payload is owed.
 
 **Handler:** `WriteC64SpansCommand()`
  
@@ -502,7 +502,7 @@ Counts the C64's writes to one address, timing each against the one before it, a
 |---|---|
 | Receive | `SampleWatchToken` — `0x64F9` |
 | Receive | Mode (`0` = stop watching, `1` = watch), C64 address (Hi, Low) |
-| Send | `AckToken 0x64CC`; `FailToken 0x9B7F` and a line of text if another user holds the bus snoop, the mode is not `0` or `1`, or the mode and address did not arrive |
+| Send | `AckToken 0x64CC`; `FailToken 0x9B7F` and a line of text if the mode is not `0` or `1`, or the mode and address did not arrive |
 | Send | Intervals (4), interval ARM cycles (8), longest interval in ARM cycles (4), locked slices (4), unlocked slices (4), ARM cycles per second (4): Low byte first, all since the previous Sample Watch |
 
 Each call resets the counts. Watching again keeps the last store's time unless the address changes, so no interval is lost between two reads.
