@@ -168,7 +168,7 @@ struct VmManifest { char id[24],extension[32],module[32],client[32];uint32_t crc
 // same function, and a manifest it refuses fails the launch after the reboot ($12).
 VM_HOST_TEXT static bool vm_manifest_extensions(const char *list) {
     if(!*list||strlen(list)>=sizeof(VmManifest::extension))return false;
-    static const char protectedExtensions[][4]={"prg","crt","hex","p00","sid","kla","koa","ocp","pic","art","aas","hpi","txt","nfo","md","seq","d64","d71","d81","reu","trh"};
+    static const char protectedExtensions[][4]={"prg","crt","hex","p00","sid","kla","koa","ocp","pic","art","aas","hpi","txt","nfo","md","seq","d64","d71","d81","reu","zip","trh"};
     for(const char *p=list;*p;){
         char ext[8]{};
         const char *end=strchr(p,',');

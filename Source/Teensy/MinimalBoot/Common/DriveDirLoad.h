@@ -212,18 +212,20 @@ void FreeCrtChips();
       "d71",  rtD71,
       "d81",  rtD81,
       "reu",  rtFileREU,
+      "zip",  rtFileZip,
 #ifdef VM_EXTENSIONS_ENABLED
       "trh",  rtFileTRH,
 #endif
       //"c64",  rtFilePrg,  //makefile output, not always prg...
 };
 
-   // Item types above rtFilePrg that rewrite the Teensy instead of loading
-   // something for the C64. A file the user did not name -- nfcScan.ino picks
-   // one at random out of the directory a tag points at -- must never be one.
+   // Item types above rtFilePrg that write the Teensy or the drive instead of
+   // loading something for the C64. A file the user did not name -- nfcScan.ino
+   // picks one at random out of the directory a tag points at -- must never be one.
    inline bool IsDeviceWriteType(uint8_t ItemType)
    {
       return ItemType == rtFileHex
+          || ItemType == rtFileZip
 #ifdef VM_EXTENSIONS_ENABLED
           || ItemType == rtFileTRH
 #endif
