@@ -371,8 +371,12 @@ TR+, the GPIO6 read in `isrPHI2()` landed 166 or 176 nS after entry depending on
 build. The defaults tuned under it are raised by the old mean overshoot so they land
 where they were tuned (`Common_Defs.h`): `nS_RWnReady` +8 and `nS_DataSetup` +1,
 measured with the snoop tap's cycle timing; `nS_PLAprop` measured no shift;
-`nS_VICStart` and `nS_VICDHold` +5, half the old pass, not measured. `nS_DMAAssert` is unchanged: the
-assert lands about 108 nS after the falling edge at any value of 40 or lower.
+`nS_VICStart` and `nS_VICDHold` +5, half the old pass, not measured. `nS_DMAAssert` is unchanged. In
+`isrPHI2()`'s DMA states its wait has run out when it is reached, so the assert lands about 108 nS
+after the falling edge at any value of 40 or lower; in `DirectREU()` (`IOH_REU.c`) and `KDS_Begin()`
+(`IOH_KernalReplace.c`) `StartCycCnt` is latched right before the wait, so there it is live and now
+exits up to about 12 nS earlier. The windows measured on the new wait, and the two values moved
+since (`nS_PLAprop` 178, `nS_VICStart` 220), are in [Timing-Margins.md](Timing-Margins.md).
 
 ### 10. `ExpPortDMA()` doesn't force off active IO Handlers before testing `[Closed — not a bug]`
 Initial read: entry to `ExpPortDMA()` ([StatusFunctions.c:845-851](../../Source/Teensy/MinimalBoot/Common/IO_Handlers/StatusFunctions.c)) never touches `CurrentIOHandler`, so whatever handler was active before the diagnostic started would stay live and could cross-talk with the test's own bus activity.
