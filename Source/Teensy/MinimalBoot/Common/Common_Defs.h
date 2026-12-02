@@ -391,10 +391,17 @@ const uint8_t OutputPins[] = {
 //   mean of that overshoot, so they land where they were tuned: RWnReady +8 and DataSetup +1, measured on an
 //   NTSC C64 (Kawari) + TR+; PLAprop measured no shift; VICStart and VICDHold +5, half the old ~12 nS pass, unmeasured.
 // Times from Phi2 rising (interrupt start):
-#define Def_nS_RWnReady     143  //    Phi2 rise to RWn valid.  
+#define Def_nS_RWnReady     135  //    Phi2 rise to RWn valid.  
                                  //       2/4/24: Jupiter Lander ship requires 135 on NTSC Reloaded MKII (via alterationx10) 
                                  //       12/14/24: C128 & C64C JL also needs this
                                  //       9/12/25: Removing non-delay (95nS) option in settings, set to 135nS (delayed)
+                                 //       12/1/26: 143 to 135. This read only has to leave nS_PLAprop room for the code between
+                                 //          the two reads: 34nS on a quiet bus, so at 143 the select read was the knob's by 1nS.
+                                 //          No edge of its own found: register reads beside host DMA jobs clean 119 to 149 on
+                                 //          five machines, the bus counters never saw the address or R/W change after the read.
+                                 //          Below about 80 the wait has run out when it is reached (snoop tap). With the REU's
+                                 //          $FF00 check in the bus snoop the stretch is 58 to 64nS and the select read lands 193
+                                 //          to 199, inside its window (earliest late edge 214); an inline check would fix that.
 #define Def_nS_PLAprop      178  //    delay through PLA to decode address (IO1/2, ROML/H)
                                  //       12/1/26: 150 to 178. At 150 the wait had run out before it was reached, so the
                                  //          selects were read about 168nS in, 2nS past a C64C's edge (PAL: wrong below 166).
