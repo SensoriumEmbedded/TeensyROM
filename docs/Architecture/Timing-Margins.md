@@ -72,13 +72,17 @@ serves all six:
 
 Reads the address and R/W signal. Too early and the bus still carries the last cycle's address;
 the plain TR also sets its data buffer direction from R/W here. One machine has shown an edge
-of this knob's own: on the C64 in NTSC, Jupiter Lander's ship is wrong at 63 and right from 85,
-50 nS under the release value.
+of this knob's own: on the C64 in NTSC, Jupiter Lander's ship is wrong at 71 and right from 75,
+60 nS under the release value; in the first minutes after power-on the same machine was right
+from 63 and wrong at 43, so the edge moves up as it warms.
 
-**The floor.** Below about 80 the wait has already run out when the ISR reaches it, so the
+**The floor.** Below some value the wait has already run out when the ISR reaches it, so the
 read lands at the end of the entry code (the cycle stamp, the late-entry check and two nS to
-cycles conversions) whatever the value says. The snoop tap found it by stepping the knob from
-60 to 0 and watching the read's time stop moving. A value is live only above it.
+cycles conversions) whatever the value says, and a value is live only above it. The snoop tap
+found the floor of its own build near 80 by stepping the knob from 60 to 0 and watching the
+read's time stop moving, but that build runs more code before the first wait than the release
+build does; on the release build the ship still changes between 43 and 63 and between 71 and
+75, so its floor is below 43.
 
 **Why 135.** This knob's job is to leave `nS_PLAprop` room for the code between the two
 reads, which takes about 34 nS on a quiet bus and 58 to 64 nS while the REU's `$FF00` check
