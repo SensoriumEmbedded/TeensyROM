@@ -8,7 +8,7 @@
 //   w OFFSET       an IO2 write of that byte
 //   job ADDR       a host DMA job is set up at ADDR, as SetUpDMA leaves it
 //   dma 0          prints the DMA job state: read, fixed address, start, length, count
-//   watch 0        another owner, such as the sample store watch, holds the bus snoop
+//   watch 0        another owner, such as BusAnalysis, holds the bus snoop
 //   snoop 0        prints "watch" while that owner still holds it, "none" or "other" if not
 //   at OFFSET      the REU offset a host write starts at
 //   fits LEN       prints "fits" or "refused" for a host write of LEN bytes there

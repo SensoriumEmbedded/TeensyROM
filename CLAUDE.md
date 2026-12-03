@@ -113,7 +113,9 @@ point `ARDUINO_CLI` at the primary checkout's
 `--out` under a short folder such as `C:/tr-build/`.
 
 **Commits** say why, not what, with an area prefix: `firmware:`, `c64:`,
-`tools:`, `docs:`, `test:`, `ci:`. One concern per commit.
+`tools:`, `docs:`, `test:`, `ci:`. A firmware change that lives only behind a
+`Dbg_*` define, so the release images do not carry it, is `firmware-dbg:`.
+One concern per commit.
 
 **Comments** say only what the code cannot: an external constraint (a timing
 margin, a register another file must match, a toolchain limit), or why

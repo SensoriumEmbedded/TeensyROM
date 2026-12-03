@@ -54,6 +54,7 @@
   // #define DbgCycAdjLog  //Logs ISR timing adjustments to BigBuf.
   // #define DbgSpecial    //Special case logging to BigBuf
   // #define DbgSnoopTap   //Records C64 cycles on chosen pages; serial SnoopTapToken sets the pages and takes them
+  // #define DbgDoubleSample //isrPHI2 reads the bus again later in each half cycle and counts what changed; serial tq (Dbg_SerTimChg) prints and clears
  
 //Debug HW signal enables: Recommend using only 1 at a time.
   // DbgMsgs_SW (above) includes LED/DBG signal control

@@ -20,8 +20,8 @@ uint8_t *DMA_Buffer;
 //These assume Fab04_DataBufAlwaysEnabled
 __attribute__((always_inline)) inline uint8_t DataPortWaitReadDMA()
 {  // for "normal" (non-VIC) C64 write cycles
-   //takes a little longer than the nS_DataSetup=220 non-DMA case, too soon = bad reads
-   WaitUntil_nS_fine(nS_DMADataSetup);
+   //takes a little longer than the nS_DataSetup non-DMA case, too soon = bad reads
+   WaitUntil_nS(nS_DMADataSetup);
    uint32_t DataIn = ReadGPIO7;
    return ((DataIn & 0x0F) | ((DataIn >> 12) & 0xF0));
 }
@@ -35,7 +35,7 @@ __attribute__((always_inline)) inline void DataPortWriteWaitDMA(uint8_t Data)
    CORE_PIN10_PORTSET = RegBits;
    CORE_PIN10_PORTCLEAR = ~RegBits & GP7_DataMask;
 
-   WaitUntil_nS_fine(nS_DMADataHold);  // nS_DataHold = 390 (err), 470 OK, 430 OK(?)
+   WaitUntil_nS(nS_DMADataHold);  // nS_DataHold = 390 (err), 470 OK, 430 OK(?)
    //not checking Phi2 state due to tight timing and early in cycle call can cause early exit
 
    SetDataPortDirIn; //set data ports back to inputs/default
@@ -315,7 +315,7 @@ FLASHMEM bool HoldC64()
 #define DMA_SPANS_CEILING_mS  (C64SlicesMax * 5 + 1000)
 
 // The extension image includes this file but never reaches the store watch or locked slices,
-// and FASTRUN would put SampleStoreSnoop in its ITCM regardless, so they are main-image only.
+// and FASTRUN would put SampleStoreWatch in its ITCM regardless, so they are main-image only.
 #ifndef MinimumBuild
 // The sample store watch: every CPU write to SampleStoreAddr is counted against the time since
 // the one before it, so a host that knows the store's period can count the stores that did not
@@ -326,9 +326,9 @@ volatile bool SampleLockArmed, SampleHaveLast;
 volatile uint32_t SampleLastStoreCyc;
 volatile SampleWatchStats SampleStats;
 
-FASTRUN bool SampleStoreSnoop(uint16_t Address, bool R_Wn)
+FASTRUN void SampleStoreWatch(uint16_t Address, bool R_Wn)
 {
-   if (R_Wn || Address != SampleStoreAddr) return false;
+   if (R_Wn || Address != SampleStoreAddr) return;
    const uint32_t Now = StartCycCnt;
    if (SampleHaveLast)
    {
@@ -344,30 +344,24 @@ FASTRUN bool SampleStoreSnoop(uint16_t Address, bool R_Wn)
       SampleLockArmed = false;
       DMA_State = DMA_S_StartAsynch;
    }
-   return false;
 }
 
-// False when another user holds the single bus snoop slot, the way BusAnalysis declines it.  The
-// test is masked with the install because a C64 write to rCtlRunningPRG claims the slot from isrPHI2.
-MASKEDRUN bool SampleWatchStart(uint16_t Address)
+// The watch takes fBusSnoopLate, which isrPHI2 calls after the handlers, so it runs beside whatever holds
+// fBusSnoop, except on a cycle that holder takes: isrPHI2 leaves before the slot.  Masked so isrPHI2 never
+// sees the new address with the old watch state.
+MASKEDRUN void SampleWatchStart(uint16_t Address)
 {
    __disable_irq();
-   if (fBusSnoop != &SampleStoreSnoop && (fBusSnoop != NULL || PendingfBusSnoop != NULL))
-   {
-      __enable_irq();
-      return false;
-   }
-   if (fBusSnoop != &SampleStoreSnoop || SampleStoreAddr != Address) SampleHaveLast = false;
+   if (fBusSnoopLate != &SampleStoreWatch || SampleStoreAddr != Address) SampleHaveLast = false;
    SampleStoreAddr = Address;
-   fBusSnoop = &SampleStoreSnoop;
+   fBusSnoopLate = &SampleStoreWatch;
    __enable_irq();
-   return true;
 }
 
 MASKEDRUN void SampleWatchStop()
 {
    __disable_irq();
-   if (fBusSnoop == &SampleStoreSnoop) fBusSnoop = NULL;
+   if (fBusSnoopLate == &SampleStoreWatch) fBusSnoopLate = NULL;
    SampleLockArmed = SampleHaveLast = false;
    __enable_irq();
 }
@@ -570,7 +564,7 @@ struct DMAAutoRunJob
 // mid-transfer may have partly landed and is not counted.
 //
 // Locked, each slice starts on the cycle after a watched store (SampleWatchStart must have
-// succeeded) and GapuS is instead how long to wait for one.  The ISR runs the slice and releases
+// been called) and GapuS is instead how long to wait for one.  The ISR runs the slice and releases
 // the bus itself, since a round trip through thread mode costs more halt than the period allows.
 FLASHMEM bool WriteC64Spans(const C64Span *Spans, uint32_t Count, uint8_t *Payload, uint32_t SliceBytes, uint32_t GapuS,
                             uint32_t *Landed, bool Locked)
@@ -626,7 +620,7 @@ bool DMAByte(uint8_t *Data)
    if (DMA_FixC64Addr) RegAddrBits = (DMA_StartAddr << 16);
    else RegAddrBits = ((DMA_StartAddr+DMA_Count) << 16);
    
-   WaitUntil_nS_fine(nS_DMABAWait);
+   WaitUntil_nS(nS_DMABAWait);
    
    if (!GP9_BA(ReadGPIO9)) return false;  // bus not available, skip until it is
    
@@ -634,9 +628,7 @@ bool DMAByte(uint8_t *Data)
    CORE_PIN19_PORTCLEAR = ~RegAddrBits & GP6_AddrMask;
        
    //while(!GP6_Phi2(ReadGPIO6)); //Find phi2 rising
-   // The coarse WaitUntil_nS lands 9-20 nS late, by an amount each call site's code layout decides,
-   // and the window for a write on an NTSC C64 is about 25 nS wide: the late sites lost bytes.
-   WaitUntil_nS_fine(nS_DMASetup);
+   WaitUntil_nS(nS_DMASetup);
    //phi2 is about to go high..........................................................................      
    StartCycCnt = ARM_DWT_CYCCNT;
          
