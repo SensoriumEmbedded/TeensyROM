@@ -54,6 +54,7 @@ What gets built, and how, is `tools/c64-projects.json`; the format is described 
 | `SimpSwiftTerm` | Simple SwiftLink terminal program |
 | `TODCheck` | CIA Time-of-Day clock check utility |
 | `Minesweeper` | Minesweeper, played with a 1351 mouse in port 1, a joystick in port 2, or a USB mouse (from the TR menu, or with Special IO USB Mouse, GeoRAM or REU+USB Mouse/Disk) |
+| `PETSKEY` | PETSKEY: the C64 or C128 keyboard as a USB keyboard, through the USB Keyboard Special IO (the USB-only build of [PETSKEY Remote](https://github.com/wesbiggs/petskey-remote)'s C64 program; `source/gen/` is generated there) |
 | `TRCustomBasicCommands` | Custom TR BASIC command extensions (built with KickAssembler) |
 | `v1541Wrapper` | Virtual 1541 wrapper (not currently used by the firmware; its header is still kept current) |
 | `BASIC` | Standalone BASIC `.prg` utilities: nothing to assemble, each is converted to a header |
