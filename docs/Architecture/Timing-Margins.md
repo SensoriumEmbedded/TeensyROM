@@ -73,8 +73,7 @@ serves all six:
 Reads the address and R/W signal. Too early and the bus still carries the last cycle's address;
 the plain TR also sets its data buffer direction from R/W here. One machine has shown an edge
 of this knob's own: on the C64 in NTSC, Jupiter Lander's ship is wrong at 71 and right from 75,
-60 nS under the release value; in the first minutes after power-on the same machine was right
-from 63 and wrong at 43, so the edge moves up as it warms.
+60 nS under the release value.
 
 **The floor.** Below some value the wait has already run out when the ISR reaches it, so the
 read lands at the end of the entry code (the cycle stamp, the late-entry check and two nS to
