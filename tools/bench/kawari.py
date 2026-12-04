@@ -9,11 +9,13 @@
 Pushes the Kawari flasher's mailbox build (mailbox_flash.prg, from vicii-kawari's
 disks/util/flash) to the SD card, launches it, and serves each file it asks for
 from the image by DMA writes, reading its state and its KFLASH records by DMA
-reads. `board` prints what the flasher measured and leaves it waiting; `verify`
-compares the Kawari's flash with the image; `flash` runs the drive test, the
-flash and a full verify. Each KFLASH record is printed as it appears. Exits 0
-on RESULT PASS, and for `board` once the flasher waits for its op; a locked or
-unrecognized flash stops it first with RESULT FAIL, and exits 1.
+reads. `board` prints what the flasher measured; `verify` compares the Kawari's
+flash with the image; `flash` runs the drive test, the flash and a full verify.
+Each KFLASH record is printed as it appears, and the C64 is reset to the TR menu
+once the flasher has its result. Exits 0 on RESULT PASS, and for `board` once
+the flasher waits for its op; a locked or unrecognized flash stops it first with
+RESULT FAIL, and exits 1. The Kawari loads a new image only at power-up, so a
+flash takes effect at the next power cycle.
 
 The image is a release zip (its flash.d81, else its one D64), a .d81, a .d64, or
 a folder of plain files (info, i000, ...). A D64 set is several disks; given
@@ -292,14 +294,19 @@ def main(argv=None):
         tr.drain(LAUNCH_CHATTER)
         head = flasher.wait_for_start(before)
         if head[STATE] == DONE:
-            return 0 if head[RESULT] == PASS else 1
-        if args.op == 'board':
-            return 0
-        rate = Rate(flasher)
-        flasher.start(OPS[args.op], *expected)
-        result = flasher.run()
-        if args.poll_hard:
-            print(rate)
+            result = head[RESULT]
+        elif args.op == 'board':
+            result = PASS
+        else:
+            rate = Rate(flasher)
+            flasher.start(OPS[args.op], *expected)
+            result = flasher.run()
+            if args.poll_hard:
+                print(rate)
+        tr.reset()
+        tr.wait_for('F1 Teensy Mem', MENU_LIMIT)
+        if args.op == 'flash' and result == PASS:
+            print('The new image loads at the next power cycle.')
         return 0 if result == PASS else 1
 
 

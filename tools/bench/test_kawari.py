@@ -2,6 +2,8 @@
 """Tests for kawari.py: disk images built here, and the mailbox against a fake
 flasher that keeps the vicii-kawari flasher's side of the protocol. No hardware.
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -197,6 +199,90 @@ def flasher(fake, files, stall_limit=kawari.STALL_LIMIT):
     host = Flasher(fake, files, log=logged.append, clock=clock, sleep=clock.sleep,
                    stall_limit=stall_limit)
     return host, logged
+
+
+class FakeLink:
+    """The calls main() makes on a TeensyROM link. Until the launch the C64 is
+    at the TR menu, where the mailbox holds nothing."""
+
+    def __init__(self, fake):
+        self.fake, self.calls, self.launched = fake, [], False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def reset(self):
+        self.calls.append('reset')
+
+    def wait_for(self, phrase, timeout):
+        self.calls.append('menu')
+
+    def post(self, local, remote):
+        self.calls.append('post')
+
+    def launch(self, remote):
+        self.calls.append('launch')
+        self.launched = True
+
+    def drain(self, secs):
+        pass
+
+    def peek(self, addr, length, settle=0.3):
+        if not self.launched:
+            return bytes(length)
+        return self.fake.peek(addr, length)
+
+    def poke(self, addr, data, settle=0.3):
+        self.fake.poke(addr, data)
+        return True
+
+
+def run_main(fake, *argv):
+    link = FakeLink(fake)
+    with tempfile.TemporaryDirectory() as folder:
+        for name, data in (('info', INFO), ('i000', chunk(0))):
+            with open(os.path.join(folder, name), 'wb') as out:
+                out.write(data)
+        with mock.patch.dict(sys.modules, {'trlink': mock.Mock(Link=lambda: link)}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = kawari.main([argv[0], 'mailbox_flash.prg', folder, *argv[1:], '--poll-hard'])
+    return code, link.calls, out.getvalue().splitlines()
+
+
+class Session(unittest.TestCase):
+    def test_a_passing_flash_returns_to_the_menu_and_asks_for_a_power_cycle(self):
+        code, calls, lines = run_main(FakeFlasher(['info', 'i000']), 'flash')
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, ['reset', 'menu', 'post', 'launch', 'reset', 'menu'])
+        self.assertIn('power cycle', lines[-1])
+
+    def test_a_failed_run_returns_to_the_menu_without_asking_for_a_power_cycle(self):
+        code, calls, lines = run_main(FakeFlasher(['info'], result=FAIL), 'flash')
+        self.assertEqual(code, 1)
+        self.assertEqual(calls[-2:], ['reset', 'menu'])
+        self.assertFalse(any('power cycle' in line for line in lines))
+
+    def test_a_flasher_that_stops_before_its_op_returns_to_the_menu(self):
+        fake = FakeFlasher([], records=('KFLASH 1 RESULT FAIL LOCK=1',))
+        fake.done(FAIL)
+        code, calls, lines = run_main(fake, 'flash')
+        self.assertEqual(code, 1)
+        self.assertEqual(calls[-2:], ['reset', 'menu'])
+        self.assertFalse(any('power cycle' in line for line in lines))
+
+    def test_board_returns_to_the_menu_once_the_flasher_waits_for_its_op(self):
+        code, calls, lines = run_main(FakeFlasher([]), 'board')
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[-2:], ['reset', 'menu'])
+        self.assertFalse(any('power cycle' in line for line in lines))
+
+    def test_a_passing_verify_does_not_ask_for_a_power_cycle(self):
+        code, _, lines = run_main(FakeFlasher(['info', 'i000']), 'verify')
+        self.assertEqual(code, 0)
+        self.assertFalse(any('power cycle' in line for line in lines))
 
 
 class Mailbox(unittest.TestCase):
