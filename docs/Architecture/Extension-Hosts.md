@@ -32,7 +32,10 @@ turns a layout regression into a link error rather than a hang on hardware:
 | `SIZEOF(.bss.dma) == 0` | host globals landing in the guest's RAM2 arena |
 | `SIZEOF(.bss.extram) == 0` | a host that needs PSRAM, which the map does not reserve |
 
-Those hold for your host too, because your host is built with the same script.
+Those hold for your host too, because your host is built with the same script,
+unless it loads no modules and is built `--host-profile standalone` (see
+[A host that loads no modules](#a-host-that-loads-no-modules)). That keeps only the
+first assert and the last.
 
 The script also places the `.text` of the SdFat, SD and SPI libraries in flash
 rather than ITCM, which is what fits the stock host in 64 KiB. SdFat's SDIO
@@ -117,7 +120,9 @@ host that drives the bus should time PHI2 itself as well, as the stock host does
 ### 3. The record
 
 Your host is built `USB_DISABLED`, because the USB stack's buffers live in DMAMEM
-and collide with the guest RAM2 arena. So it has no serial, and a failure inside
+and collide with the guest RAM2 arena. (A standalone host may choose a USB type,
+but its serial is gone the moment it reboots to hand back, so the record is still
+how a failure reaches the menu.) So it has no serial, and a failure inside
 it is otherwise completely silent — from the couch it looks like "junk on screen,
 then the menu came back".
 
@@ -265,13 +270,35 @@ the whole command protocol is exposed to the LAN, unauthenticated.
 | PSRAM | none: not reserved by the map |
 | USB | none: the image is built `USB_DISABLED` |
 
-If you are not running modules, the ITCM and DTCM windows reserved for them are
-still reserved — the linker script is the same one. That is 96 KiB of ITCM (128
-with the default 64 KiB host budget) and
-192 KiB of DTCM your host cannot use, in exchange for a module ABI you are not
-using either. A host that will never load a module could generate a different
-script; nothing in the loader requires the module windows to exist, only that the
-image is linked for the slot and passes `vm_host_slot_valid`.
+## A host that loads no modules
+
+The table above is the default profile, `--host-profile modules`. A host that will
+never load a module builds with `--host-profile standalone` instead and gets back
+what the module map holds for modules:
+
+| | |
+|---|---|
+| DTCM | everything up to the stack, with no 16 KiB heap cap and no window at `0x20014000` |
+| RAM2 | 512 KiB, yours: the stock heap (`malloc`/`new`) and `DMAMEM` globals live here |
+| USB | your choice with `--host-usb <type>`, any `usb=` menu choice of the Teensy 4.1 core such as `serialmidi`; none without it. The host enumerates under the core's default names, or its own, never the menu firmware's |
+| USB host | the vendored `USBHost_t36` is compiled; include `"Common/USBHost_t36/USBHost_t36.h"`, never `<USBHost_t36.h>` |
+
+```
+node tools/build-firmware.mjs --target tr-plus --host-sketch <dir> \
+  --host-profile standalone --host-usb serialmidi
+```
+
+The slot, the descriptor, the boot protocol and the ITCM code budget are the same,
+so the package installs and launches like any other host. Publish no services in
+the descriptor (`services` 0, as `ExampleHost` does), so a module that asks for any
+is refused against it. One that asks for none still boots your host, which owns
+RAM2 and so never loads it: ignore the launch record or hand back to the menu.
+The image is built with `VM_HOST_STANDALONE` defined.
+
+The top 192 bytes of RAM2 still hold the RTC backup word, the failure record and
+`CrashReport`, which survive the reset back to the menu. The stock heap ends at the
+top of RAM2, so a heap grown to within those bytes overwrites them, as it would in
+any Teensy sketch.
 
 ## Running modules instead
 

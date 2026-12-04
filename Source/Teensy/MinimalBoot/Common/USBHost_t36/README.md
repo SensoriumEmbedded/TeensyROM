@@ -10,14 +10,14 @@ Compared with the copy bundled in 1.61, this one lacks CP2105 dual-serial suppor
 
 ## How it's wired in
 
-- Arduino compiles only a sketch's root and its `src/` folder, so the main sketch compiles this copy through one-line wrapper files, one per library `.cpp`, in `Source/Teensy/src/USBHost_t36/`. Each library file stays its own translation unit.
+- Arduino compiles only a sketch's root and its `src/` folder, so the main sketch compiles this copy through one-line wrapper files, one per library `.cpp`, in `Source/Teensy/src/USBHost_t36/`. Each library file stays its own translation unit. A second set in `Source/Teensy/MinimalBoot/StandaloneHost/src/USBHost_t36/`, which nothing compiles in place, is copied into a standalone extension host's `src/` by `tools/build-firmware.mjs --host-profile standalone`. Outside `src/` so that MinimalBoot and every other host link the same objects as before: ld orders its long-call veneers by input object, so even empty wrappers change their bytes. Both sets list the same files.
 - `Teensy.ino` includes `"MinimalBoot/Common/USBHost_t36/USBHost_t36.h"`, and `src/PN532/PN532_UHSU.h` includes `"../../MinimalBoot/Common/USBHost_t36/USBHost_t36.h"`.
 - Don't write `#include <USBHost_t36.h>` (or a bare `"USBHost_t36.h"`) anywhere in the tree. arduino-cli would then also compile Teensyduino's copy, and the link fails with multiple-definition errors.
 - To confirm this copy is the one in use:
   - **`npm run build:*`:** build with `--keep-work` and check that the build root's `main/libraries/` has no `USBHost_t36` folder. The vendored sources compile under `main/sketch/src/USBHost_t36/` instead.
   - **Arduino IDE:** with verbose compile output on, there should be no `Using library USBHost_t36` line.
 - Only the top-level `.cpp`/`.h` files and `utility/` are here, identical to upstream at `f943c4b` except for the one local modification listed below. `examples/` is left out: nothing builds them, and a wrapper for one would put it in the firmware.
-- **To use it in MinimalBoot:** add the same wrappers under `Source/Teensy/MinimalBoot/src/USBHost_t36/`, each wrapped in `#ifndef VM_HOST_PROFILE` like the NativeEthernet ones there (the extension host is built from the MinimalBoot tree), and include `"Common/USBHost_t36/USBHost_t36.h"`. Measure the build before and after: MinimalBoot must keep 24,000 bytes free for local variables, and the library's static objects cost RAM1 even before any USB code runs.
+- **To use it in MinimalBoot:** add the same wrappers under `Source/Teensy/MinimalBoot/src/USBHost_t36/`, each wrapped in `#if !defined(VM_HOST_PROFILE)` (the extension host is built from the MinimalBoot tree; a standalone host gets its own copy), and include `"Common/USBHost_t36/USBHost_t36.h"`. Measure the build before and after: MinimalBoot must keep 24,000 bytes free for local variables, and the library's static objects cost RAM1 even before any USB code runs.
 
 ## Updating or removing it
 

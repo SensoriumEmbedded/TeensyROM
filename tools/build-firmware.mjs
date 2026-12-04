@@ -41,6 +41,13 @@
 //   --host-code-kib 64|96  with --host-sketch only: how much ITCM the host's code may
 //            fill. The default, 64, is what the stock host is linked at. 96 lets a
 //            third-party host's code grow up to the module window at 0x18000.
+//   --host-profile modules|standalone  with --host-sketch only. The default, modules, is
+//            the memory map a host that loads modules needs. standalone is for a host that
+//            loads none: it owns RAM2 and the module DTCM window, gets the stock heap in
+//            RAM2, compiles the vendored USBHost_t36 (MinimalBoot/StandaloneHost/src), and
+//            is built with VM_HOST_STANDALONE.
+//   --host-usb <type>  with --host-profile standalone only: the teensy41 usb= menu choice
+//            the host enumerates as, such as serialmidi. Without it the host has no USB.
 //   --tag <name>  a special build. The name goes on the version string in every image
 //            ("TeensyROM+ v0.9-pr65" on the C64 banner and in the serial version reply) and
 //            into the output names (TeensyROM+_0.9-pr65_full.hex). Letters, digits, '.'
@@ -92,6 +99,7 @@ import { hostImageFromHex } from './build-host-package.mjs';
 import {
   minimalLinkerScript, mainLinkerScript, extensionLinkerScript, extensionBootdata, flashResidentLibraryAround, VM_EXTENSIONS_DEFINE,
   patchStartupForUsbDisabled, patchYieldForUsbDisabled, flashBudget, HOST_CODE_KIB, DEFAULT_HOST_CODE_KIB,
+  HOST_PROFILES, DEFAULT_HOST_PROFILE, HOST_USB_TYPES,
 } from './lib/extension-image.mjs';
 
 const TEENSY_CORE_VERSION = '1.61.0';
@@ -107,7 +115,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // HELLO and exited 0 for the same first-wins reason this scan was written to stop. That
 // file carries the reasoning; this one just says which arguments it takes.
 const { option, flag } = scanArgs(process.argv.slice(2), {
-  options: ['--target', '--out', '--arduino-data', '--arduino-user', '--host-sketch', '--host-code-kib', '--tag'],
+  options: ['--target', '--out', '--arduino-data', '--arduino-user', '--host-sketch', '--host-code-kib',
+    '--host-profile', '--host-usb', '--tag'],
   flags: [
     '--yes', '--force', '--keep-work', '--skip-teensy-build', '--skip-minimal-build',
     '--skip-combine', '--skip-extension-build', '--no-extensions', '--with-extensions', '--ccache',
@@ -166,6 +175,21 @@ if (hostCodeOption !== null && !HOST_CODE_KIB.map(String).includes(hostCodeOptio
   throw new Error('--host-code-kib must be 64 or 96');
 }
 const hostCodeKiB = hostCodeOption === null ? DEFAULT_HOST_CODE_KIB : Number(hostCodeOption);
+const hostProfile = option('--host-profile', DEFAULT_HOST_PROFILE);
+if (hostProfile !== DEFAULT_HOST_PROFILE && hostSketchOption === null) {
+  throw new Error('--host-profile requires an explicit --host-sketch: the stock host loads modules');
+}
+if (!HOST_PROFILES.includes(hostProfile)) {
+  throw new Error(`--host-profile must be one of ${HOST_PROFILES.join(', ')}`);
+}
+const hostUsb = option('--host-usb', null);
+if (hostUsb !== null && hostProfile !== 'standalone') {
+  throw new Error('--host-usb requires --host-profile standalone');
+}
+if (hostUsb !== null && !HOST_USB_TYPES.includes(hostUsb)) {
+  throw new Error(`--host-usb must be one of ${HOST_USB_TYPES.join(', ')}`);
+}
+const standaloneHost = hostProfile === 'standalone';
 if (hostSketchOption !== null && !withExtensions) {
   throw new Error(fab04Features
     ? '--host-sketch has nothing to build with --no-extensions'
@@ -174,7 +198,12 @@ if (hostSketchOption !== null && !withExtensions) {
 if (hostSketchOption !== null && skipExtensionBuild) {
   throw new Error('--host-sketch and --skip-extension-build contradict each other');
 }
-const hostSketch = path.resolve(hostSketchOption ?? path.join(root, 'Source/Teensy/VMBoot'));
+const stockHostSketch = path.join(root, 'Source/Teensy/VMBoot');
+const hostSketch = path.resolve(hostSketchOption ?? stockHostSketch);
+const stockHost = path.relative(stockHostSketch, hostSketch) === '';
+if (standaloneHost && stockHost) {
+  throw new Error('--host-profile standalone cannot build the stock host: it loads modules into the memory that profile gives away');
+}
 // A third-party host is built on its own. The firmware around it would be the stock one,
 // byte for byte, so building it again here only produces a second copy of the release hex
 // under a name that suggests the two belong together.
@@ -473,8 +502,8 @@ function build(name, { inoPath, fqbn, suffix, elfStem, ld, bootdata, usbType, ex
 
   const compileArgs = ['compile', '--fqbn', fqbn, '--build-path', buildDir, ...compilerPathProps,
     '--build-property', `build.flags.defs=${defs}`];
-  // The extension image needs USB fully off, which is not one of the core's
-  // `usb=` FQBN menu choices. The FQBN still says usb=serial; this wins.
+  // An extension image without USB needs it fully off, which is not one of the
+  // core's `usb=` FQBN menu choices. The FQBN still says usb=serial; this wins.
   if (usbType) compileArgs.push('--build-property', `build.usbtype=${usbType}`);
   compileArgs.push(inoPath);
 
@@ -597,8 +626,14 @@ if (withExtensions && !skipExtensionBuild) {
   for (const file of hostOverlay) {
     fs.copyFileSync(path.join(hostSketch, file), path.join(sketch, file));
   }
-  // Only this image builds with USB compiled out, so only its private core copy
-  // needs the two unguarded-USB fixes. Never applied to the installed core.
+  // Staged here rather than kept in MinimalBoot/src: ld orders its long-call veneers by
+  // input object, so even empty wrapper objects would reshuffle every other image's bytes.
+  if (standaloneHost) {
+    fs.cpSync(path.join(sketch, 'StandaloneHost/src'), path.join(sketch, 'src'), { recursive: true });
+  }
+  // Only this image can build with USB compiled out, so only its private core copy
+  // needs the two unguarded-USB fixes, which are #ifndef USB_DISABLED guards and
+  // change nothing for a host with USB. Never applied to the installed core.
   for (const [file, patch] of [['yield.cpp', patchYieldForUsbDisabled], ['startup.c', patchStartupForUsbDisabled]]) {
     const target = path.join(privateCore, file);
     write(target, patch(read(target)));
@@ -606,15 +641,15 @@ if (withExtensions && !skipExtensionBuild) {
 
   extensionImage = build('extension', {
     inoPath: path.join(sketch, hostEntryIno),
-    fqbn: 'teensy:avr:teensy41:usb=serial,speed=600,opt=o2std,keys=en-us',
+    fqbn: `teensy:avr:teensy41:usb=${hostUsb ?? 'serial'},speed=600,opt=o2std,keys=en-us`,
     elfStem,
-    ld: extensionLinkerScript(linkers, hostCodeKiB),
+    ld: extensionLinkerScript(linkers, hostCodeKiB, hostProfile),
     bootdata: extensionBootdata(linkers),
-    usbType: 'USB_DISABLED',
-    extraDefs: ' -DVM_HOST_PROFILE',
+    usbType: hostUsb === null ? 'USB_DISABLED' : undefined,
+    extraDefs: ' -DVM_HOST_PROFILE' + (standaloneHost ? ' -DVM_HOST_STANDALONE' : ''),
     // A third-party host's own code is its author's to place, but it compiles the shared
     // MinimalBoot sources too, and a mask of theirs inlined into its code still shows this way.
-    failOnFlashMasks: path.relative(path.join(root, 'Source/Teensy/VMBoot'), hostSketch) === '',
+    failOnFlashMasks: stockHost,
   });
 } else if (withExtensions) {
   console.log('\n[extension] Skipped (--skip-extension-build)');
