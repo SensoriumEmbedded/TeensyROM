@@ -4,10 +4,14 @@
 * Starts GEOS 64 from your own boot disk image on the SD card, with a USB mouse, and no disk drive.
   * GEOS itself is not included: you supply the disk image.
 * Runs on the TR and the TR+.
-* Plug a USB mouse into the TeensyROM's USB host port.
-  * It is not a 1351 mouse: only GEOS, with the TR mouse driver the TeensyROM adds, sees it.
-* Find it in the main menu: `F1` (Teensy Memory), then **Utilities**, then **GEOS 64**.
+* The USB mouse is not a 1351 mouse: only GEOS, with the TR mouse driver the TeensyROM adds, sees it.
 * On a C128, GEOS 128 starts the same way: see [GEOS 128 on the TeensyROM](GEOS128_Usage.md).
+
+## Starting GEOS 64
+1. Put your GEOS 64 boot disk image in `/GEOS64` on the SD card. See [SD card setup](#sd-card-setup).
+2. Plug a USB mouse into the TeensyROM's USB host port.
+3. On a TR+, set Special IO to `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
+4. In the main menu, press `F1` (Teensy Memory), open **Utilities**, and select **GEOS 64**.
 
 ## SD card setup
 * Make a folder named `/GEOS64` on the SD card.
