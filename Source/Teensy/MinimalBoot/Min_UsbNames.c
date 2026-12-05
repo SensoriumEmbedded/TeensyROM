@@ -4,11 +4,12 @@
 // image (Common/UsbNames.c), filled in at the same point, so both images present one
 // identical USB device.  Main's equivalent is StartupHooks.c.
 //
-// Every file in this folder is also built into the extension image, which has USB
-// compiled out and may define its own startup hooks, so all of it is left out there.
+// Every file in this folder is also built into the extension image, which may define
+// its own startup hooks, so all of it is left out there. A standalone host that has USB
+// must not enumerate under these names: the host apps would take it for the menu firmware.
 // Must stay a .c file (see UsbNames.c).
 
-#if !defined(USB_DISABLED)
+#if !defined(USB_DISABLED) && !defined(VM_HOST_PROFILE)
 
 #include "Common/UsbNames.c"
 

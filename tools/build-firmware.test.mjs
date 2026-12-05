@@ -42,6 +42,25 @@ test('custom host code budget cannot silently change the stock host', () => {
   }
 });
 
+test('the host profile and USB type cannot silently change the stock host', () => {
+  const host = ['--target', 'tr-plus', '--host-sketch', 'Source/Teensy/ExampleHost'];
+  assert.match(build('--target', 'tr-plus', '--host-profile', 'standalone').stderr,
+    /--host-profile requires an explicit --host-sketch/);
+  for (const stock of ['Source/Teensy/VMBoot', path.join(repoRoot, 'Source/Teensy/VMBoot/')]) {
+    assert.match(build('--target', 'tr-plus', '--host-sketch', stock, '--host-profile', 'standalone').stderr,
+      /--host-profile standalone cannot build the stock host/);
+  }
+  for (const value of ['none', 'Standalone', '']) {
+    assert.match(build(...host, '--host-profile', value).stderr, /--host-profile must be one of modules, standalone/);
+  }
+  assert.match(build(...host, '--host-usb', 'serialmidi').stderr, /--host-usb requires --host-profile standalone/);
+  assert.match(build(...host, '--host-profile', 'modules', '--host-usb', 'serialmidi').stderr,
+    /--host-usb requires --host-profile standalone/);
+  for (const value of ['disable', 'USB_MIDI_SERIAL', 'serial,speed=24']) {
+    assert.match(build(...host, '--host-profile', 'standalone', '--host-usb', value).stderr, /--host-usb must be one of serial,/);
+  }
+});
+
 test('extensions are refused on a target whose DMA cannot blank the screen', () => {
   const result = build('--target', 'tr', '--with-extensions');
   assert.equal(result.status, 1);
@@ -140,7 +159,9 @@ function stubSdk() {
   // endpoint0_transmit() and endpoint0_receive() hold the other four ENDPTPRIME read-modify-writes.
   fs.writeFileSync(path.join(core, 'usb.c'),
     '#include "debug/printf.h"\n' + STOCK_USB_C + '\tUSB1_ENDPTPRIME |= (1<<0);\n'.repeat(4));
-  fs.writeFileSync(path.join(core, 'usb_serial.c'), '#include "debug/printf.h"\n');
+  for (const file of ['usb_serial.c', 'usb_serial2.c', 'usb_seremu.c']) {
+    fs.writeFileSync(path.join(core, file), '#include "debug/printf.h"\n');
+  }
   return dir;
 }
 
@@ -192,7 +213,9 @@ test('the private core the firmware compiles against carries the USB register wi
     const runRoot = run.stdout.match(/Private build root: (.+)/)?.[1];
     assert.ok(runRoot, run.stdout);
     const privateCore = path.join(runRoot, `Arduino15/packages/teensy/hardware/avr/${coreVersion}/cores/teensy4`);
-    for (const file of ['usb.c', 'usb_serial.c']) {
+    // usb_serial2.c and usb_seremu.c compile only into a standalone host given a --host-usb
+    // type without the plain serial port, but they set USB1's GPTIMER registers all the same.
+    for (const file of ['usb.c', 'usb_serial.c', 'usb_serial2.c', 'usb_seremu.c']) {
       const patched = fs.readFileSync(path.join(privateCore, file), 'utf8');
       assert.match(patched, /#define IMXRT_USB1 \(\*usb1_regs_in_phi2_window\(\)\)/, file);
       assert.doesNotMatch(patched, /USB1_ENDPTPRIME \|=/, file);
@@ -395,6 +418,57 @@ test('a --host-sketch build compiles the host and neither firmware image', {
     assert.match(result.stdout, /\[extension\] Building/);
     assert.doesNotMatch(result.stdout, /\[(minimal|main)\] Building/);
     assert.match(result.stderr, /build\.flags\.defs/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// What the profile changes reaches the compile: the stub answers --show-properties with a
+// defs line, so the run gets as far as the extension compile, echoes its arguments into the
+// kept build root's log, and stops at the missing hex. The linker script it wrote, and the
+// USBHost_t36 wrappers staged into the host sketch, are there too.
+test('a standalone host compiles with its own USB type, its define and the stock heap', {
+  skip: process.platform === 'win32' && 'needs a shell script as a stand-in for arduino-cli',
+}, () => {
+  const dir = stubSdk();
+  const core = path.join(dir, `sdk/packages/teensy/hardware/avr/${coreVersion}/cores/teensy4`);
+  fs.writeFileSync(path.join(core, 'yield.cpp'), 'if (Serial.available()) serialEvent();\n');
+  fs.writeFileSync(path.join(core, 'startup.c'), '{\n\t\tusb_isr();\n}\n');
+  const cli = path.join(dir, 'arduino-cli');
+  fs.writeFileSync(cli, '#!/bin/sh\necho "$@"\necho build.flags.defs=-DSTUB\n', { mode: 0o755 });
+  const compile = (out, ...args) => {
+    const result = spawnSync(process.execPath, [script, '--target', 'tr-plus',
+      '--arduino-data', path.join(dir, 'sdk'), '--out', out,
+      '--host-sketch', path.join(repoRoot, 'Source/Teensy/ExampleHost'), ...args],
+      { encoding: 'utf8', timeout: 60_000, env: { ...process.env, ARDUINO_CLI: cli } });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /Hex file not found/);
+    const runRoot = path.join(out, fs.readdirSync(out).find((name) => name.startsWith('run-')));
+    const log = fs.readFileSync(path.join(runRoot, 'extension.log'), 'utf8');
+    const ld = fs.readFileSync(path.join(runRoot, `Arduino15/packages/teensy/hardware/avr/${coreVersion}/cores/teensy4/imxrt1062_t41.ld`), 'utf8');
+    const usbHost = fs.existsSync(path.join(runRoot, 'host/ExampleHost/src/USBHost_t36/ehci.cpp'));
+    return { log, ld, usbHost };
+  };
+  try {
+    const stock = compile(path.join(dir, 'stock'));
+    assert.match(stock.log, /usb=serial,/);
+    assert.match(stock.log, /build\.usbtype=USB_DISABLED/);
+    assert.match(stock.log, /-DVM_HOST_PROFILE/);
+    assert.doesNotMatch(stock.log, /VM_HOST_STANDALONE/);
+    assert.match(stock.ld, /Host globals overlap the guest RAM2 arena/);
+    assert.equal(stock.usbHost, false);
+
+    const quiet = compile(path.join(dir, 'quiet'), '--host-profile', 'standalone');
+    assert.match(quiet.log, /build\.usbtype=USB_DISABLED/);
+    assert.match(quiet.log, /-DVM_HOST_PROFILE -DVM_HOST_STANDALONE/);
+    assert.equal(quiet.usbHost, true);
+
+    const midi = compile(path.join(dir, 'midi'), '--host-profile', 'standalone', '--host-usb', 'serialmidi');
+    assert.match(midi.log, /usb=serialmidi,/);
+    assert.doesNotMatch(midi.log, /build\.usbtype/);
+    assert.match(midi.log, /-DVM_HOST_PROFILE -DVM_HOST_STANDALONE/);
+    assert.match(midi.ld, /_heap_end = ORIGIN\(RAM\) \+ LENGTH\(RAM\);/);
+    assert.doesNotMatch(midi.ld, /guest RAM2 arena|module DTCM window/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

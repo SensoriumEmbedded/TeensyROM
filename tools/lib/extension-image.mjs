@@ -62,6 +62,19 @@ export function mainLinkerScript(linkers) {
 export const HOST_CODE_KIB = [64, 96];
 export const DEFAULT_HOST_CODE_KIB = 64;
 
+// What the image reserves for modules. A standalone host loads none, so it owns
+// what the module map otherwise holds back: all of RAM2, where the guest arena
+// sits, and the DTCM window at 0x20014000. It gets the stock heap in RAM2, may
+// place globals there (DMAMEM), and chooses its own USB type.
+export const HOST_PROFILES = ['modules', 'standalone'];
+export const DEFAULT_HOST_PROFILE = 'modules';
+
+// The teensy41 usb= menu of the pinned core, less "disable", which that core's
+// boards.txt comments out. A standalone host given none is built USB_DISABLED.
+export const HOST_USB_TYPES = ['serial', 'serial2', 'serial3', 'keyboard', 'touch', 'hidtouch', 'hid',
+  'serialhid', 'midi', 'midi4', 'midi16', 'serialmidi', 'serialmidi4', 'serialmidi16', 'audio',
+  'serialmidiaudio', 'serialmidi16audio', 'mtp', 'serialmtp', 'rawhid', 'flightsim', 'flightsimjoystick'];
+
 // Libraries whose code runs from flash rather than ITCM, which is what fits the
 // stock host in 64 KiB, each with the object files of its own that stay. Matched
 // by their arduino-cli build path. Only .text moves: a function the library itself
@@ -86,9 +99,12 @@ export function flashResidentLibraryAround(dir) {
 
 // The extension image: relocated to its own slot, its ITCM footprint pinned and
 // its heap capped, with five ASSERTs that turn a host/module layout regression
-// into a link error instead of a hang on hardware.
-export function extensionLinkerScript(linkers, hostCodeKiB = DEFAULT_HOST_CODE_KIB) {
+// into a link error instead of a hang on hardware. A standalone host keeps the
+// stock heap and only the two ASSERTs that do not concern modules.
+export function extensionLinkerScript(linkers, hostCodeKiB = DEFAULT_HOST_CODE_KIB, profile = DEFAULT_HOST_PROFILE) {
   assert(HOST_CODE_KIB.includes(hostCodeKiB), 'Host code budget must be 64 or 96 KiB');
+  assert(HOST_PROFILES.includes(profile), `Host profile must be one of ${HOST_PROFILES.join(', ')}`);
+  const modules = profile === 'modules';
   let ld = read(path.join(linkers, 'imxrt1062_t41.ld.orig'));
   ld = replaceOnce(ld, `ORIGIN = 0x${FLASH_BASE.toString(16)}, LENGTH = ${STOCK_MINIMAL_KB}K`,
     `ORIGIN = 0x${VM_BASE.toString(16)}, LENGTH = ${flashBudget().extensionKB}K`);
@@ -105,8 +121,10 @@ export function extensionLinkerScript(linkers, hostCodeKiB = DEFAULT_HOST_CODE_K
     '_itcm_block_count = 6;');
   // The host keeps a 16 KiB heap immediately after its own bss. Everything from
   // 0x20014000 up belongs to the module.
-  ld = replaceOnce(ld, '_heap_start = ADDR(.bss.dma) + SIZEOF(.bss.dma);', '_heap_start = ALIGN(_ebss, 32) + 32;');
-  ld = replaceOnce(ld, '_heap_end = ORIGIN(RAM) + LENGTH(RAM);', '_heap_end = _heap_start + 16384;');
+  if (modules) {
+    ld = replaceOnce(ld, '_heap_start = ADDR(.bss.dma) + SIZEOF(.bss.dma);', '_heap_start = ALIGN(_ebss, 32) + 32;');
+    ld = replaceOnce(ld, '_heap_end = ORIGIN(RAM) + LENGTH(RAM);', '_heap_end = _heap_start + 16384;');
+  }
   // The host descriptor the main image reads, in the 0xFF fill ahead of the
   // image vector table. VmBootImage::idOffset must match. Either section
   // outgrowing its slot moves the location counter backwards, which ld refuses
@@ -118,15 +136,20 @@ export function extensionLinkerScript(linkers, hostCodeKiB = DEFAULT_HOST_CODE_K
   // The code bound is on __exidx_end, the end of .ARM.exidx, which is the last
   // output section in ITCM. _etext stops short of it: it leaves out the orphan
   // .fini that ld places between .text.itcm and .ARM.exidx, 4 bytes in practice.
-  ld = replaceOnce(ld, '_teensy_model_identifier = 0x25;',
-    `_teensy_model_identifier = 0x25;
+  const codeBudget = `ASSERT(__exidx_end <= 0x${(hostCodeKiB * 1024).toString(16)}, "Host code exceeds its ${hostCodeKiB} KiB ITCM budget${
+        hostCodeKiB === DEFAULT_HOST_CODE_KIB ? '; a --host-sketch host that needs more can build with --host-code-kib 96' : ''}")`;
+  const noPsram = 'ASSERT(SIZEOF(.bss.extram) == 0, "Host requires PSRAM, which the module map does not reserve")';
+  ld = replaceOnce(ld, '_teensy_model_identifier = 0x25;', modules
+    ? `_teensy_model_identifier = 0x25;
       _vm_data_start = 0x20014000; _vm_data_end = 0x20044000;
-      ASSERT(__exidx_end <= 0x${(hostCodeKiB * 1024).toString(16)}, "Host code exceeds its ${hostCodeKiB} KiB ITCM budget${
-        hostCodeKiB === DEFAULT_HOST_CODE_KIB ? '; a --host-sketch host that needs more can build with --host-code-kib 96' : ''}")
+      ${codeBudget}
       ASSERT(_heap_end <= _vm_data_start, "Host heap overlaps the module DTCM window")
       ASSERT(_estack - _vm_data_end >= 49152, "Shared stack below 48 KiB")
       ASSERT(SIZEOF(.bss.dma) == 0, "Host globals overlap the guest RAM2 arena")
-      ASSERT(SIZEOF(.bss.extram) == 0, "Host requires PSRAM, which the module map does not reserve")`);
+      ${noPsram}`
+    : `_teensy_model_identifier = 0x25;
+      ${codeBudget}
+      ${noPsram}`);
   return ld;
 }
 
