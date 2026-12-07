@@ -138,6 +138,8 @@ set60NTSC
 ++ lda $d030       ;C128 VIC-IIe: bits 0-1 are real (reads $fc at 1MHz), a C64's VIC-II reads $ff
    and #%00000010
    bne NotC128
+   bit $d03f       ;a C64's VIC-II Kawari with its extra registers on has a math result at $d030, so any value;
+   bpl NotC128     ;  its $d03f then reads with bit 7 clear, where a VIC-IIe reads $ff
    txa
    ora #rvtcC128   ;firmware uses this to pick C128 DMA timing
    tax
