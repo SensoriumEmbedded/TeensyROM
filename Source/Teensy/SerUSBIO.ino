@@ -934,21 +934,19 @@ FLASHMEM __attribute__((noinline)) void FlushCmdChannel(Stream *Channel)
    // EthernetClient::flush() and USBSerialBase::flush() wait with no deadline for the peer
    // to ACK; the bytes are already queued to go without them.
    if (Channel != &Serial) return;
-   // send_now() reads what is pending before it locks out the 75 uS flush timer, and a REU transfer run
-   // from isrPHI2 at that point outlasts the timer: both would then queue the same transfer descriptor.
+   // send_now() reads what is pending before it locks out the core's flush timer, which could then queue it too.
    const USBInterruptHold Hold;
    Serial.send_now();
 }
 
-// usb_serial_read() re-enables the USB interrupt each time it hands a packet buffer back, so in a read
-// that spans packets rx_event() can change the counts it is working from.
+// usb_serial_read() re-enables the USB interrupt between packets, letting rx_event() change the counts it is using.
 FLASHMEM uint32_t ReadUSBBytes(uint8_t *Buf, uint32_t Max)
 {
    const USBInterruptHold Hold;
    return usb_serial_read(Buf, Max);
 }
 
-// Call with a byte available.  Only USB serial has a bulk read that takes what is there without waiting.
+// Call with a byte available.
 FLASHMEM uint32_t ReadCmdBytes(uint8_t *Buf, uint32_t Max)
 {
    if (CmdChannel == &Serial) return ReadUSBBytes(Buf, Max);
@@ -962,7 +960,6 @@ FLASHMEM void SendU16(uint16_t SendVal)
    CmdChannel->write((uint8_t)((SendVal >> 8) & 0xff));
 }
 
-// For a reply the sender is waiting on: unflushed, USB serial holds it for another 75 uS.
 FLASHMEM void SendAckNow()
 {
    SendU16(AckToken);
