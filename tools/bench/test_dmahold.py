@@ -7,8 +7,8 @@ import contextlib, io, unittest
 from unittest import mock
 
 import dmahold
-from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SPANS, compare, expected, fill_value, filled,
-                     parse_args, report, run, start_idle)
+from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SPANS, compare, drive_counts, expected, fill_value,
+                     filled, hold_knobs, parse_args, report, run, set_hold_knobs, start_idle)
 
 
 class HeldC64:
@@ -30,6 +30,44 @@ class HeldC64:
         self.pauses.append(on)
         if on and self.corrupt:
             self.corrupt(self.mem)
+
+
+class DrivenC64(HeldC64):
+    """A HeldC64 on an image with the hold drive: answers its timing commands and counts a cycle per pause."""
+    LISTING = ('-----\r\nCurrent:    Variable  Val (Command)\r\n\t nS_PLAprop   178 (tp###)\r\n'
+               '\t nS_KSenseSample 250 (tn###)\r\n'
+               '\t HoldDriveOn    {HoldDriveOn} (tj#: 1 holds an address through a remote pause)\r\n'
+               '\t nS_HoldLead    {nS_HoldLead:03} (tl###)\r\n\t nS_HoldRelease {nS_HoldRelease:03} (tu###)\r\n'
+               '\t HoldBACycles   {HoldBACycles} (tg#)\r\n\t nS_HoldWake    {nS_HoldWake:03} (to###)\r\n'
+               '\tHold drive counts (tc)\r\n\tSet Defaults      (td)\r\n')
+
+    def __init__(self, corrupt=None):
+        super().__init__(corrupt)
+        self.knobs = {'HoldDriveOn': 0, 'nS_HoldLead': 60, 'nS_HoldRelease': 400, 'HoldBACycles': 3, 'nS_HoldWake': 150}
+        self.driven, self.sent, self.reply = 7, [], ''
+
+    def drain(self, secs=0.4):
+        pass
+
+    def wr(self, command):
+        self.sent.append(command)
+        self.reply = ''
+        for name, pattern in dmahold.HOLD_KNOBS.items():
+            if command[:2] == pattern[:2] and command != b't':
+                self.knobs[name] = int(command[2:])
+        if command == b'tc':
+            self.reply = (f'HoldDrive: driven {self.driven}, BA skips 2, late 0, late releases 0, lost 0, no rise 1, '
+                          'stalled 0\r\nHoldDrive wake: 31 to 64 nS early, timer read 44 nS\r\n')
+            self.driven = 0
+        self.reply += self.LISTING.format(**self.knobs)
+
+    def text(self):
+        return self.reply
+
+    def pause(self, on, drain=0.3):
+        super().pause(on, drain)
+        if on and self.knobs['HoldDriveOn']:
+            self.driven += 1000
 
 
 def copy_row(source, target, bit):
@@ -132,6 +170,75 @@ class Runs(unittest.TestCase):
             run(Refusing(), 1, hold=True)
 
 
+class Driven(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(dmahold.time, 'sleep')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_settings_are_read_from_the_listing_and_an_image_without_them_has_none(self):
+        board = DrivenC64()
+        board.wr(b't')
+        self.assertEqual(hold_knobs(board.text()), board.knobs)
+        self.assertEqual(hold_knobs('\t nS_PLAprop   178 (tp###)\r\n\t KSenseMode    9, in effect 0 (tx#: 0 Skoe)\r\n'), {})
+
+    def test_settings_are_sent_as_their_commands_and_read_back(self):
+        board = DrivenC64()
+        now = set_hold_knobs(board, {'nS_HoldLead': 45, 'HoldBACycles': 0, 'HoldDriveOn': 1})
+        self.assertEqual(board.sent, [b'tl045', b'tg0', b'tj1'])
+        self.assertEqual(now, {'HoldDriveOn': 1, 'nS_HoldLead': 45, 'nS_HoldRelease': 400, 'HoldBACycles': 0,
+                               'nS_HoldWake': 150})
+
+    def test_a_setting_the_board_did_not_take_stops_the_run(self):
+        class Deaf(DrivenC64):
+            def wr(self, command):
+                super().wr(b't')
+        with self.assertRaises(SystemExit):
+            set_hold_knobs(Deaf(), {'HoldDriveOn': 1})
+
+    def test_a_setting_whose_digits_the_board_missed_is_sent_once_more(self):
+        class Misses(DrivenC64):
+            """Reads the first `misses` settings before their digits arrive, as the firmware says it."""
+            def __init__(self, misses):
+                super().__init__()
+                self.misses = misses
+
+            def wr(self, command):
+                if self.misses and command != b't':
+                    self.misses -= 1
+                    self.sent.append(command)
+                    self.reply = '-----\r\n\r\nNot enough Digits!\r\n\r\n' + self.LISTING.format(**self.knobs)
+                else:
+                    super().wr(command)
+
+        board = Misses(1)
+        self.assertEqual(set_hold_knobs(board, {'nS_HoldLead': 45, 'HoldDriveOn': 1})['nS_HoldLead'], 45)
+        self.assertEqual(board.sent, [b'tl045', b'tl045', b'tj1'])
+        with self.assertRaises(SystemExit):
+            set_hold_knobs(Misses(2), {'HoldDriveOn': 1})
+
+    def test_a_driven_hold_carries_the_cycles_of_that_hold_alone(self):
+        board = DrivenC64()
+        board.knobs['HoldDriveOn'] = 1
+        row = run(board, 1, hold=True, driven=True)
+        self.assertEqual(row['drive'], {'driven': 1000, 'BA skips': 2, 'late': 0, 'late releases': 0, 'lost': 0,
+                                        'no rise': 1, 'stalled': 0})
+        self.assertEqual(row['drive_wake'], '31 to 64 nS early, timer read 44 nS')
+        self.assertEqual(board.pauses, [True, False])
+
+    def test_a_run_with_no_hold_reads_no_counts(self):
+        board = DrivenC64()
+        self.assertNotIn('drive', run(board, 1, hold=False, driven=True))
+        self.assertEqual(board.sent, [])
+
+    def test_a_reply_without_counts_stops_the_run(self):
+        class Plain(DrivenC64):
+            def text(self):
+                return 'No changes\r\n'
+        with self.assertRaises(SystemExit):
+            drive_counts(Plain())
+
+
 class Start(unittest.TestCase):
     def test_a_board_that_cannot_read_ram_is_refused_before_anything_is_posted(self):
         class NoRead(HeldC64):
@@ -167,6 +274,14 @@ class Report(unittest.TestCase):
         self.assertIn('row $17 bit 5: ', text)
         self.assertIn('spells row $A3 (100% of its columns)', text)
 
+    def test_a_driven_hold_prints_its_cycles(self):
+        text = self.printed({'hold': True, 'seconds': 1, 'held': 1.0, 'not_filled': 0, **compare({2: 1}, {2: 1}),
+                             'drive': {'driven': 990, 'BA skips': 8, 'late': 1, 'late releases': 4, 'lost': 0,
+                                       'no rise': 1, 'stalled': 0}, 'drive_wake': '31 to 64 nS early'})
+        self.assertEqual(text, 'hold 1 s (1.000 s): clean\n'
+                               '    drove 990 of 1000 cycles; BA skips 8, late 1, late releases 4, lost 0, no rise 1, stalled 0\n'
+                               '    wakes 31 to 64 nS early\n')
+
     def test_a_clean_run_is_one_line(self):
         text = self.printed({'hold': False, 'seconds': 20, 'held': 20.0, 'not_filled': 0, **compare({2: 1}, {2: 1})})
         self.assertEqual(text, 'no hold 20 s (20.000 s): clean\n')
@@ -182,6 +297,42 @@ class Arguments(unittest.TestCase):
                      ['--repeat', '0'], ['--control', '-1']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 parse_args(argv)
+
+    def test_the_hold_drive_settings_need_driven_and_fit_their_commands(self):
+        self.assertEqual(parse_args(['--driven', '--lead', '45', '--ba-cycles', '0', '--wake', '120']).knobs,
+                         {'nS_HoldLead': 45, 'HoldBACycles': 0, 'nS_HoldWake': 120})
+        self.assertEqual((parse_args([]).driven, parse_args([]).knobs), (False, {}))
+        for argv in (['--lead', '45'], ['--driven', '--release', '1000'], ['--driven', '--ba-cycles', '10'],
+                     ['--driven', '--lead', '-1']):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                parse_args(argv)
+
+
+class Main(unittest.TestCase):
+    def test_a_run_that_fails_keeps_its_error_when_the_settings_cannot_be_put_back(self):
+        class Opened(DrivenC64):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def version(self):
+                return 'FW: TeensyROM+'
+
+            def reset(self):
+                pass
+
+        def goes_quiet(board):
+            board.text = lambda: ''
+            raise OSError('the read that failed')
+
+        board, out = Opened(), io.StringIO()
+        with mock.patch.object(dmahold, 'Link', lambda: board), mock.patch.object(dmahold, 'start_idle', goes_quiet), \
+                mock.patch('sys.argv', ['dmahold.py', '--driven']), contextlib.redirect_stdout(out), \
+                self.assertRaisesRegex(OSError, 'the read that failed'):
+            dmahold.main()
+        self.assertIn('the hold drive settings were not put back: the board did not take', out.getvalue())
 
 
 if __name__ == '__main__':

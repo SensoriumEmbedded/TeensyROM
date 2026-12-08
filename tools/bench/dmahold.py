@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Does a C64 lose RAM while the TeensyROM holds it by /DMA, and after how long a hold?
     dmahold.py [--holds SECS,...] [--control SECS] [--repeat N]
+               [--driven [--lead NS] [--release NS] [--ba-cycles N] [--wake NS]]
 
 Needs a TeensyROM+ on its main image (RAM is written and read back by DMA), an SD card,
 Special IO set to None and the C64 at the TR menu. Resets the C64 when done. The Special
@@ -30,11 +31,17 @@ its source row out along the columns, whichever bit that chip is. For every row 
 that changed, the report names the row its columns now spell and the share of them that
 match it: a copy of another row matches all of them, stray flips name no other row.
 
+--driven is for an image built with DbgDMAHoldDrive and Dbg_SerTimChg in TeensyROM.h, a
+test of the TeensyROM holding an address on the bus through the pause. It turns that on
+for the holds (tj1), sets nS_HoldLead, nS_HoldRelease, HoldBACycles and nS_HoldWake where
+--lead, --release, --ba-cycles and --wake give them, prints the firmware's count of the
+cycles it drove after each hold, and puts the settings back when done.
+
 Prints the build banner, a line per run and what changed. Exits non-zero when a hold
-changed RAM, or when a run with no hold did or did not take its fill, since the holds
-cannot be judged then.
+changed RAM, when a run with no hold did or did not take its fill, since the holds
+cannot be judged then, or when a --driven hold drove no cycle.
 """
-import argparse, collections, os, tempfile, time
+import argparse, collections, os, re, tempfile, time
 from protocol import DRIVE_SD
 from trlink import Link
 
@@ -49,6 +56,14 @@ LISTED = 16
 # The firmware acknowledges a pause, then asserts /DMA at the next bad line or after
 # DMA_TIMEOUT_CYCLES (5000) of reads, about 5 ms. A resume before that cancels the pause.
 MIN_HOLD = 0.01
+# The hold drive's settings as the timing listing names them, and the command that sets each.
+HOLD_KNOBS = {'HoldDriveOn': b'tj%d', 'nS_HoldLead': b'tl%03d', 'nS_HoldRelease': b'tu%03d',
+              'HoldBACycles': b'tg%d', 'nS_HoldWake': b'to%03d'}
+# The firmware reads a timing command's digits without waiting for them, and now and then (1 send in 60,
+# from Windows) they have not arrived: it says this, sets nothing, and ignores them when they do.
+NO_DIGITS = 'Not enough Digits!'
+# The counts of cycles a hold could have driven, as tc names them.
+DRIVE_CYCLES = ('driven', 'BA skips', 'late', 'lost', 'no rise')
 
 
 def fill_value(address):
@@ -142,11 +157,51 @@ def start_idle(tr):
     raise SystemExit('the idle program never started')
 
 
-def run(tr, seconds, hold):
+def timing(tr, command):
+    """The board's reply to a serial timing command (Dbg_SerTimChg)."""
+    tr.drain(0.2)
+    tr.wr(command)
+    return tr.text()
+
+
+def hold_knobs(text):
+    """{name: value} from the hold drive's lines of a timing listing: empty when the image has none."""
+    found = dict(re.findall(r'^\s*(\w+)\s+(\d+) \(t[jlugo]#', text, re.M))
+    return {name: int(found[name]) for name in HOLD_KNOBS if name in found}
+
+
+def set_hold_knobs(tr, values):
+    """Sets each of `values` and returns every setting as the board then lists it."""
+    text = ''
+    for name, value in values.items():
+        text = timing(tr, HOLD_KNOBS[name] % value)
+        if NO_DIGITS in text:
+            text = timing(tr, HOLD_KNOBS[name] % value)
+    now = hold_knobs(text)
+    wrong = [name for name, value in values.items() if now.get(name) != value]
+    if wrong:
+        raise SystemExit(f"the board did not take {', '.join(wrong)}")
+    return now
+
+
+def drive_counts(tr):
+    """The hold drive's counts since they were last read, which clears them, and its line on its wakes."""
+    text = timing(tr, b'tc')
+    line, wake = re.search(r'HoldDrive: (.+)', text), re.search(r'HoldDrive wake: (.+)', text)
+    if not line:
+        raise SystemExit('the board sent no hold drive counts')
+    counts = {name: int(count) for name, count in (item.rsplit(' ', 1) for item in line.group(1).strip().split(', '))}
+    return counts, wake.group(1).strip() if wake else ''
+
+
+def run(tr, seconds, hold, driven=False):
     """One fill, wait and compare, with the C64 paused through the wait when `hold`."""
     write_fill(tr)
     before = read_ram(tr)
     not_filled = sum(before[a] != expected(a) for a in before)
+    driven = driven and hold
+    if driven:
+        drive_counts(tr)
     if hold:
         tr.pause(True)
     began = time.time()
@@ -156,18 +211,27 @@ def run(tr, seconds, hold):
         held = time.time() - began
         if hold:
             tr.pause(False, drain=0)
-    return {'hold': hold, 'seconds': seconds, 'held': held, 'not_filled': not_filled,
-            **compare(before, read_ram(tr))}
+    row = {'hold': hold, 'seconds': seconds, 'held': held, 'not_filled': not_filled,
+           **compare(before, read_ram(tr))}
+    if driven:
+        row['drive'], row['drive_wake'] = drive_counts(tr)
+    return row
 
 
 def report(row):
     label = f"{'hold' if row['hold'] else 'no hold'} {row['seconds']:g} s ({row['held']:.3f} s)"
     if row['not_filled']:
         print(f"{label}: {row['not_filled']} bytes did not take the fill; is something else writing RAM?")
+    print(f"{label}: {row['changed']} bytes changed, {row['bits_up']} bits 0->1, {row['bits_down']} bits 1->0"
+          if row['changed'] else f'{label}: clean')
+    if 'drive' in row:
+        counts = row['drive']
+        print(f"    drove {counts['driven']} of {sum(counts[name] for name in DRIVE_CYCLES)} cycles; "
+              + ', '.join(f'{name} {count}' for name, count in counts.items() if name != 'driven'))
+        if row.get('drive_wake'):
+            print(f"    wakes {row['drive_wake']}")
     if not row['changed']:
-        print(f'{label}: clean')
         return
-    print(f"{label}: {row['changed']} bytes changed, {row['bits_up']} bits 0->1, {row['bits_down']} bits 1->0")
     print('    by low address byte: ' + ', '.join(f'$xx{r:02X} {n}' for r, n in row['by_row']))
     print('    by bit: ' + ', '.join(f'{b}: {n}' for b, n in row['by_bit']))
     for g in row['groups']:
@@ -182,6 +246,11 @@ def parse_args(argv=None):
     parser.add_argument('--holds', default='0.01,0.1,1,10,60', help='seconds held, in order (default 0.01,0.1,1,10,60)')
     parser.add_argument('--control', type=float, default=20, help='seconds of the runs with no hold (default 20, 0 for none)')
     parser.add_argument('--repeat', type=int, default=1, help='times each hold runs (default 1)')
+    parser.add_argument('--driven', action='store_true', help='hold an address on the bus through each hold (a DbgDMAHoldDrive image)')
+    parser.add_argument('--lead', type=int, help='with --driven: nS_HoldLead, 0-999 (under about 45 the drive loses the Phi2 rise)')
+    parser.add_argument('--release', type=int, help='with --driven: nS_HoldRelease, 0-999')
+    parser.add_argument('--ba-cycles', type=int, help='with --driven: HoldBACycles, 0-9')
+    parser.add_argument('--wake', type=int, help='with --driven: nS_HoldWake, 0-999')
     args = parser.parse_args(argv)
     try:
         args.holds = [float(s) for s in args.holds.split(',') if s.strip()]
@@ -189,6 +258,13 @@ def parse_args(argv=None):
         parser.error('--holds is a list of seconds, such as 1,10,60')
     if not args.holds or min(args.holds) < MIN_HOLD or args.repeat < 1 or args.control < 0:
         parser.error(f'--holds are seconds, {MIN_HOLD:g} or more, --repeat is 1 or more, --control 0 or more')
+    args.knobs = {name: value for name, value in (('nS_HoldLead', args.lead), ('nS_HoldRelease', args.release),
+                                                  ('HoldBACycles', args.ba_cycles), ('nS_HoldWake', args.wake))
+                  if value is not None}
+    if args.knobs and not args.driven:
+        parser.error('--lead, --release, --ba-cycles and --wake set the hold drive: they need --driven')
+    if any(not 0 <= value <= (9 if name == 'HoldBACycles' else 999) for name, value in args.knobs.items()):
+        parser.error('--lead, --release and --wake are 0-999 nS, --ba-cycles is 0-9')
     return args
 
 
@@ -200,18 +276,38 @@ def main():
     rows = []
     with Link() as tr:
         print(tr.version())
+        knobs_were = hold_knobs(timing(tr, b't')) if args.driven else {}
+        if args.driven and len(knobs_were) < len(HOLD_KNOBS):
+            raise SystemExit('--driven needs an image built with DbgDMAHoldDrive and Dbg_SerTimChg')
+        failed = True
         try:
+            if args.driven:
+                now = set_hold_knobs(tr, {**args.knobs, 'HoldDriveOn': 1})
+                print('hold drive on: ' + ', '.join(f'{name} {value}' for name, value in now.items() if name != 'HoldDriveOn'))
             start_idle(tr)
             for seconds, hold in plan:
-                rows.append(run(tr, seconds, hold))
+                rows.append(run(tr, seconds, hold, args.driven))
                 report(rows[-1])
+            failed = False
         finally:
-            tr.reset()
+            try:
+                if knobs_were:
+                    set_hold_knobs(tr, knobs_were)
+            except (SystemExit, OSError) as error:
+                if not failed:
+                    raise
+                # A SystemExit raised here would be all that is printed, in place of what ended the run.
+                print(f'the hold drive settings were not put back: {error}')
+            finally:
+                tr.reset()
     controls = [r for r in rows if not r['hold']]
     if any(r['changed'] for r in controls):
         raise SystemExit('RAM changed with no hold: the holds above cannot be judged')
     if any(r['not_filled'] for r in controls):
         raise SystemExit('RAM did not take the fill in a run with no hold: the holds above cannot be judged')
+    undriven = [r['seconds'] for r in rows if 'drive' in r and not r['drive']['driven']]
+    if undriven:
+        raise SystemExit(f'the hold of {min(undriven):g} s drove no cycle')
     corrupting = [r['seconds'] for r in rows if r['hold'] and r['changed']]
     if corrupting:
         raise SystemExit(f'RAM changed after a hold of {min(corrupting):g} s')
