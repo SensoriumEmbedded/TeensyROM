@@ -58,8 +58,14 @@ class DrivenC64(HeldC64):
         if command == b'tc':
             self.reply = (f'HoldDrive: driven {self.driven}, BA skips 2, late 0, late releases 0, lost 0, no rise 1, '
                           'stalled 0\r\nHoldDrive wake: 31 to 64 nS early, timer read 44 nS\r\n'
-                          'HoldDrive time: 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS\r\n')
+                          'HoldDrive time: 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS\r\n'
+                          'HoldDrive rise: 0 with Phi2 high at the pin writes; nS from the expected rise: -10 x 3, 0 x 997,\r\n'
+                          'HoldDrive lost: 0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:\r\n')
             self.driven = 0
+        if command == b'tf':
+            self.thread_asked_with = list(self.pauses)
+            self.reply = ('Thread: 43 nS of each 977 nS bus cycle (4.4%), away 2.0 times a bus cycle, a pass of its loop 13 nS\r\n'
+                          'Thread away nS: 213-266 x 102000, 426-480 x 101900,\r\nThread trace nS (thread, away): 13 230, 26 441,\r\n')
         self.reply += self.LISTING.format(**self.knobs)
 
     def text(self):
@@ -258,8 +264,11 @@ class Driven(unittest.TestCase):
         row = run(board, 1, hold=True, driven=True)
         self.assertEqual(row['drive'], {'driven': 1000, 'BA skips': 2, 'late': 0, 'late releases': 0, 'lost': 0,
                                         'no rise': 1, 'stalled': 0})
-        self.assertEqual(row['drive_wake'], '31 to 64 nS early, timer read 44 nS')
-        self.assertEqual(row['drive_time'], '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS')
+        self.assertEqual(row['drive_lines'], {
+            'wake': '31 to 64 nS early, timer read 44 nS',
+            'time': '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
+            'rise': '0 with Phi2 high at the pin writes; nS from the expected rise: -10 x 3, 0 x 997',
+            'lost': '0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:'})
         self.assertEqual(board.pauses, [True, False])
 
     def test_a_run_with_no_hold_reads_no_counts(self):
@@ -273,6 +282,28 @@ class Driven(unittest.TestCase):
                 return 'No changes\r\n'
         with self.assertRaises(SystemExit):
             drive_counts(Plain())
+
+    def test_the_threads_time_is_measured_while_the_c64_is_held(self):
+        board = DrivenC64()
+        row = run(board, 1, hold=True, thread=True)
+        self.assertEqual(row['thread'], ['43 nS of each 977 nS bus cycle (4.4%), away 2.0 times a bus cycle, a pass of its loop 13 nS',
+                                         'away nS: 213-266 x 102000, 426-480 x 101900', 'trace nS (thread, away): 13 230, 26 441'])
+        self.assertEqual((board.thread_asked_with, board.pauses), ([True], [True, False]))
+
+    def test_a_run_with_no_hold_measures_the_thread_beside_the_running_c64(self):
+        board = DrivenC64()
+        self.assertEqual(len(run(board, 1, hold=False, thread=True)['thread']), 3)
+        self.assertEqual((board.thread_asked_with, board.pauses), ([], []))
+        self.assertNotIn('thread', run(DrivenC64(), 1, hold=False))
+
+    def test_an_image_without_the_thread_command_stops_the_run_and_resumes_the_c64(self):
+        class Older(DrivenC64):
+            def wr(self, command):
+                super().wr(b't' if command == b'tf' else command)
+        board = Older()
+        with self.assertRaises(SystemExit):
+            run(board, 1, hold=True, thread=True)
+        self.assertEqual(board.pauses, [True, False])
 
 
 class Card(unittest.TestCase):
@@ -354,7 +385,7 @@ class Report(unittest.TestCase):
     def test_a_driven_hold_prints_its_cycles(self):
         text = self.printed({'hold': True, 'seconds': 1, 'held': 1.0, 'not_filled': 0, **compare({2: 1}, {2: 1}),
                              'drive': {'driven': 990, 'BA skips': 8, 'late': 1, 'late releases': 4, 'lost': 0,
-                                       'no rise': 1, 'stalled': 0}, 'drive_wake': '31 to 64 nS early'})
+                                       'no rise': 1, 'stalled': 0}, 'drive_lines': {'wake': '31 to 64 nS early'}})
         self.assertEqual(text, 'hold 1 s (1.000 s): clean\n'
                                '    drove 990 of 1000 cycles; BA skips 8, late 1, late releases 4, lost 0, no rise 1, stalled 0\n'
                                '    wakes 31 to 64 nS early\n')
@@ -362,12 +393,20 @@ class Report(unittest.TestCase):
     def test_the_interrupts_time_and_the_cards_writes_are_printed(self):
         row = {'hold': True, 'seconds': 10, 'held': 11.5, 'not_filled': 0, **compare({2: 1}, {2: 1}),
                'drive': {'driven': 9, 'BA skips': 1, 'late': 0, 'late releases': 0, 'lost': 0, 'no rise': 0, 'stalled': 0},
-               'drive_wake': '', 'drive_time': '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
+               'drive_lines': {'time': '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS', 'lost': '2 after a BA skip'},
                'sd': {'size': 262144, 'writes': [1.0, 3.0], 'error': 'post data: no reply'}}
         self.assertEqual(self.printed(row).splitlines()[2:],
                          ['    interrupt 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
+                          '    lost cycles 2 after a BA skip',
                           '    SD: 2 writes of 256 KB, 1.000 to 3.000 s each, 128 KB/s',
                           '    SD: round 3 failed: post data: no reply'])
+
+    def test_the_threads_lines_are_printed_under_the_run(self):
+        row = {'hold': False, 'seconds': 5, 'held': 5.6, 'not_filled': 0, **compare({2: 1}, {2: 1}),
+               'thread': ['743 nS of each 977 nS bus cycle (76.0%)', 'away nS: 213-266 x 102000']}
+        self.assertEqual(self.printed(row), 'no hold 5 s (5.600 s): clean\n'
+                                            '    thread 743 nS of each 977 nS bus cycle (76.0%)\n'
+                                            '    thread away nS: 213-266 x 102000\n')
 
     def test_a_clean_run_is_one_line(self):
         text = self.printed({'hold': False, 'seconds': 20, 'held': 20.0, 'not_filled': 0, **compare({2: 1}, {2: 1})})
@@ -389,8 +428,10 @@ class Arguments(unittest.TestCase):
         self.assertEqual(parse_args(['--driven', '--lead', '45', '--ba-cycles', '0', '--wake', '120']).knobs,
                          {'nS_HoldLead': 45, 'HoldBACycles': 0, 'nS_HoldWake': 120})
         self.assertEqual((parse_args([]).driven, parse_args([]).knobs), (False, {}))
+        self.assertEqual((parse_args([]).thread, parse_args(['--thread']).thread), (False, True))
+        self.assertEqual((parse_args(['--driven']).mask_phi2, parse_args(['--driven', '--mask-phi2']).mask_phi2), (False, True))
         for argv in (['--lead', '45'], ['--driven', '--release', '1000'], ['--driven', '--ba-cycles', '10'],
-                     ['--driven', '--lead', '-1']):
+                     ['--driven', '--lead', '-1'], ['--mask-phi2']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 parse_args(argv)
 

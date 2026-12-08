@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Does a C64 lose RAM while the TeensyROM holds it by /DMA, and after how long a hold?
     dmahold.py [--holds SECS,...] [--control SECS] [--repeat N]
-               [--driven [--lead NS] [--release NS] [--ba-cycles N] [--wake NS]]
-               [--sd [--sd-kb N]]
+               [--driven [--lead NS] [--release NS] [--ba-cycles N] [--wake NS] [--mask-phi2]]
+               [--sd [--sd-kb N]] [--thread]
 
 Needs a TeensyROM+ on its main image (RAM is written and read back by DMA), an SD card,
 Special IO set to None and the C64 at the TR menu. Resets the C64 when done. The Special
@@ -36,8 +36,12 @@ match it: a copy of another row matches all of them, stray flips name no other r
 test of the TeensyROM holding an address on the bus through the pause. It turns that on
 for the holds (tj1), sets nS_HoldLead, nS_HoldRelease, HoldBACycles and nS_HoldWake where
 --lead, --release, --ba-cycles and --wake give them, prints the firmware's count of the
-cycles it drove and of the time its interrupt took after each hold, and puts the settings
-back when done.
+cycles it drove and of the time its interrupt took after each hold, with where the
+driven cycles saw their Phi2 rise and what the lost ones followed, and puts the settings
+back when done. --mask-phi2 asks for the drive that keeps isrPHI2 out of its cycles (tj2).
+
+--thread, for that image too, has the board measure at the start of every run how much
+of each bus cycle its main thread gets (tf), which lengthens the run by under a second.
 
 --sd, for that image too, works the SD card through every run, the ones with no hold
 included: a file of --sd-kb KB (default 256) is written, found in the root listing and
@@ -76,6 +80,8 @@ HOLD_KNOBS = {'HoldDriveOn': b'tj%d', 'nS_HoldLead': b'tl%03d', 'nS_HoldRelease'
 NO_DIGITS = 'Not enough Digits!'
 # The counts of cycles a hold could have driven, as tc names them.
 DRIVE_CYCLES = ('driven', 'BA skips', 'late', 'lost', 'no rise')
+# tc's other lines, by the name each starts with after "HoldDrive", and how a run's report labels them.
+DRIVE_LINES = {'wake': 'wakes', 'time': 'interrupt', 'rise': 'rises', 'lost': 'lost cycles'}
 
 
 def fill_value(address):
@@ -197,14 +203,22 @@ def set_hold_knobs(tr, values):
 
 
 def drive_counts(tr):
-    """The hold drive's counts since they were last read, which clears them, and its lines on its wakes
-    and on the time its interrupt took: '' for a line the image does not print."""
+    """The hold drive's counts since they were last read, which clears them, and its other lines by name
+    (wake, time, rise, lost), fewer on an older image."""
     text = timing(tr, b'tc')
-    line, wake, took = (re.search(rf'HoldDrive{name}: (.+)', text) for name in ('', ' wake', ' time'))
+    line = re.search(r'HoldDrive: (.+)', text)
     if not line:
         raise SystemExit('the board sent no hold drive counts')
     counts = {name: int(count) for name, count in (item.rsplit(' ', 1) for item in line.group(1).strip().split(', '))}
-    return counts, wake.group(1).strip() if wake else '', took.group(1).strip() if took else ''
+    return counts, {name: said.strip().rstrip(',') for name, said in re.findall(r'HoldDrive (\w+): ([^\r\n]+)', text)}
+
+
+def thread_time(tr):
+    """The board's lines on what its main thread got of the 100 ms it just measured (tf)."""
+    lines = re.findall(r'^Thread:? ?([^\r\n]+)', timing(tr, b'tf'), re.M)
+    if not lines:
+        raise SystemExit('the board sent no thread time: --thread needs an image whose timing commands have tf')
+    return [line.strip().rstrip(',') for line in lines]
 
 
 def sd_round(tr, local, size):
@@ -234,9 +248,10 @@ def sd_work(tr, seconds, local, size):
     return work
 
 
-def run(tr, seconds, hold, driven=False, sd=None):
+def run(tr, seconds, hold, driven=False, sd=None, thread=False):
     """One fill, wait and compare, with the C64 paused through the wait when `hold`, and
-    the SD card worked through it when `sd` is (the file to write, its size)."""
+    the SD card worked through it when `sd` is (the file to write, its size). With `thread`
+    the board first measures what its main thread gets, which adds under a second to the wait."""
     write_fill(tr)
     before = read_ram(tr)
     not_filled = sum(before[a] != expected(a) for a in before)
@@ -246,8 +261,10 @@ def run(tr, seconds, hold, driven=False, sd=None):
     if hold:
         tr.pause(True)
     began = time.time()
-    work = None
+    work = lines = None
     try:
+        if thread:
+            lines = thread_time(tr)
         if sd:
             work = sd_work(tr, seconds, *sd)
         else:
@@ -260,8 +277,10 @@ def run(tr, seconds, hold, driven=False, sd=None):
            **compare(before, read_ram(tr))}
     if work:
         row['sd'] = work
+    if lines:
+        row['thread'] = lines
     if driven:
-        row['drive'], row['drive_wake'], row['drive_time'] = drive_counts(tr)
+        row['drive'], row['drive_lines'] = drive_counts(tr)
     return row
 
 
@@ -275,10 +294,11 @@ def report(row):
         counts = row['drive']
         print(f"    drove {counts['driven']} of {sum(counts[name] for name in DRIVE_CYCLES)} cycles; "
               + ', '.join(f'{name} {count}' for name, count in counts.items() if name != 'driven'))
-        if row.get('drive_wake'):
-            print(f"    wakes {row['drive_wake']}")
-        if row.get('drive_time'):
-            print(f"    interrupt {row['drive_time']}")
+        for name, label in DRIVE_LINES.items():
+            if name in row.get('drive_lines', ()):
+                print(f"    {label} {row['drive_lines'][name]}")
+    for line in row.get('thread', ()):
+        print(f'    thread {line}')
     if 'sd' in row:
         work = row['sd']
         writes, kb = work['writes'], work['size'] / 1024
@@ -304,12 +324,16 @@ def parse_args(argv=None):
     parser.add_argument('--control', type=float, default=20, help='seconds of the runs with no hold (default 20, 0 for none)')
     parser.add_argument('--repeat', type=int, default=1, help='times each hold runs (default 1)')
     parser.add_argument('--driven', action='store_true', help='hold an address on the bus through each hold (a DbgDMAHoldDrive image)')
-    parser.add_argument('--lead', type=int, help='with --driven: nS_HoldLead, 0-999 (under about 45 the drive loses the Phi2 rise)')
+    parser.add_argument('--lead', type=int, help='with --driven: nS_HoldLead, 0-999 (at 60 and under its pin writes end at the Phi2 rise and it loses cycles)')
     parser.add_argument('--release', type=int, help='with --driven: nS_HoldRelease, 0-999')
     parser.add_argument('--ba-cycles', type=int, help='with --driven: HoldBACycles, 0-9')
     parser.add_argument('--wake', type=int, help='with --driven: nS_HoldWake, 0-999')
+    parser.add_argument('--mask-phi2', action='store_true',
+                        help='with --driven: keep isrPHI2 out of the driven cycles (tj2), which gives the main thread its time back')
     parser.add_argument('--sd', action='store_true', help='work the SD card through every run (a DbgDMAHoldDrive image)')
     parser.add_argument('--sd-kb', type=int, help='with --sd: KB in the file each round writes (default 256)')
+    parser.add_argument('--thread', action='store_true',
+                        help="measure what the board's main thread gets, at the start of every run (a DbgDMAHoldDrive image)")
     args = parser.parse_args(argv)
     try:
         args.holds = [float(s) for s in args.holds.split(',') if s.strip()]
@@ -320,8 +344,8 @@ def parse_args(argv=None):
     args.knobs = {name: value for name, value in (('nS_HoldLead', args.lead), ('nS_HoldRelease', args.release),
                                                   ('HoldBACycles', args.ba_cycles), ('nS_HoldWake', args.wake))
                   if value is not None}
-    if args.knobs and not args.driven:
-        parser.error('--lead, --release, --ba-cycles and --wake set the hold drive: they need --driven')
+    if (args.knobs or args.mask_phi2) and not args.driven:
+        parser.error('--lead, --release, --ba-cycles, --wake and --mask-phi2 set the hold drive: they need --driven')
     if any(not 0 <= value <= (9 if name == 'HoldBACycles' else 999) for name, value in args.knobs.items()):
         parser.error('--lead, --release and --wake are 0-999 nS, --ba-cycles is 0-9')
     if args.sd_kb is not None and (not args.sd or args.sd_kb < 1):
@@ -338,9 +362,10 @@ def main():
     rows = []
     with Link() as tr, tempfile.TemporaryDirectory() as work:
         print(tr.version())
-        listed = hold_knobs(timing(tr, b't')) if args.driven or args.sd else {}
-        if (args.driven or args.sd) and len(listed) < len(HOLD_KNOBS):
-            raise SystemExit('--driven and --sd need an image built with DbgDMAHoldDrive and Dbg_SerTimChg')
+        debug_image = args.driven or args.sd or args.thread
+        listed = hold_knobs(timing(tr, b't')) if debug_image else {}
+        if debug_image and len(listed) < len(HOLD_KNOBS):
+            raise SystemExit('--driven, --sd and --thread need an image built with DbgDMAHoldDrive and Dbg_SerTimChg')
         knobs_were = listed if args.driven else {}
         sd = None
         if args.sd:
@@ -350,11 +375,12 @@ def main():
         failed = True
         try:
             if args.driven:
-                now = set_hold_knobs(tr, {**args.knobs, 'HoldDriveOn': 1})
-                print('hold drive on: ' + ', '.join(f'{name} {value}' for name, value in now.items() if name != 'HoldDriveOn'))
+                now = set_hold_knobs(tr, {**args.knobs, 'HoldDriveOn': 2 if args.mask_phi2 else 1})
+                print(f"hold drive on{', isrPHI2 masked' if args.mask_phi2 else ''}: "
+                      + ', '.join(f'{name} {value}' for name, value in now.items() if name != 'HoldDriveOn'))
             start_idle(tr)
             for seconds, hold in plan:
-                rows.append(run(tr, seconds, hold, args.driven, sd))
+                rows.append(run(tr, seconds, hold, args.driven, sd, args.thread))
                 report(rows[-1])
             failed = False
         finally:
