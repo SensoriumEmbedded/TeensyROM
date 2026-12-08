@@ -566,6 +566,9 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
             case 'c': //hold drive counts
                HoldDrivePrintCounts(CmdChannel);
                break;
+            case 'f': //what thread mode gets of the time, measured over about 100mS
+               HoldSpinPrint(CmdChannel);
+               break;
          #endif
             case 'd': //Set Defaults
             {  //match what detection would have set, or a sweep resumes from the wrong standard's values
@@ -620,6 +623,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          CmdChannel->printf(PSTR("\t HoldBACycles   %lu (tg#)\n"), HoldBACycles);
          CmdChannel->printf(PSTR("\t nS_HoldWake    %03lu (to###)\n"), nS_HoldWake);
          CmdChannel->printf(PSTR("\tHold drive counts (tc)\n"));
+         CmdChannel->printf(PSTR("\tThread time (tf)\n"));
       #endif
 
          CmdChannel->printf("\tSet Defaults      (td)\n");

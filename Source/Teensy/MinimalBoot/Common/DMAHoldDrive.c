@@ -298,3 +298,75 @@ FLASHMEM void HoldDrivePrintCounts(Stream *Out)
    Out->printf(PSTR("HoldDrive time: %lu nS a bus cycle in the interrupt (%lu.%lu%%), longest %lu nS\n"),
       BusyPerCycle * 1000 / CycPer_uS, BusyTenths / 10, BusyTenths % 10, BusyMax * 1000 / CycPer_uS);
 }
+
+// tf: what thread mode gets of the time.  A loop reads the cycle counter for about 100 mS and sorts each step
+//   between two reads by its length.  The loop runs from RAM and does the same work every pass, so a step
+//   outside the first bin had an interrupt in it, or several back to back, and the time thread mode had is the
+//   steps in the first bin plus one pass for every other step.
+#define HoldSpinBinShift  5  // 32 ARM cycles a bin: more than a pass of the loop, less than the shortest interrupt
+#define HoldSpinBins     40
+#define HoldSpinTrace    24  // the first interrupted steps are kept, each with the pass it came on
+
+struct HoldSpinResult
+{
+   uint32_t Total, Passes, Quiet, StepMin, Traced;
+   uint32_t Bins[HoldSpinBins], TraceStep[HoldSpinTrace], TracePass[HoldSpinTrace];
+};
+
+FASTRUN __attribute__((noinline)) void HoldSpin(uint32_t ForCyc, struct HoldSpinResult *Res)
+{
+   uint32_t Passes = 0, Quiet = 0, StepMin = UINT32_MAX, Traced = 0;
+   uint32_t Began = ARM_DWT_CYCCNT, Last = Began, Now;
+   while ((Now = ARM_DWT_CYCCNT) - Began < ForCyc)
+   {
+      uint32_t Step = Now - Last, Bin = Step >> HoldSpinBinShift;
+      Last = Now;
+      if (Passes++ && Step < StepMin) StepMin = Step;  // the first step is not a whole pass
+      if (!Bin) Quiet += Step;
+      if (Bin >= HoldSpinBins) Bin = HoldSpinBins - 1;
+      Res->Bins[Bin]++;
+      if (Bin && Traced < HoldSpinTrace)
+      {
+         Res->TraceStep[Traced] = Step;
+         Res->TracePass[Traced++] = Passes;
+      }
+   }
+   Res->Total = Last - Began;
+   Res->Passes = Passes;
+   Res->Quiet = Quiet;
+   Res->StepMin = StepMin;
+   Res->Traced = Traced;
+}
+
+FLASHMEM void HoldSpinPrint(Stream *Out)
+{
+   struct HoldSpinResult Res;
+   memset(&Res, 0, sizeof(Res));
+   HoldSpin(F_CPU_ACTUAL / 10, &Res);
+
+   const uint32_t CycPer_uS = F_CPU_ACTUAL / 1000000;
+   uint32_t Period = F_CPU_ACTUAL / ((TimingVidTODClks & rvtcNTSC) ? NTSCBusFreq : PALBusFreq);
+   uint32_t Away = Res.Passes - Res.Bins[0];
+   uint64_t ThreadCyc = Res.Quiet + (uint64_t)Away * Res.StepMin;
+   uint32_t Tenths = (uint32_t)(ThreadCyc * 1000 / Res.Total);
+   uint32_t AwayTenths = (uint32_t)((uint64_t)Away * Period * 10 / Res.Total);
+   Out->printf(PSTR("Thread: %lu nS of each %lu nS bus cycle (%lu.%lu%%), away %lu.%lu times a bus cycle, a pass of its loop %lu nS\n"),
+      (uint32_t)(ThreadCyc * Period / Res.Total) * 1000 / CycPer_uS, Period * 1000 / CycPer_uS, Tenths / 10, Tenths % 10,
+      AwayTenths / 10, AwayTenths % 10, Res.StepMin * 1000 / CycPer_uS);
+
+   Out->printf(PSTR("Thread away nS:"));
+   for (uint32_t Bin = 1; Bin < HoldSpinBins; Bin++)
+   {
+      if (!Res.Bins[Bin]) continue;
+      uint32_t From = (Bin << HoldSpinBinShift) * 1000 / CycPer_uS, To = ((Bin + 1) << HoldSpinBinShift) * 1000 / CycPer_uS;
+      if (Bin == HoldSpinBins - 1) Out->printf(PSTR(" %lu+ x %lu,"), From, Res.Bins[Bin]);
+      else Out->printf(PSTR(" %lu-%lu x %lu,"), From, To, Res.Bins[Bin]);
+   }
+   Out->printf(PSTR("\nThread trace nS (thread, away):"));
+   for (uint32_t Num = 1; Num < Res.Traced; Num++)
+   {
+      Out->printf(PSTR(" %lu %lu,"), (Res.TracePass[Num] - Res.TracePass[Num - 1] - 1) * Res.StepMin * 1000 / CycPer_uS,
+         (Res.TraceStep[Num] - Res.StepMin) * 1000 / CycPer_uS);
+   }
+   Out->printf(PSTR("\n"));
+}
