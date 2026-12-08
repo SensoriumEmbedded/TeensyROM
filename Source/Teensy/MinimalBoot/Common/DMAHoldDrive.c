@@ -20,9 +20,10 @@
    #error "DbgDMAHoldDrive needs a TeensyROM+ main image built with Dbg_SerTimChg"
 #endif
 
-#define Def_nS_HoldLead      60  // before the Phi2 rise.  A DMA read drives its address 50-60nS before it (nS_DMASetup).
-                                 //   Under about 45 the drive's own pin writes end after the rise: it is stamped late,
-                                 //   each cycle is expected later still, and the drive drifts until a cycle is lost
+#define Def_nS_HoldLead     100  // before the Phi2 rise, to the first of the drive's pin writes.  Those and the Phi2 read
+                                 //   after them take about 60nS (38-96 measured).  At 60 that read finds Phi2 already
+                                 //   high in half the cycles: the rise is stamped late, each cycle is expected later
+                                 //   still, and the drive drifts until a cycle is lost.  tc counts those reads
 #define Def_nS_HoldRelease  400  // after the Phi2 rise.  Phi2 falls about 490nS after it
 #define Def_HoldBACycles      3  // the VIC takes phase 2 from the fourth cycle after it pulls BA low
 #define Def_nS_HoldWake     150  // how far ahead of its point each interrupt is asked for: tc prints how early they came
@@ -55,6 +56,17 @@ volatile int32_t HoldEarlyMin = INT32_MAX, HoldEarlyMax = INT32_MIN;  // ARM cyc
 //   The total counts 256 ARM cycles a step, so a write from thread mode is whole and an hour's hold fits.
 volatile uint32_t HoldBusy256, HoldBusyMax;
 uint32_t HoldBusyRem;
+
+// Where a driven cycle saw its Phi2 rise against where it was expected, and what a lost cycle followed.
+//   A cycle that read Phi2 already high right after its pin writes is counted on its own: its rise was
+//   stamped from the end of the writes, not seen, and that is how the expected rise drifts late.
+#define HoldRiseBinCyc    6  // 10nS a bin at 600MHz, the first from 70nS ahead of the expected rise
+#define HoldRiseBins     18
+#define HoldFallBinCyc   30  // 50nS a bin: from a lost cycle's interrupt to Phi2 falling
+#define HoldFallBins     12
+enum HoldPrevCycles { hvDriven, hvSkipped, hvFound, hvNumPrev };
+volatile uint32_t HoldRiseBin[HoldRiseBins], HoldHighAtPins, HoldLostAfter[hvNumPrev], HoldFallBin[HoldFallBins];
+uint8_t HoldPrev = hvFound;
 
 enum HoldPhases
 {
@@ -157,6 +169,7 @@ __attribute__((always_inline)) inline void HoldDriveFind()
    {
       HoldRiseAt = ARM_DWT_CYCCNT;
       HoldBALow = HoldBAUnknown;  // the VIC may be part way through its cycles: none driven until BA is seen high
+      HoldPrev = hvFound;
       HoldDriveNext();
    }
    else
@@ -197,6 +210,11 @@ FASTRUN void isrHoldDrive()
       else if (Phi2)
       {
          HoldCount[hcLost]++;
+         HoldLostAfter[HoldPrev]++;
+         uint32_t LostAt = ARM_DWT_CYCCNT;
+         HoldWaitPhi2(false, LostAt, HoldPeriodQ8 >> 8);
+         uint32_t FallBin = (ARM_DWT_CYCCNT - LostAt) / HoldFallBinCyc;
+         HoldFallBin[FallBin < HoldFallBins ? FallBin : HoldFallBins - 1]++;
          HoldDriveFind();
       }
       else
@@ -206,6 +224,7 @@ FASTRUN void isrHoldDrive()
          if (HoldBALow > HoldBACycles)
          {
             HoldCount[hcBASkip]++;
+            HoldPrev = hvSkipped;
             HoldDriveNext();
          }
          else
@@ -213,13 +232,19 @@ FASTRUN void isrHoldDrive()
             while ((int32_t)(ARM_DWT_CYCCNT - DriveAt) < 0);
             SetAddrBufsOut;
             SetAddrPortDirOut;
-            if (HoldWaitPhi2(true, DriveAt, HoldLeadCyc + HoldSlackCyc))
+            bool HighAtPins = GP6_Phi2(ReadGPIO6) != 0;
+            if (HighAtPins || HoldWaitPhi2(true, DriveAt, HoldLeadCyc + HoldSlackCyc))
             {
+               uint32_t Expected = HoldRiseAt;
                HoldRiseAt = ARM_DWT_CYCCNT;
                HoldRelAt = HoldRiseAt + HoldRelCyc;
                HoldCount[hcDriven]++;
                HoldPhase = hpRelease;
                HoldDriveWake(HoldRelAt);
+               int32_t RiseBin = ((int32_t)(HoldRiseAt - Expected) + 7 * HoldRiseBinCyc) / HoldRiseBinCyc;
+               HoldRiseBin[RiseBin < 0 ? 0 : RiseBin < HoldRiseBins ? RiseBin : HoldRiseBins - 1]++;
+               if (HighAtPins) HoldHighAtPins++;
+               HoldPrev = hvDriven;
             }
             else
             {
@@ -325,6 +350,23 @@ FLASHMEM void HoldDrivePrintCounts(Stream *Out)
       HoldAccessCyc * 1000 / CycPer_uS);
    Out->printf(PSTR("HoldDrive time: %lu nS a bus cycle in the interrupt (%lu.%lu%%), longest %lu nS\n"),
       BusyPerCycle * 1000 / CycPer_uS, BusyTenths / 10, BusyTenths % 10, BusyMax * 1000 / CycPer_uS);
+
+   Out->printf(PSTR("HoldDrive rise: %lu with Phi2 high at the pin writes; nS from the expected rise:"), HoldHighAtPins);
+   HoldHighAtPins = 0;
+   for (int32_t Bin = 0; Bin < HoldRiseBins; Bin++)
+   {
+      if (HoldRiseBin[Bin]) Out->printf(PSTR(" %ld x %lu,"), (Bin - 7) * HoldRiseBinCyc * 1000 / CycPer_uS, HoldRiseBin[Bin]);
+      HoldRiseBin[Bin] = 0;
+   }
+   Out->printf(PSTR("\nHoldDrive lost: %lu after a driven cycle, %lu after a BA skip, %lu after a search; nS to the Phi2 fall:"),
+      HoldLostAfter[hvDriven], HoldLostAfter[hvSkipped], HoldLostAfter[hvFound]);
+   for (uint32_t Prev = 0; Prev < hvNumPrev; Prev++) HoldLostAfter[Prev] = 0;
+   for (uint32_t Bin = 0; Bin < HoldFallBins; Bin++)
+   {
+      if (HoldFallBin[Bin]) Out->printf(PSTR(" %lu x %lu,"), Bin * HoldFallBinCyc * 1000 / CycPer_uS, HoldFallBin[Bin]);
+      HoldFallBin[Bin] = 0;
+   }
+   Out->printf(PSTR("\n"));
 }
 
 // tf: what thread mode gets of the time.  A loop reads the cycle counter for about 100 mS and sorts each step
