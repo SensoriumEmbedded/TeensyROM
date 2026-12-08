@@ -32,7 +32,7 @@
 #define HoldAddress      0x0400
 #define HoldBAUnknown      0xFF
 
-uint32_t HoldDriveOn    = 0;  // tj#: 1 drives the bus through the next remote pause
+uint32_t HoldDriveOn    = 0;  // tj#: 1 drives the bus through the next remote pause, 2 with isrPHI2 masked as well
 uint32_t nS_HoldLead    = Def_nS_HoldLead;
 uint32_t nS_HoldRelease = Def_nS_HoldRelease;
 uint32_t HoldBACycles   = Def_HoldBACycles;  // BA-low cycles still driven, counted from BA falling; 0 drives none
@@ -74,6 +74,30 @@ uint32_t HoldRiseAt, HoldRelAt;  // ARM cycle counts
 uint32_t HoldCycPerTick, HoldBaseCyc, HoldAccessCyc;
 uint16_t HoldBaseTick;
 
+// tj2: isrPHI2 is kept out of the cycles of a driven pause, where it costs thread mode 370nS a cycle and has
+//   nothing to do: the drive masks the Phi2 pin's interrupt while DMA_State is DMA_S_TransferReady, and unmasks
+//   it as soon as it is anything else, since the resume and a transfer are isrPHI2's work.  The rises missed
+//   are forgotten first, or it would run at once, part way through a cycle.
+// The drive stamps LastCycCnt in its place, which the activity checks watch and usb1_wait_for_window()
+//   counts from, at each release rather than each rise: a USB register access then waits out the thread time
+//   ahead of the release.  One in flight there would hold the release back, and the address would still be
+//   driven when the VIC takes the bus.
+// Not for a pause over a cartridge that answers the VIC (EmulateVicCycles): that is isrPHI2's work too.
+bool HoldMaskPhi2;
+volatile bool HoldPhi2Masked;
+
+__attribute__((always_inline)) inline void HoldPhi2Mask(bool Mask)
+{
+   if (Mask == HoldPhi2Masked) return;
+   if (Mask) GPIO6_IMR &= ~CORE_PIN1_BITMASK;
+   else
+   {
+      GPIO6_ISR = CORE_PIN1_BITMASK;
+      GPIO6_IMR |= CORE_PIN1_BITMASK;
+   }
+   HoldPhi2Masked = Mask;
+}
+
 // Thread mode and isrHoldDrive both call this, and isrHoldDrive can preempt it at any line: the flag goes first.
 //   The address pins are let go only while the drive has them.  A transfer started during the pause
 //   (DMAByte) may have them by the time the interrupt finds DMA_State changed.
@@ -81,6 +105,7 @@ FASTRUN void HoldDriveStop()
 {
    HoldDriveRunning = false;
    TMR4_CSCTRL0 = 0;
+   HoldPhi2Mask(false);
    if (HoldPhase == hpRelease)
    {
       SetAddrPortDirIn;
@@ -145,6 +170,7 @@ FASTRUN void isrHoldDrive()
 {
    uint32_t Entered = ARM_DWT_CYCCNT;
    TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;  // written whole: clears TCF1
+   if (HoldDriveRunning) HoldPhi2Mask(HoldMaskPhi2 && DMA_State == DMA_S_TransferReady);
 
    if (!HoldDriveRunning || (DMA_State != DMA_S_TransferReady && DMA_State != DMA_S_StartDisable)) HoldDriveStop();
    else if (HoldPhase == hpRelease)
@@ -153,6 +179,7 @@ FASTRUN void isrHoldDrive()
       else while ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) < 0);
       SetAddrPortDirIn;
       SetAddrBufsIn;
+      if (HoldPhi2Masked) LastCycCnt = HoldRelAt;
       HoldDriveNext();
    }
    else if (HoldPhase == hpDrive)
@@ -231,6 +258,7 @@ FLASHMEM void HoldDriveArm()
    if (HoldDriveRunning) HoldDriveStop();
    if (!HoldDriveOn) return;
 
+   HoldMaskPhi2   = HoldDriveOn == 2;
    HoldCycPerTick = F_CPU_ACTUAL / F_BUS_ACTUAL;
    HoldLeadCyc    = nSToCyc(nS_HoldLead);
    HoldRelCyc     = nSToCyc(nS_HoldRelease);

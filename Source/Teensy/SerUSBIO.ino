@@ -617,7 +617,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          CmdChannel->printf("\t nS_KSenseSample %03lu (tn###)\n", nS_KSenseSample);
       #endif
       #ifdef DbgDMAHoldDrive
-         CmdChannel->printf(PSTR("\t HoldDriveOn    %lu (tj#: 1 holds an address through a remote pause)\n"), HoldDriveOn);
+         CmdChannel->printf(PSTR("\t HoldDriveOn    %lu (tj#: 1 holds an address through a remote pause, 2 masks isrPHI2 too)\n"), HoldDriveOn);
          CmdChannel->printf(PSTR("\t nS_HoldLead    %03lu (tl###)\n"), nS_HoldLead);
          CmdChannel->printf(PSTR("\t nS_HoldRelease %03lu (tu###)\n"), nS_HoldRelease);
          CmdChannel->printf(PSTR("\t HoldBACycles   %lu (tg#)\n"), HoldBACycles);
