@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: MIT
+
+// DbgDMAHoldDrive builds only: a test of holding an address on the C64's bus through a remote pause.
+//
+// While /DMA holds the 6510 nothing drives A0-A15 in phase 2, yet the VIC still strobes the DRAMs'
+//   /RAS every half cycle, and on some machines a row is written over another's.  After tj1, a
+//   remote pause drives HoldAddress, with R/W left high, from nS_HoldLead before each Phi2 rise to
+//   nS_HoldRelease after it, in the cycles the 6510 would have had the bus: each becomes a read of RAM.
+// A timer of its own does it, QTimer 4 (nothing else uses it), so isrPHI2 gains nothing per cycle:
+//   its one hook is where it asserts /DMA.  The timer's interrupt outranks isrPHI2 and comes twice
+//   a cycle, nS_HoldWake ahead of each point, and waits out the rest on the cycle counter.  So
+//   isrPHI2 starts each cycle late, once the drive has seen the Phi2 rise and set the timer for
+//   the release.  That is harmless in a hold, where the 6510 makes no accesses, and is why
+//   nothing else may use this.
+// It stops itself: the interrupt checks DMA_State every time, and anything other than the pause's
+//   own states releases the bus and turns the interrupt off.  A transfer made during the pause is one
+//   of those, so it ends the drive for the rest of that pause.
+
+#if !defined(Fab04_FullDMACapable) || !defined(Dbg_SerTimChg) || defined(MinimumBuild)
+   #error "DbgDMAHoldDrive needs a TeensyROM+ main image built with Dbg_SerTimChg"
+#endif
+
+#define Def_nS_HoldLead      60  // before the Phi2 rise.  A DMA read drives its address 50-60nS before it (nS_DMASetup).
+                                 //   Under about 45 the drive's own pin writes end after the rise: it is stamped late,
+                                 //   each cycle is expected later still, and the drive drifts until a cycle is lost
+#define Def_nS_HoldRelease  400  // after the Phi2 rise.  Phi2 falls about 490nS after it
+#define Def_HoldBACycles      3  // the VIC takes phase 2 from the fourth cycle after it pulls BA low
+#define Def_nS_HoldWake     150  // how far ahead of its point each interrupt is asked for: tc prints how early they came
+#define nS_HoldSoon         100  // a point nearer than this cannot be reached through the timer: a cycle is skipped,
+                                 //   or the interrupt is set pending instead.  Has to cover a write to the timer
+#define nS_HoldRiseSlack    100  // how long past the expected Phi2 rise a driven cycle waits for it
+#define HoldAddress      0x0400
+#define HoldBAUnknown      0xFF
+
+uint32_t HoldDriveOn    = 0;  // tj#: 1 drives the bus through the next remote pause
+uint32_t nS_HoldLead    = Def_nS_HoldLead;
+uint32_t nS_HoldRelease = Def_nS_HoldRelease;
+uint32_t HoldBACycles   = Def_HoldBACycles;  // BA-low cycles still driven, counted from BA falling; 0 drives none
+uint32_t nS_HoldWake    = Def_nS_HoldWake;
+
+enum HoldCounts
+{
+   hcDriven,      // cycles driven
+   hcBASkip,      // cycles left to the VIC
+   hcLate,        // interrupt came after the drive point: cycle not driven
+   hcLateRelease, // interrupt came after the release point: released late
+   hcLost,        // Phi2 already high ahead of the drive point: cycle not driven
+   hcNoRise,      // no Phi2 rise within nS_HoldRiseSlack of the expected one
+   hcStalled,     // no Phi2 edge in two bus cycles: stopped
+   hcNumCounts
+};
+volatile uint32_t HoldCount[hcNumCounts];
+volatile int32_t HoldEarlyMin = INT32_MAX, HoldEarlyMax = INT32_MIN;  // ARM cycles the drive interrupts came ahead of their point
+
+enum HoldPhases
+{
+   hpFind,    // watch for a Phi2 rise
+   hpDrive,   // HoldRiseAt is the coming rise
+   hpRelease, // HoldRiseAt is the rise just seen, the bus is driven until HoldRelAt
+};
+
+volatile bool HoldDriveArmed = false, HoldDriveRunning = false;
+volatile uint8_t HoldPhase = hpFind;
+uint8_t HoldBALow;  // cycles in a row that BA has been low, or HoldBAUnknown
+uint32_t HoldLeadCyc, HoldRelCyc, HoldWakeCyc, HoldSoonCyc, HoldSlackCyc, HoldPeriodQ8, HoldPeriodFrac;
+uint32_t HoldRiseAt, HoldRelAt;  // ARM cycle counts
+// The timer runs freely on the bus clock, HoldCycPerTick ARM cycles a count.  It read HoldBaseTick at
+//   HoldBaseCyc, give or take the HoldAccessCyc the read took, so a compare value can be worked out
+//   for any cycle count.
+uint32_t HoldCycPerTick, HoldBaseCyc, HoldAccessCyc;
+uint16_t HoldBaseTick;
+
+// Thread mode and isrHoldDrive both call this, and isrHoldDrive can preempt it at any line: the flag goes first.
+//   The address pins are let go only while the drive has them.  A transfer started during the pause
+//   (DMAByte) may have them by the time the interrupt finds DMA_State changed.
+FASTRUN void HoldDriveStop()
+{
+   HoldDriveRunning = false;
+   TMR4_CSCTRL0 = 0;
+   if (HoldPhase == hpRelease)
+   {
+      SetAddrPortDirIn;
+      SetAddrBufsIn;
+   }
+   HoldPhase = hpFind;
+}
+
+// One interrupt, nS_HoldWake before AtCyc, or at once when that is too near for the timer.  A write to the
+//   timer takes tens of nS, so this is one write of a compare value the running counter has yet to reach.
+__attribute__((always_inline)) inline void HoldDriveWake(uint32_t AtCyc)
+{
+   uint32_t WakeCyc = AtCyc - HoldWakeCyc;
+   if ((int32_t)(WakeCyc - ARM_DWT_CYCCNT) < (int32_t)HoldSoonCyc) NVIC_SET_PENDING(IRQ_QTIMER4);
+   else
+   {
+      uint32_t Ticks = (WakeCyc - HoldBaseCyc) / HoldCycPerTick;
+      HoldBaseTick += Ticks;
+      HoldBaseCyc += Ticks * HoldCycPerTick;
+      TMR4_COMP10 = HoldBaseTick;
+   }
+}
+
+// From HoldRiseAt, a rise seen or expected, to the next one whose drive point can still be reached.
+__attribute__((always_inline)) inline void HoldDriveNext()
+{
+   do
+   {
+      HoldPeriodFrac += HoldPeriodQ8;
+      HoldRiseAt += HoldPeriodFrac >> 8;
+      HoldPeriodFrac &= 0xFF;
+   } while ((int32_t)(HoldRiseAt - HoldLeadCyc - HoldSoonCyc - ARM_DWT_CYCCNT) < 0);
+   HoldPhase = hpDrive;
+   HoldDriveWake(HoldRiseAt - HoldLeadCyc);
+}
+
+__attribute__((always_inline)) inline bool HoldWaitPhi2(bool High, uint32_t FromCyc, uint32_t ForCyc)
+{
+   while ((GP6_Phi2(ReadGPIO6) != 0) != High) if (ARM_DWT_CYCCNT - FromCyc > ForCyc) return false;
+   return true;
+}
+
+// Watches for a Phi2 rise, for up to two bus cycles inside the interrupt: at the start of a hold, and after
+//   a cycle that went wrong, whose expected rise cannot be trusted.
+__attribute__((always_inline)) inline void HoldDriveFind()
+{
+   uint32_t Began = ARM_DWT_CYCCNT;
+   if (HoldWaitPhi2(false, Began, HoldPeriodQ8 >> 7) && HoldWaitPhi2(true, Began, HoldPeriodQ8 >> 7))
+   {
+      HoldRiseAt = ARM_DWT_CYCCNT;
+      HoldBALow = HoldBAUnknown;  // the VIC may be part way through its cycles: none driven until BA is seen high
+      HoldDriveNext();
+   }
+   else
+   {
+      HoldCount[hcStalled]++;
+      HoldDriveStop();
+   }
+}
+
+FASTRUN void isrHoldDrive()
+{
+   TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;  // written whole: clears TCF1
+
+   if (!HoldDriveRunning || (DMA_State != DMA_S_TransferReady && DMA_State != DMA_S_StartDisable)) HoldDriveStop();
+   else if (HoldPhase == hpRelease)
+   {
+      if ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) >= 0) HoldCount[hcLateRelease]++;
+      else while ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) < 0);
+      SetAddrPortDirIn;
+      SetAddrBufsIn;
+      HoldDriveNext();
+   }
+   else if (HoldPhase == hpDrive)
+   {
+      uint32_t DriveAt = HoldRiseAt - HoldLeadCyc;
+      uint32_t Phi2 = GP6_Phi2(ReadGPIO6), BA = GP9_BA(ReadGPIO9);
+      int32_t Early = (int32_t)(DriveAt - ARM_DWT_CYCCNT);
+      if (Early < HoldEarlyMin) HoldEarlyMin = Early;
+      if (Early > HoldEarlyMax) HoldEarlyMax = Early;
+      if (Early <= 0)
+      {
+         HoldCount[hcLate]++;
+         HoldDriveFind();
+      }
+      else if (Phi2)
+      {
+         HoldCount[hcLost]++;
+         HoldDriveFind();
+      }
+      else
+      {
+         if (BA) HoldBALow = 0;
+         else if (HoldBALow != HoldBAUnknown) HoldBALow++;
+         if (HoldBALow > HoldBACycles)
+         {
+            HoldCount[hcBASkip]++;
+            HoldDriveNext();
+         }
+         else
+         {
+            while ((int32_t)(ARM_DWT_CYCCNT - DriveAt) < 0);
+            SetAddrBufsOut;
+            SetAddrPortDirOut;
+            if (HoldWaitPhi2(true, DriveAt, HoldLeadCyc + HoldSlackCyc))
+            {
+               HoldRiseAt = ARM_DWT_CYCCNT;
+               HoldRelAt = HoldRiseAt + HoldRelCyc;
+               HoldCount[hcDriven]++;
+               HoldPhase = hpRelease;
+               HoldDriveWake(HoldRelAt);
+            }
+            else
+            {
+               SetAddrPortDirIn;
+               SetAddrBufsIn;
+               HoldCount[hcNoRise]++;
+               HoldDriveFind();
+            }
+         }
+      }
+   }
+   else HoldDriveFind();
+
+   asm volatile("dsb");  // the flag's clear has to reach the timer before the return, or the interrupt is taken twice
+}
+
+// From isrPHI2, as it asserts /DMA for a pause that HoldDriveArm() set up.
+FASTRUN void HoldDriveStart()
+{
+   HoldDriveArmed = false;
+   HoldPhase = hpFind;
+   HoldDriveRunning = true;
+   TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;
+   NVIC_SET_PENDING(IRQ_QTIMER4);
+}
+
+// Before a remote pause is asked for: the next /DMA assert starts the drive.
+FLASHMEM void HoldDriveArm()
+{
+   HoldDriveArmed = false;  // an arm still standing would let isrPHI2 start the drive while the timer is set up below
+   if (HoldDriveRunning) HoldDriveStop();
+   if (!HoldDriveOn) return;
+
+   HoldCycPerTick = F_CPU_ACTUAL / F_BUS_ACTUAL;
+   HoldLeadCyc    = nSToCyc(nS_HoldLead);
+   HoldRelCyc     = nSToCyc(nS_HoldRelease);
+   HoldWakeCyc    = nSToCyc(nS_HoldWake);
+   HoldSoonCyc    = nSToCyc(nS_HoldSoon);
+   HoldSlackCyc   = nSToCyc(nS_HoldRiseSlack);
+   HoldPeriodQ8   = ((uint64_t)F_CPU_ACTUAL << 8) / ((TimingVidTODClks & rvtcNTSC) ? NTSCBusFreq : PALBusFreq);
+   HoldPeriodFrac = 0;
+
+   CORE_PIN19_PORTSET = (uint32_t)HoldAddress << 16;
+   CORE_PIN19_PORTCLEAR = ~((uint32_t)HoldAddress << 16) & GP6_AddrMask;
+
+   CCM_CCGR6 |= CCM_CCGR6_QTIMER4(CCM_CCGR_ON);
+   TMR4_CTRL0 = 0;
+   TMR4_CSCTRL0 = 0;
+   TMR4_SCTRL0 = 0;
+   TMR4_LOAD0 = 0;
+   TMR4_CNTR0 = 0;
+   TMR4_CTRL0 = TMR_CTRL_CM(1) | TMR_CTRL_PCS(8);  // counts the bus clock and wraps
+   HoldAccessCyc = UINT32_MAX;
+   for (uint8_t Try = 0; Try < 16; Try++)
+   {  // the quickest read is the one no interrupt got into
+      uint32_t Before = ARM_DWT_CYCCNT;
+      uint16_t Tick = TMR4_CNTR0;
+      uint32_t After = ARM_DWT_CYCCNT;
+      if (After - Before < HoldAccessCyc)
+      {
+         HoldAccessCyc = After - Before;
+         HoldBaseTick = Tick;
+         HoldBaseCyc = After;
+      }
+   }
+   attachInterruptVector(IRQ_QTIMER4, isrHoldDrive);
+   NVIC_SET_PRIORITY(IRQ_QTIMER4, 0);  // above isrPHI2 (16): the drive and release points cannot wait for it
+   NVIC_ENABLE_IRQ(IRQ_QTIMER4);
+   HoldDriveArmed = true;
+}
+
+// tc: the counts since the last tc, then cleared (a count landing between the two is dropped)
+FLASHMEM void HoldDrivePrintCounts(Stream *Out)
+{
+   uint32_t Count[hcNumCounts];
+   for (uint8_t Num = 0; Num < hcNumCounts; Num++)
+   {
+      Count[Num] = HoldCount[Num];
+      HoldCount[Num] = 0;
+   }
+   int32_t EarlyMin = HoldEarlyMin, EarlyMax = HoldEarlyMax;
+   HoldEarlyMin = INT32_MAX;
+   HoldEarlyMax = INT32_MIN;
+   if (EarlyMin > EarlyMax) EarlyMin = EarlyMax = 0;
+   const int32_t CycPer_uS = F_CPU_ACTUAL / 1000000;
+   Out->printf(PSTR("HoldDrive: driven %lu, BA skips %lu, late %lu, late releases %lu, lost %lu, no rise %lu, stalled %lu\n"),
+      Count[hcDriven], Count[hcBASkip], Count[hcLate], Count[hcLateRelease], Count[hcLost], Count[hcNoRise], Count[hcStalled]);
+   Out->printf(PSTR("HoldDrive wake: %ld to %ld nS early, timer read %lu nS\n"),
+      (int32_t)((int64_t)EarlyMin * 1000 / CycPer_uS), (int32_t)((int64_t)EarlyMax * 1000 / CycPer_uS),
+      HoldAccessCyc * 1000 / CycPer_uS);
+}
