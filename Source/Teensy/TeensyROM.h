@@ -55,7 +55,7 @@
   // #define DbgSpecial    //Special case logging to BigBuf
   // #define DbgSnoopTap   //Records C64 cycles on chosen pages; serial SnoopTapToken sets the pages and takes them
   // #define DbgDoubleSample //isrPHI2 reads the bus again later in each half cycle and counts what changed; serial tq (Dbg_SerTimChg) prints and clears
-  // #define DbgDMAHoldDrive //TR+: after serial tj1 (Dbg_SerTimChg), a remote pause holds an address on the C64's bus; see DMAHoldDrive.c
+  // #define DbgDMAHoldDrive //TR+: after serial tj1 (Dbg_SerTimChg), a remote pause holds an address on the C64's bus, and file commands run beside a program; see DMAHoldDrive.c
  
 //Debug HW signal enables: Recommend using only 1 at a time.
   // DbgMsgs_SW (above) includes LED/DBG signal control

@@ -712,6 +712,10 @@ FLASHMEM void ProcessCommand()
        TokenVal == GetDirectoryToken || TokenVal == GetDirNDJSONToken ||
        TokenVal == SendFileToken     || TokenVal == PostFileToken     ||
        TokenVal == CopyFileToken     || TokenVal == DeleteFileToken);
+   #ifdef DbgDMAHoldDrive
+      //dmahold.py --sd writes, lists and deletes a file beside its idle program, which has the Special IO handler
+      if (TokenVal == PostFileToken || TokenVal == GetDirNDJSONToken || TokenVal == DeleteFileToken) ASIDAllowed = true;
+   #endif
 
    if (CurrentIOHandler != IOH_TeensyROM && !ASIDAllowed)
    {

@@ -51,6 +51,10 @@ enum HoldCounts
 };
 volatile uint32_t HoldCount[hcNumCounts];
 volatile int32_t HoldEarlyMin = INT32_MAX, HoldEarlyMax = INT32_MIN;  // ARM cycles the drive interrupts came ahead of their point
+// Time inside isrHoldDrive, from its first line to its last: the interrupt's entry and exit are not in it.
+//   The total counts 256 ARM cycles a step, so a write from thread mode is whole and an hour's hold fits.
+volatile uint32_t HoldBusy256, HoldBusyMax;
+uint32_t HoldBusyRem;
 
 enum HoldPhases
 {
@@ -139,6 +143,7 @@ __attribute__((always_inline)) inline void HoldDriveFind()
 
 FASTRUN void isrHoldDrive()
 {
+   uint32_t Entered = ARM_DWT_CYCCNT;
    TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;  // written whole: clears TCF1
 
    if (!HoldDriveRunning || (DMA_State != DMA_S_TransferReady && DMA_State != DMA_S_StartDisable)) HoldDriveStop();
@@ -201,6 +206,11 @@ FASTRUN void isrHoldDrive()
    }
    else HoldDriveFind();
 
+   uint32_t Busy = ARM_DWT_CYCCNT - Entered;
+   if (Busy > HoldBusyMax) HoldBusyMax = Busy;
+   Busy += HoldBusyRem;
+   HoldBusy256 += Busy >> 8;
+   HoldBusyRem = Busy & 0xFF;
    asm volatile("dsb");  // the flag's clear has to reach the timer before the return, or the interrupt is taken twice
 }
 
@@ -272,10 +282,19 @@ FLASHMEM void HoldDrivePrintCounts(Stream *Out)
    HoldEarlyMin = INT32_MAX;
    HoldEarlyMax = INT32_MIN;
    if (EarlyMin > EarlyMax) EarlyMin = EarlyMax = 0;
+   uint32_t Busy256 = HoldBusy256, BusyMax = HoldBusyMax;
+   HoldBusy256 = 0;
+   HoldBusyMax = 0;
+   // No cycle counted means no hold was driven since the last tc, and HoldPeriodQ8 may never have been set
+   uint32_t Cycles = Count[hcDriven] + Count[hcBASkip] + Count[hcLate] + Count[hcLost] + Count[hcNoRise];
+   uint32_t BusyPerCycle = Cycles ? (uint32_t)(((uint64_t)Busy256 << 8) / Cycles) : 0;
+   uint32_t BusyTenths = Cycles ? (uint32_t)((uint64_t)BusyPerCycle * 1000 / (HoldPeriodQ8 >> 8)) : 0;
    const int32_t CycPer_uS = F_CPU_ACTUAL / 1000000;
    Out->printf(PSTR("HoldDrive: driven %lu, BA skips %lu, late %lu, late releases %lu, lost %lu, no rise %lu, stalled %lu\n"),
       Count[hcDriven], Count[hcBASkip], Count[hcLate], Count[hcLateRelease], Count[hcLost], Count[hcNoRise], Count[hcStalled]);
    Out->printf(PSTR("HoldDrive wake: %ld to %ld nS early, timer read %lu nS\n"),
       (int32_t)((int64_t)EarlyMin * 1000 / CycPer_uS), (int32_t)((int64_t)EarlyMax * 1000 / CycPer_uS),
       HoldAccessCyc * 1000 / CycPer_uS);
+   Out->printf(PSTR("HoldDrive time: %lu nS a bus cycle in the interrupt (%lu.%lu%%), longest %lu nS\n"),
+      BusyPerCycle * 1000 / CycPer_uS, BusyTenths / 10, BusyTenths % 10, BusyMax * 1000 / CycPer_uS);
 }
