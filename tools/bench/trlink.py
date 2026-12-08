@@ -40,7 +40,7 @@ if not WINDOWS:
 
 from c64 import (F8, KEYBUF, KEYCOUNT, PETSCII_U, PETSCII_Y, SCREEN_BYTES,
                  SCREEN_RAM, screen_rows)
-from protocol import (ACK, DELETE_FILE, DIR_END, DIR_START, DRIVE_NAMES,
+from protocol import (ACK, C64_PAUSE_OFF, C64_PAUSE_ON, DELETE_FILE, DIR_END, DIR_START, DRIVE_NAMES,
                       DRIVE_SD, FAIL, FW_CHECK, GET_DIR_NDJSON,
                       IMAGES,
                       LAUNCH_FILE, POST_FILE, READ_C64_MEM, RESET_C64,
@@ -366,6 +366,15 @@ class Link:
         self.wr(to_board(WRITE_C64_MEM) + to_board(addr) + to_board(len(data)) + data)
         value, _ = self.status(6)
         return value == ACK
+
+    def pause(self, on, drain=0.3):
+        """Holds the C64 by /DMA, or lets it go. `drain` is the quiet waited out first:
+        0 ends a hold as soon as it is asked for, dropping only what the board has
+        already said."""
+        self.drain(drain)
+        self.serial.read(4096, 0)
+        self.wr(to_board(C64_PAUSE_ON if on else C64_PAUSE_OFF))
+        self.ack('pause' if on else 'resume', 5)
 
     def screen(self):
         return self.peek(SCREEN_RAM, SCREEN_BYTES)
