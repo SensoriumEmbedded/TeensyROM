@@ -3,6 +3,7 @@
 """Does a C64 lose RAM while the TeensyROM holds it by /DMA, and after how long a hold?
     dmahold.py [--holds SECS,...] [--control SECS] [--repeat N]
                [--driven [--lead NS] [--release NS] [--ba-cycles N] [--wake NS]]
+               [--sd [--sd-kb N]]
 
 Needs a TeensyROM+ on its main image (RAM is written and read back by DMA), an SD card,
 Special IO set to None and the C64 at the TR menu. Resets the C64 when done. The Special
@@ -35,17 +36,28 @@ match it: a copy of another row matches all of them, stray flips name no other r
 test of the TeensyROM holding an address on the bus through the pause. It turns that on
 for the holds (tj1), sets nS_HoldLead, nS_HoldRelease, HoldBACycles and nS_HoldWake where
 --lead, --release, --ba-cycles and --wake give them, prints the firmware's count of the
-cycles it drove after each hold, and puts the settings back when done.
+cycles it drove and of the time its interrupt took after each hold, and puts the settings
+back when done.
+
+--sd, for that image too, works the SD card through every run, the ones with no hold
+included: a file of --sd-kb KB (default 256) is written, found in the root listing and
+deleted, round after round until the run's time is up. The link waits about 3 s a round
+between its commands, and the card is idle then. A run does at least one round, so a
+short one lasts as long as a round takes. Each run prints how long the writes took, to
+set the card's speed in a hold against its speed with none, and with --driven against
+the drive's counts. A round that fails ends the card's work for that run and can leave
+/DMAHOLD.BIN on the card. Other images refuse file commands while a program runs.
 
 Prints the build banner, a line per run and what changed. Exits non-zero when a hold
 changed RAM, when a run with no hold did or did not take its fill, since the holds
-cannot be judged then, or when a --driven hold drove no cycle.
+cannot be judged then, when a --driven hold drove no cycle, or when a round of --sd failed.
 """
 import argparse, collections, os, re, tempfile, time
 from protocol import DRIVE_SD
 from trlink import Link
 
 REMOTE = '/DMAHOLD.PRG'
+SD_REMOTE = '/DMAHOLD.BIN'
 MARKER, MARKER_VALUE = 0x0002, 0x5A
 PROGRAM_AT = 0x0801
 PROGRAM = bytes.fromhex('0b08ea079e32303631000000'   # 2026 SYS2061
@@ -185,17 +197,46 @@ def set_hold_knobs(tr, values):
 
 
 def drive_counts(tr):
-    """The hold drive's counts since they were last read, which clears them, and its line on its wakes."""
+    """The hold drive's counts since they were last read, which clears them, and its lines on its wakes
+    and on the time its interrupt took: '' for a line the image does not print."""
     text = timing(tr, b'tc')
-    line, wake = re.search(r'HoldDrive: (.+)', text), re.search(r'HoldDrive wake: (.+)', text)
+    line, wake, took = (re.search(rf'HoldDrive{name}: (.+)', text) for name in ('', ' wake', ' time'))
     if not line:
         raise SystemExit('the board sent no hold drive counts')
     counts = {name: int(count) for name, count in (item.rsplit(' ', 1) for item in line.group(1).strip().split(', '))}
-    return counts, wake.group(1).strip() if wake else ''
+    return counts, wake.group(1).strip() if wake else '', took.group(1).strip() if took else ''
 
 
-def run(tr, seconds, hold, driven=False):
-    """One fill, wait and compare, with the C64 paused through the wait when `hold`."""
+def sd_round(tr, local, size):
+    """Writes `local` to the SD card, finds it in the root listing and deletes it. The seconds the write took."""
+    took = tr.post(local, SD_REMOTE, log=lambda line: None)
+    sizes = [entry.get('size') for entry in tr.listdir('/') if entry.get('name') == SD_REMOTE[1:]]
+    tr.delete(SD_REMOTE)
+    if sizes != [size]:
+        raise SystemExit(f'{SD_REMOTE} is listed with sizes {sizes}, not as one file of {size} bytes')
+    return took
+
+
+def sd_work(tr, seconds, local, size):
+    """Rounds of sd_round() until `seconds` have passed, at least one. A round that fails is the last:
+    the board may be part way through a command, so what it still says is read off, or the resume
+    that follows would take it for its reply, and the rest of the time is waited out."""
+    end = time.time() + seconds
+    work = {'size': size, 'writes': [], 'error': None}
+    while not work['writes'] or time.time() < end:
+        try:
+            work['writes'].append(sd_round(tr, local, size))
+        except SystemExit as error:
+            work['error'] = str(error)
+            tr.drain(1)
+            time.sleep(max(0, end - time.time()))
+            break
+    return work
+
+
+def run(tr, seconds, hold, driven=False, sd=None):
+    """One fill, wait and compare, with the C64 paused through the wait when `hold`, and
+    the SD card worked through it when `sd` is (the file to write, its size)."""
     write_fill(tr)
     before = read_ram(tr)
     not_filled = sum(before[a] != expected(a) for a in before)
@@ -205,16 +246,22 @@ def run(tr, seconds, hold, driven=False):
     if hold:
         tr.pause(True)
     began = time.time()
+    work = None
     try:
-        time.sleep(seconds)
+        if sd:
+            work = sd_work(tr, seconds, *sd)
+        else:
+            time.sleep(seconds)
     finally:
         held = time.time() - began
         if hold:
             tr.pause(False, drain=0)
     row = {'hold': hold, 'seconds': seconds, 'held': held, 'not_filled': not_filled,
            **compare(before, read_ram(tr))}
+    if work:
+        row['sd'] = work
     if driven:
-        row['drive'], row['drive_wake'] = drive_counts(tr)
+        row['drive'], row['drive_wake'], row['drive_time'] = drive_counts(tr)
     return row
 
 
@@ -230,6 +277,16 @@ def report(row):
               + ', '.join(f'{name} {count}' for name, count in counts.items() if name != 'driven'))
         if row.get('drive_wake'):
             print(f"    wakes {row['drive_wake']}")
+        if row.get('drive_time'):
+            print(f"    interrupt {row['drive_time']}")
+    if 'sd' in row:
+        work = row['sd']
+        writes, kb = work['writes'], work['size'] / 1024
+        if writes:
+            print(f"    SD: {len(writes)} writes of {kb:g} KB, {min(writes):.3f} to {max(writes):.3f} s each, "
+                  f"{kb * len(writes) / sum(writes):.0f} KB/s")
+        if work['error']:
+            print(f"    SD: round {len(writes) + 1} failed: {work['error']}")
     if not row['changed']:
         return
     print('    by low address byte: ' + ', '.join(f'$xx{r:02X} {n}' for r, n in row['by_row']))
@@ -251,6 +308,8 @@ def parse_args(argv=None):
     parser.add_argument('--release', type=int, help='with --driven: nS_HoldRelease, 0-999')
     parser.add_argument('--ba-cycles', type=int, help='with --driven: HoldBACycles, 0-9')
     parser.add_argument('--wake', type=int, help='with --driven: nS_HoldWake, 0-999')
+    parser.add_argument('--sd', action='store_true', help='work the SD card through every run (a DbgDMAHoldDrive image)')
+    parser.add_argument('--sd-kb', type=int, help='with --sd: KB in the file each round writes (default 256)')
     args = parser.parse_args(argv)
     try:
         args.holds = [float(s) for s in args.holds.split(',') if s.strip()]
@@ -265,6 +324,9 @@ def parse_args(argv=None):
         parser.error('--lead, --release, --ba-cycles and --wake set the hold drive: they need --driven')
     if any(not 0 <= value <= (9 if name == 'HoldBACycles' else 999) for name, value in args.knobs.items()):
         parser.error('--lead, --release and --wake are 0-999 nS, --ba-cycles is 0-9')
+    if args.sd_kb is not None and (not args.sd or args.sd_kb < 1):
+        parser.error('--sd-kb is 1 or more, and needs --sd')
+    args.sd_bytes = (args.sd_kb or 256) * 1024 if args.sd else 0
     return args
 
 
@@ -274,11 +336,17 @@ def main():
     if args.control:
         plan = [(args.control, False)] + plan + [(args.control, False)]
     rows = []
-    with Link() as tr:
+    with Link() as tr, tempfile.TemporaryDirectory() as work:
         print(tr.version())
-        knobs_were = hold_knobs(timing(tr, b't')) if args.driven else {}
-        if args.driven and len(knobs_were) < len(HOLD_KNOBS):
-            raise SystemExit('--driven needs an image built with DbgDMAHoldDrive and Dbg_SerTimChg')
+        listed = hold_knobs(timing(tr, b't')) if args.driven or args.sd else {}
+        if (args.driven or args.sd) and len(listed) < len(HOLD_KNOBS):
+            raise SystemExit('--driven and --sd need an image built with DbgDMAHoldDrive and Dbg_SerTimChg')
+        knobs_were = listed if args.driven else {}
+        sd = None
+        if args.sd:
+            sd = os.path.join(work, 'dmahold.bin'), args.sd_bytes
+            with open(sd[0], 'wb') as out:
+                out.write(bytes(fill_value(at) for at in range(args.sd_bytes)))
         failed = True
         try:
             if args.driven:
@@ -286,7 +354,7 @@ def main():
                 print('hold drive on: ' + ', '.join(f'{name} {value}' for name, value in now.items() if name != 'HoldDriveOn'))
             start_idle(tr)
             for seconds, hold in plan:
-                rows.append(run(tr, seconds, hold, args.driven))
+                rows.append(run(tr, seconds, hold, args.driven, sd))
                 report(rows[-1])
             failed = False
         finally:
@@ -311,6 +379,8 @@ def main():
     corrupting = [r['seconds'] for r in rows if r['hold'] and r['changed']]
     if corrupting:
         raise SystemExit(f'RAM changed after a hold of {min(corrupting):g} s')
+    if any(r['sd']['error'] for r in rows if 'sd' in r):
+        raise SystemExit('no hold changed RAM, but a round of SD work failed')
     print('no hold changed RAM')
 
 

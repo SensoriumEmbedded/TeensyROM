@@ -3,12 +3,12 @@
 
   python3 -m unittest discover -s tools/bench
 """
-import contextlib, io, unittest
+import contextlib, io, os, tempfile, unittest
 from unittest import mock
 
 import dmahold
-from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SPANS, compare, drive_counts, expected, fill_value,
-                     filled, hold_knobs, parse_args, report, run, set_hold_knobs, start_idle)
+from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SD_REMOTE, SPANS, compare, drive_counts, expected,
+                     fill_value, filled, hold_knobs, parse_args, report, run, sd_work, set_hold_knobs, start_idle)
 
 
 class HeldC64:
@@ -57,7 +57,8 @@ class DrivenC64(HeldC64):
                 self.knobs[name] = int(command[2:])
         if command == b'tc':
             self.reply = (f'HoldDrive: driven {self.driven}, BA skips 2, late 0, late releases 0, lost 0, no rise 1, '
-                          'stalled 0\r\nHoldDrive wake: 31 to 64 nS early, timer read 44 nS\r\n')
+                          'stalled 0\r\nHoldDrive wake: 31 to 64 nS early, timer read 44 nS\r\n'
+                          'HoldDrive time: 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS\r\n')
             self.driven = 0
         self.reply += self.LISTING.format(**self.knobs)
 
@@ -68,6 +69,40 @@ class DrivenC64(HeldC64):
         super().pause(on, drain)
         if on and self.knobs['HoldDriveOn']:
             self.driven += 1000
+
+
+class CardC64(HeldC64):
+    """A HeldC64 with an SD card: the file commands, each taking `seconds`, and `fail` raised by the write it numbers."""
+
+    def __init__(self, seconds=2.0, fail=None):
+        super().__init__()
+        self.seconds, self.fail = seconds, fail
+        self.files, self.calls, self.clock = {}, [], 1000.0
+
+    def now(self):
+        return self.clock
+
+    def drain(self, secs=0.4):
+        self.drained = secs
+
+    def sleep(self, seconds):
+        self.clock += seconds
+
+    def post(self, local, remote, log=print):
+        self.calls.append('paused' if self.pauses[-1:] == [True] else 'running')
+        self.clock += self.seconds
+        if self.fail == len(self.calls):
+            raise SystemExit('post data: FAIL - Rec 100 of 4096 bytes')
+        with open(local, 'rb') as source:
+            self.files[remote] = len(source.read())
+        return self.seconds / 4
+
+    def listdir(self, path='/'):
+        return [{'type': 'dir', 'name': 'Games'}] + [{'type': 'file', 'name': name[1:], 'size': size}
+                                                      for name, size in self.files.items()]
+
+    def delete(self, remote):
+        self.files.pop(remote, None)
 
 
 def copy_row(source, target, bit):
@@ -224,6 +259,7 @@ class Driven(unittest.TestCase):
         self.assertEqual(row['drive'], {'driven': 1000, 'BA skips': 2, 'late': 0, 'late releases': 0, 'lost': 0,
                                         'no rise': 1, 'stalled': 0})
         self.assertEqual(row['drive_wake'], '31 to 64 nS early, timer read 44 nS')
+        self.assertEqual(row['drive_time'], '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS')
         self.assertEqual(board.pauses, [True, False])
 
     def test_a_run_with_no_hold_reads_no_counts(self):
@@ -237,6 +273,47 @@ class Driven(unittest.TestCase):
                 return 'No changes\r\n'
         with self.assertRaises(SystemExit):
             drive_counts(Plain())
+
+
+class Card(unittest.TestCase):
+    def setUp(self):
+        self.board = CardC64()
+        for name, fake in (('time', self.board.now), ('sleep', self.board.sleep)):
+            patcher = mock.patch.object(dmahold.time, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.local = os.path.join(work.name, 'dmahold.bin')
+        with open(self.local, 'wb') as out:
+            out.write(bytes(4096))
+
+    def test_rounds_fill_the_time_and_leave_no_file(self):
+        work = sd_work(self.board, 5, self.local, 4096)
+        self.assertEqual(work, {'size': 4096, 'writes': [0.5, 0.5, 0.5], 'error': None})
+        self.assertEqual(self.board.files, {})
+
+    def test_a_time_shorter_than_a_round_still_gets_one(self):
+        self.assertEqual(sd_work(self.board, 0.01, self.local, 4096)['writes'], [0.5])
+
+    def test_a_round_that_fails_is_the_last_and_the_time_is_waited_out(self):
+        self.board.fail = 2
+        work = sd_work(self.board, 60, self.local, 4096)
+        self.assertEqual((work['writes'], work['error']), ([0.5], 'post data: FAIL - Rec 100 of 4096 bytes'))
+        self.assertEqual((self.board.clock, self.board.drained), (1060.0, 1))
+
+    def test_a_file_listed_at_another_size_is_a_failed_round(self):
+        self.board.listdir = lambda path='/': [{'type': 'file', 'name': SD_REMOTE[1:], 'size': 4000}]
+        self.assertIn('[4000]', sd_work(self.board, 1, self.local, 4096)['error'])
+
+    def test_a_hold_works_the_card_while_the_c64_is_paused_and_then_resumes_it(self):
+        row = run(self.board, 3, hold=True, sd=(self.local, 4096))
+        self.assertEqual((self.board.calls, self.board.pauses), (['paused', 'paused'], [True, False]))
+        self.assertEqual((row['sd']['writes'], row['held'], row['changed']), ([0.5, 0.5], 4.0, 0))
+
+    def test_a_run_with_no_hold_works_the_card_beside_the_running_c64(self):
+        run(self.board, 1, hold=False, sd=(self.local, 4096))
+        self.assertEqual((self.board.calls, self.board.pauses), (['running'], []))
 
 
 class Start(unittest.TestCase):
@@ -282,6 +359,16 @@ class Report(unittest.TestCase):
                                '    drove 990 of 1000 cycles; BA skips 8, late 1, late releases 4, lost 0, no rise 1, stalled 0\n'
                                '    wakes 31 to 64 nS early\n')
 
+    def test_the_interrupts_time_and_the_cards_writes_are_printed(self):
+        row = {'hold': True, 'seconds': 10, 'held': 11.5, 'not_filled': 0, **compare({2: 1}, {2: 1}),
+               'drive': {'driven': 9, 'BA skips': 1, 'late': 0, 'late releases': 0, 'lost': 0, 'no rise': 0, 'stalled': 0},
+               'drive_wake': '', 'drive_time': '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
+               'sd': {'size': 262144, 'writes': [1.0, 3.0], 'error': 'post data: no reply'}}
+        self.assertEqual(self.printed(row).splitlines()[2:],
+                         ['    interrupt 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
+                          '    SD: 2 writes of 256 KB, 1.000 to 3.000 s each, 128 KB/s',
+                          '    SD: round 3 failed: post data: no reply'])
+
     def test_a_clean_run_is_one_line(self):
         text = self.printed({'hold': False, 'seconds': 20, 'held': 20.0, 'not_filled': 0, **compare({2: 1}, {2: 1})})
         self.assertEqual(text, 'no hold 20 s (20.000 s): clean\n')
@@ -304,6 +391,13 @@ class Arguments(unittest.TestCase):
         self.assertEqual((parse_args([]).driven, parse_args([]).knobs), (False, {}))
         for argv in (['--lead', '45'], ['--driven', '--release', '1000'], ['--driven', '--ba-cycles', '10'],
                      ['--driven', '--lead', '-1']):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                parse_args(argv)
+
+    def test_the_cards_file_has_a_size_only_with_sd(self):
+        self.assertEqual((parse_args([]).sd_bytes, parse_args(['--sd']).sd_bytes,
+                          parse_args(['--sd', '--sd-kb', '8']).sd_bytes), (0, 262144, 8192))
+        for argv in (['--sd-kb', '8'], ['--sd', '--sd-kb', '0']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 parse_args(argv)
 
@@ -333,6 +427,28 @@ class Main(unittest.TestCase):
                 self.assertRaisesRegex(OSError, 'the read that failed'):
             dmahold.main()
         self.assertIn('the hold drive settings were not put back: the board did not take', out.getvalue())
+
+    def test_a_failed_round_of_sd_work_fails_a_run_that_was_otherwise_clean(self):
+        class Opened(CardC64, DrivenC64):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def version(self):
+                return 'FW: TeensyROM+'
+
+            def reset(self):
+                pass
+
+        board, out = Opened(fail=1), io.StringIO()
+        with mock.patch.object(dmahold, 'Link', lambda: board), mock.patch.object(dmahold, 'start_idle'), \
+                mock.patch.object(dmahold.time, 'time', board.now), mock.patch.object(dmahold.time, 'sleep', board.sleep), \
+                mock.patch('sys.argv', ['dmahold.py', '--sd', '--sd-kb', '4', '--holds', '1', '--control', '0']), \
+                contextlib.redirect_stdout(out), self.assertRaisesRegex(SystemExit, 'a round of SD work failed'):
+            dmahold.main()
+        self.assertIn('hold 1 s (2.000 s): clean\n    SD: round 1 failed: post data: FAIL', out.getvalue())
 
 
 if __name__ == '__main__':
