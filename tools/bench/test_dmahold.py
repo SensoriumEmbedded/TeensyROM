@@ -60,7 +60,8 @@ class DrivenC64(HeldC64):
                           'stalled 0\r\nHoldDrive wake: 31 to 64 nS early, timer read 44 nS\r\n'
                           'HoldDrive time: 301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS\r\n'
                           'HoldDrive rise: 0 with Phi2 high at the pin writes; nS from the expected rise: -10 x 3, 0 x 997,\r\n'
-                          'HoldDrive lost: 0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:\r\n')
+                          'HoldDrive lost: 0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:\r\n'
+                          'HoldDrive late: 61 nS the latest; nS past the release point: 0 x 3, 50 x 1,\r\n')
             self.driven = 0
         if command == b'tf':
             self.thread_asked_with = list(self.pauses)
@@ -268,7 +269,8 @@ class Driven(unittest.TestCase):
             'wake': '31 to 64 nS early, timer read 44 nS',
             'time': '301 nS a bus cycle in the interrupt (30.8%), longest 1210 nS',
             'rise': '0 with Phi2 high at the pin writes; nS from the expected rise: -10 x 3, 0 x 997',
-            'lost': '0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:'})
+            'lost': '0 after a driven cycle, 0 after a BA skip, 0 after a search; nS to the Phi2 fall:',
+            'late': '61 nS the latest; nS past the release point: 0 x 3, 50 x 1'})
         self.assertEqual(board.pauses, [True, False])
 
     def test_a_run_with_no_hold_reads_no_counts(self):

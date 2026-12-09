@@ -37,8 +37,9 @@ test of the TeensyROM holding an address on the bus through the pause. It turns 
 for the holds (tj1), sets nS_HoldLead, nS_HoldRelease, HoldBACycles and nS_HoldWake where
 --lead, --release, --ba-cycles and --wake give them, prints the firmware's count of the
 cycles it drove and of the time its interrupt took after each hold, with where the
-driven cycles saw their Phi2 rise and what the lost ones followed, and puts the settings
-back when done. --mask-phi2 asks for the drive that keeps isrPHI2 out of its cycles (tj2).
+driven cycles saw their Phi2 rise, what the lost ones followed and how late the late
+releases came, and puts the settings back when done. --mask-phi2 asks for the drive
+that keeps isrPHI2 out of its cycles (tj2).
 
 --thread, for that image too, has the board measure at the start of every run how much
 of each bus cycle its main thread gets (tf), which lengthens the run by under a second.
@@ -81,7 +82,7 @@ NO_DIGITS = 'Not enough Digits!'
 # The counts of cycles a hold could have driven, as tc names them.
 DRIVE_CYCLES = ('driven', 'BA skips', 'late', 'lost', 'no rise')
 # tc's other lines, by the name each starts with after "HoldDrive", and how a run's report labels them.
-DRIVE_LINES = {'wake': 'wakes', 'time': 'interrupt', 'rise': 'rises', 'lost': 'lost cycles'}
+DRIVE_LINES = {'wake': 'wakes', 'time': 'interrupt', 'rise': 'rises', 'lost': 'lost cycles', 'late': 'late releases'}
 
 
 def fill_value(address):
@@ -204,7 +205,7 @@ def set_hold_knobs(tr, values):
 
 def drive_counts(tr):
     """The hold drive's counts since they were last read, which clears them, and its other lines by name
-    (wake, time, rise, lost), fewer on an older image."""
+    (wake, time, rise, lost, late), fewer on an older image."""
     text = timing(tr, b'tc')
     line = re.search(r'HoldDrive: (.+)', text)
     if not line:
