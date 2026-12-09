@@ -12,9 +12,11 @@
 //   isrPHI2 starts each cycle late, once the drive has seen the Phi2 rise and set the timer for
 //   the release.  That is harmless in a hold, where the 6510 makes no accesses, and is why
 //   nothing else may use this.
-// It stops itself: the interrupt checks DMA_State every time, and anything other than the pause's
-//   own states releases the bus and turns the interrupt off.  A transfer made during the pause is one
-//   of those, so it ends the drive for the rest of that pause.
+// It stops itself: the interrupt checks DMA_State every time, and anything other than the held state
+//   releases the bus and turns the interrupt off.  The resume's request is one of those, not just its
+//   end: driven until isrPHI2 had let /DMA go, a cycle could be driven after it, and the 6510's first
+//   read came from HoldAddress.  A transfer made during the pause is another, so it ends the drive for
+//   the rest of that pause.
 
 #if !defined(Fab04_FullDMACapable) || !defined(Dbg_SerTimChg) || defined(MinimumBuild)
    #error "DbgDMAHoldDrive needs a TeensyROM+ main image built with Dbg_SerTimChg"
@@ -191,7 +193,7 @@ FASTRUN void isrHoldDrive()
    TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;  // written whole: clears TCF1
    if (HoldDriveRunning) HoldPhi2Mask(HoldMaskPhi2 && DMA_State == DMA_S_TransferReady);
 
-   if (!HoldDriveRunning || (DMA_State != DMA_S_TransferReady && DMA_State != DMA_S_StartDisable)) HoldDriveStop();
+   if (!HoldDriveRunning || DMA_State != DMA_S_TransferReady) HoldDriveStop();
    else if (HoldPhase == hpRelease)
    {
       int32_t Past = (int32_t)(ARM_DWT_CYCCNT - HoldRelAt);
