@@ -56,6 +56,7 @@ GEOS 128 runs beside one of two RAM expansions, chosen by the **Special IO** set
 
 ### Either way
 * `128 CONFIGURE` is set up in the `-TR` copy to find the TeensyROM as drive A.
+  * At start-up it finds no other drive. A disk drive on the serial bus (such as a 1571 at device 9) has to be set up again in `128 CONFIGURE` after each boot; saving the configuration does not keep it.
 * Other configuration programs on the disk are kept from running at start-up, since they look for a disk drive.
 
 ## Date and time
