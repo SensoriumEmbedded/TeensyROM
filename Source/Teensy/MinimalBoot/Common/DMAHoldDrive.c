@@ -60,13 +60,19 @@ uint32_t HoldBusyRem;
 // Where a driven cycle saw its Phi2 rise against where it was expected, and what a lost cycle followed.
 //   A cycle that read Phi2 already high right after its pin writes is counted on its own: its rise was
 //   stamped from the end of the writes, not seen, and that is how the expected rise drifts late.
-#define HoldRiseBinCyc    6  // 10nS a bin at 600MHz, the first from 70nS ahead of the expected rise
+#define HoldRiseBinCyc    6  // 7nS a bin at the TeensyROM+'s 816MHz, the first from 51nS ahead of the expected rise
 #define HoldRiseBins     18
-#define HoldFallBinCyc   30  // 50nS a bin: from a lost cycle's interrupt to Phi2 falling
+#define HoldFallBinCyc   30  // 37nS a bin: from a lost cycle's interrupt to Phi2 falling
 #define HoldFallBins     12
 enum HoldPrevCycles { hvDriven, hvSkipped, hvFound, hvNumPrev };
 volatile uint32_t HoldRiseBin[HoldRiseBins], HoldHighAtPins, HoldLostAfter[hvNumPrev], HoldFallBin[HoldFallBins];
 uint8_t HoldPrev = hvFound;
+
+// How far past its point each late release found itself, before its pin writes.  Phi2 falls about 90nS after
+//   the release point at the default nS_HoldRelease: later than that and the address is driven into the VIC's half.
+#define HoldLateBinCyc   15  // 18nS a bin
+#define HoldLateBins     16
+volatile uint32_t HoldLateRelBin[HoldLateBins], HoldLateRelMax;
 
 enum HoldPhases
 {
@@ -188,10 +194,17 @@ FASTRUN void isrHoldDrive()
    if (!HoldDriveRunning || (DMA_State != DMA_S_TransferReady && DMA_State != DMA_S_StartDisable)) HoldDriveStop();
    else if (HoldPhase == hpRelease)
    {
-      if ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) >= 0) HoldCount[hcLateRelease]++;
-      else while ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) < 0);
+      int32_t Past = (int32_t)(ARM_DWT_CYCCNT - HoldRelAt);
+      if (Past < 0) while ((int32_t)(ARM_DWT_CYCCNT - HoldRelAt) < 0);
       SetAddrPortDirIn;
       SetAddrBufsIn;
+      if (Past >= 0)
+      {  // counted after the pins are let go: they are late enough already
+         HoldCount[hcLateRelease]++;
+         if ((uint32_t)Past > HoldLateRelMax) HoldLateRelMax = Past;
+         uint32_t LateBin = (uint32_t)Past / HoldLateBinCyc;
+         HoldLateRelBin[LateBin < HoldLateBins ? LateBin : HoldLateBins - 1]++;
+      }
       if (HoldPhi2Masked) LastCycCnt = HoldRelAt;
       HoldDriveNext();
    }
@@ -365,6 +378,13 @@ FLASHMEM void HoldDrivePrintCounts(Stream *Out)
    {
       if (HoldFallBin[Bin]) Out->printf(PSTR(" %lu x %lu,"), Bin * HoldFallBinCyc * 1000 / CycPer_uS, HoldFallBin[Bin]);
       HoldFallBin[Bin] = 0;
+   }
+   Out->printf(PSTR("\nHoldDrive late: %lu nS the latest; nS past the release point:"), HoldLateRelMax * 1000 / CycPer_uS);
+   HoldLateRelMax = 0;
+   for (uint32_t Bin = 0; Bin < HoldLateBins; Bin++)
+   {
+      if (HoldLateRelBin[Bin]) Out->printf(PSTR(" %lu x %lu,"), Bin * HoldLateBinCyc * 1000 / CycPer_uS, HoldLateRelBin[Bin]);
+      HoldLateRelBin[Bin] = 0;
    }
    Out->printf(PSTR("\n"));
 }
