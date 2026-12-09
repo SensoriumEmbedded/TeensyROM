@@ -45,7 +45,7 @@ Every power-up and reboot (`REBOOT` is a full MCU reset — see [Reboot-Display-
 | Comms into the C64 | `RemoteControl.ino` (`DoC64IRQ()`, IRQ-based command handshake), on-cartridge register protocol — see [Comms-Protocol.md](Comms-Protocol.md) |
 | IEC companion device | `MeatloafComm.ino` — chunked transfer with CRC32 ack |
 | SD card | Arduino `<SD.h>`, used throughout `DriveDirLoad.ino`/`FileParsers.ino`/`IOH_REU.c` |
-| PSRAM | Optional backing store selectable in `IOH_REU.c` (`USE_PSRAM` / `USE_RAM12` / `USE_SD`), mapped at fixed address `0x70000000` (`pPSRAM`) |
+| PSRAM | Optional backing store selectable in `IOH_REU.c` (`USE_PSRAM` / `USE_RAM12`), mapped at fixed address `0x70000000` (`pPSRAM`) |
 | RTC | `Teensy3Clock.get()/.set()` (Teensy 4.1 built-in RTC via TimeLib), in `IOH_TeensyROM.c` / `IOH_TR_BASIC.c` |
 | NFC | `nfcScan.ino` + `src/PN532/`, over `USBHostSerial` |
 | MIDI | `IOH_MIDI.c`, `MinimalBoot/Common/UsbNames.c` (USB product/serial name strings, shared by both images, filled with the chip ID from each image's startup hook), handler-swap in `IOHandlers.ino` (`SetMIDIHandlersNULL`) |
@@ -86,6 +86,18 @@ Native MinimalBoot reads EasyFlash CRTs (hardware type 32) of 64, 128 or 256 ban
   ```
 
   Each half starts with its bank number, half number and bank XOR `$5A`, then a deterministic pattern and a readable bank label; `--sparse` omits selected halves, `--reverse` puts bank zero last.
+
+### The REU beyond RAM (TR+)
+
+`/reu.cfg` on the SD card sets the REU's size ([REU_SD.md](/docs/REU_SD.md)). A size the RAM banks hold is a RAM-only REU, as without the file. A larger one is SD-backed (`REUSD.c`, included by `IOH_REU.c`): the contents are a file on the card (the `<Shift-R>` pre-load/save image, `eepAdREUFilename`, when it is on the SD card, else `/reu.reu`), and the banks are a cache of 8 KB pages.
+
+- **Page table:** `REU_PageTbl` maps each page to its RAM, or `NULL` when it is not cached. RAM-only, it is `REU_Bank` itself; SD-backed, it is a table in `REU_Bank[0]` (2048 pointers for 16 MB fill the bank exactly), and banks 1 on are the slots. `DirectREU` indexes it per byte exactly as it indexed `REU_Bank`, so a cached transfer is the same loop.
+- **The ISR side:** after asserting /DMA, `DirectREU` checks that every page the transfer touches is cached (`REUSDPagesCached`, at most 9 for 64 KB) and, for a stash or swap, marks them dirty. That is the only ISR work SD backing adds, once per transfer and inside the cycle /DMA already spends waiting for the 6510 to stop; RAM-only it is one load and branch.
+- **A miss:** `DirectREU` leaves /DMA asserted, sets `DMA_State` to `DMA_S_ActiveReady` and `REUSD_MissPending`, and returns, like EasyFlash's bank swap. `PollingHndlr_REU` reads the pages in from thread mode, then runs the transfer by calling `DirectREU` with interrupts masked (`REUSDRunHeld`), which releases /DMA as the ISR would. A miss while a host DMA job owns `DMA_State` (anything but `DMA_S_DisableReady`) faults at once rather than take /DMA from it, and so does a page the card cannot give: the status shows Fault, not End of Block.
+- **Ordering:** only thread mode changes the table. Eviction (round-robin, never a page the same transfer needs) clears the old page's entry before writing it back and reusing the slot, and sets the new page's entry last, so a transfer the ISR starts in between finds the page missing rather than the wrong bytes. Thread mode clears dirty bits with interrupts masked (`MASKEDRUN`), before writing the page, so a transfer that writes it during the write-back leaves it dirty again.
+- **Write-back:** a dirty page when it is evicted, and no other time while the REU runs (a run needs the REU consistent, not durable), then all of them on `Save_REU` (the Alt button), on `FreeREU` and around `SDFullInit`'s `SD.begin` (`REUSDClose`/`REUSDReopen`, which, like the TR block device, refuses a file whose first sector or card serial changed).
+- **Memory:** the slot table, dirty bits (256 bytes at 16 MB) and file path are one heap allocation made before the banks, which take what the heap has left. Nothing is static beyond a few pointers and the `FsFile`.
+- **Tests:** `node --test Source/Teensy/tests/reu-sd.test.js` compiles `IOH_REU.c` natively against an in-memory card (`reu_sd_mocks.h`) and runs C64 transfers through the cache.
 
 ## File associations: full vs. MinimalBoot vs. shared
 
