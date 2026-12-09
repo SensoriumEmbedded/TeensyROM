@@ -7,22 +7,31 @@ import contextlib, io, os, tempfile, unittest
 from unittest import mock
 
 import dmahold
-from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SD_REMOTE, SPANS, compare, drive_counts, expected,
-                     fill_value, filled, hold_knobs, parse_args, report, run, sd_work, set_hold_knobs, start_idle)
+from dmahold import (CODE_AT, JUMP_AT, LOAD_AT, MARKER, MARKER_VALUE, PROBE_VALUE, PROGRAM, PROGRAM_AT, SD_REMOTE, SPANS,
+                     compare, drive_counts, expected, fill_value, filled, hold_knobs, idle_runs, parse_args, report, run,
+                     sd_work, set_hold_knobs, start_idle)
 
 
 class HeldC64:
-    """A Link's memory commands over 64 KiB of RAM, with `corrupt` applied to it while paused."""
+    """A Link's memory commands over 64 KiB of RAM, with `corrupt` applied to it while paused, and a
+    6510 that, while `runs`, writes the idle program's marker whenever its JMP leads back to that code."""
 
     def __init__(self, corrupt=None):
         self.mem = bytearray(0x10000)
         self.corrupt = corrupt
         self.pauses = []
+        self.runs = True
+
+    def step(self):
+        if self.runs and self.mem[JUMP_AT + 1] == CODE_AT & 0xFF:
+            self.mem[MARKER] = self.mem[LOAD_AT]
 
     def peek(self, addr, length):
+        self.step()
         return bytes(self.mem[addr:addr + length])
 
     def poke(self, addr, data):
+        self.step()
         self.mem[addr:addr + len(data)] = data
         return True
 
@@ -157,6 +166,25 @@ class IdleProgram(unittest.TestCase):
         self.assertEqual(PROGRAM[jump], 0x4C)
         self.assertEqual(int.from_bytes(PROGRAM[jump + 1:jump + 3], 'little'), PROGRAM_AT + jump)
         self.assertEqual(len(PROGRAM), jump + 3)
+        self.assertEqual((CODE_AT, LOAD_AT, JUMP_AT), (PROGRAM_AT + code, PROGRAM_AT + code + 2, PROGRAM_AT + jump))
+        self.assertEqual(CODE_AT >> 8, JUMP_AT >> 8)                 # the check moves the JMP by its low byte alone
+        self.assertNotIn(PROBE_VALUE, (MARKER_VALUE, 0))
+
+    def test_a_running_6510_writes_the_probe_and_the_program_is_put_back(self):
+        c64 = HeldC64()
+        c64.poke(PROGRAM_AT, PROGRAM)
+        c64.poke(MARKER, [MARKER_VALUE])
+        self.assertTrue(idle_runs(c64))
+        c64.step()
+        self.assertEqual((bytes(c64.mem[PROGRAM_AT:PROGRAM_AT + len(PROGRAM)]), c64.mem[MARKER]), (PROGRAM, MARKER_VALUE))
+
+    def test_a_stopped_6510_writes_nothing_and_the_program_is_put_back(self):
+        c64 = HeldC64()
+        c64.poke(PROGRAM_AT, PROGRAM)
+        c64.poke(MARKER, [MARKER_VALUE])
+        c64.runs = False
+        self.assertFalse(idle_runs(c64))
+        self.assertEqual((bytes(c64.mem[PROGRAM_AT:PROGRAM_AT + len(PROGRAM)]), c64.mem[MARKER]), (PROGRAM, MARKER_VALUE))
 
 
 class Runs(unittest.TestCase):
@@ -168,9 +196,17 @@ class Runs(unittest.TestCase):
     def test_a_hold_that_changes_nothing_is_clean_and_ends_with_a_resume(self):
         c64 = HeldC64()
         row = run(c64, 1, hold=True)
-        self.assertEqual((row['changed'], row['not_filled'], row['groups']), (0, 0, []))
+        self.assertEqual((row['changed'], row['not_filled'], row['groups'], row['idle']), (0, 0, [], True))
         self.assertEqual(c64.pauses, [True, False])
         self.assertEqual(bytes(c64.mem[PROGRAM_AT:PROGRAM_AT + len(PROGRAM)]), PROGRAM)
+
+    def test_a_hold_that_stops_the_6510_and_leaves_ram_alone_is_not_idle(self):
+        class Derailed(HeldC64):
+            def pause(self, on, drain=0.3):
+                super().pause(on, drain)
+                self.runs = on
+        row = run(Derailed(), 1, hold=True)
+        self.assertEqual((row['changed'], row['idle']), (0, False))
 
     def test_a_run_with_no_hold_never_pauses(self):
         c64 = HeldC64(copy_row(0xA3, 0x17, 5))
@@ -414,6 +450,10 @@ class Report(unittest.TestCase):
         text = self.printed({'hold': False, 'seconds': 20, 'held': 20.0, 'not_filled': 0, **compare({2: 1}, {2: 1})})
         self.assertEqual(text, 'no hold 20 s (20.000 s): clean\n')
 
+    def test_a_stopped_6510_is_printed_under_a_run_whose_ram_is_clean(self):
+        text = self.printed({'hold': True, 'seconds': 1, 'held': 1.0, 'not_filled': 0, 'idle': False, **compare({2: 1}, {2: 1})})
+        self.assertEqual(text, 'hold 1 s (1.000 s): clean\n    the 6510 no longer runs the idle program\n')
+
 
 class Arguments(unittest.TestCase):
     def test_the_defaults_and_a_list_of_holds(self):
@@ -492,6 +532,39 @@ class Main(unittest.TestCase):
                 contextlib.redirect_stdout(out), self.assertRaisesRegex(SystemExit, 'a round of SD work failed'):
             dmahold.main()
         self.assertIn('hold 1 s (2.000 s): clean\n    SD: round 1 failed: post data: FAIL', out.getvalue())
+
+    def test_a_hold_that_stops_the_6510_fails_the_run_and_the_next_hold_gets_a_running_one(self):
+        class Opened(HeldC64):
+            resets = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *error):
+                return False
+
+            def version(self):
+                return 'FW: TeensyROM+'
+
+            def reset(self):
+                self.resets += 1
+
+            def pause(self, on, drain=0.3):
+                super().pause(on, drain)
+                if self.pauses == [True, False]:
+                    self.runs = False                                # the first resume derails it
+
+        def started(board):
+            board.runs = True
+
+        board, out = Opened(), io.StringIO()
+        with mock.patch.object(dmahold, 'Link', lambda: board), mock.patch.object(dmahold, 'start_idle', started), \
+                mock.patch.object(dmahold.time, 'sleep'), \
+                mock.patch('sys.argv', ['dmahold.py', '--holds', '1', '--repeat', '2', '--control', '0']), \
+                contextlib.redirect_stdout(out), self.assertRaisesRegex(SystemExit, 'the 6510 was stopped after a hold of 1 s'):
+            dmahold.main()
+        self.assertEqual(out.getvalue().count('the 6510 no longer runs the idle program'), 1)
+        self.assertEqual(board.resets, 2)                            # after the stop, and when done
 
 
 if __name__ == '__main__':

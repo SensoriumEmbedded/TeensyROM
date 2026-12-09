@@ -26,6 +26,12 @@ pause (default 20; 0 for none), first and last, show what the DMA writes and rea
 their own: each transfer leaves a few cycles at its ends with the bus undriven too. RAM
 under the ROMs and I/O is not checked. The screen shows the fill as text for the run.
 
+After every run the idle program is checked: its JMP is pointed back at the code that
+writes its marker, with another value to write, and the marker is read. A 6510 that a
+resume derailed can stop on the next byte it meets and leave RAM as it was, so the
+compare alone would call that hold clean, and every hold after it, with no 6510 running.
+When the check fails the C64 is reset and the program started again for the next run.
+
 Each byte of the fill is its row number (the low address byte) rotated right by its page
 number mod 8. A 4164 holds one bit of every byte, so a row copied inside one chip spells
 its source row out along the columns, whichever bit that chip is. For every row and bit
@@ -54,8 +60,9 @@ the drive's counts. A round that fails ends the card's work for that run and can
 /DMAHOLD.BIN on the card. Other images refuse file commands while a program runs.
 
 Prints the build banner, a line per run and what changed. Exits non-zero when a hold
-changed RAM, when a run with no hold did or did not take its fill, since the holds
-cannot be judged then, when a --driven hold drove no cycle, or when a round of --sd failed.
+changed RAM or stopped the 6510, when a run with no hold did either or did not take its
+fill, since the holds cannot be judged then, when a --driven hold drove no cycle, or when
+a round of --sd failed.
 """
 import argparse, collections, os, re, tempfile, time
 from protocol import DRIVE_SD
@@ -67,6 +74,11 @@ MARKER, MARKER_VALUE = 0x0002, 0x5A
 PROGRAM_AT = 0x0801
 PROGRAM = bytes.fromhex('0b08ea079e32303631000000'   # 2026 SYS2061
                         '78a95a85024c1208')           # SEI : LDA #$5A : STA $02 : JMP *
+CODE_AT = PROGRAM_AT + 12                              # the SEI
+LOAD_AT = CODE_AT + 2                                  # the value the LDA loads
+JUMP_AT = PROGRAM_AT + len(PROGRAM) - 3
+PROBE_VALUE = MARKER_VALUE ^ 0xFF
+MENU_WAIT = 4                                          # seconds from a reset to a menu that reads RAM and launches
 SPANS = [(0x0002, 0x9FFE), (0xC000, 0x1000)]
 WRITE_CHUNK, READ_CHUNK = 0x1000, 0x4000
 LISTED = 16
@@ -176,6 +188,25 @@ def start_idle(tr):
     raise SystemExit('the idle program never started')
 
 
+def idle_runs(tr):
+    """Whether the 6510 still runs the idle program: its loop is sent back through the code that
+    writes the marker, with another value to write. The link waits out 0.3 s before each command,
+    which is the 6510's time to get there. The program is put back, running or not."""
+    tr.poke(LOAD_AT, [PROBE_VALUE])
+    tr.poke(JUMP_AT + 1, [CODE_AT & 0xFF])
+    runs = tr.peek(MARKER, 1)[0] == PROBE_VALUE
+    tr.poke(LOAD_AT, [MARKER_VALUE])
+    tr.poke(JUMP_AT + 1, [JUMP_AT & 0xFF])
+    return runs
+
+
+def restart_idle(tr):
+    """After a run that left the 6510 stopped: the menu a run starts from, then the idle program."""
+    tr.reset()
+    time.sleep(MENU_WAIT)
+    start_idle(tr)
+
+
 def timing(tr, command):
     """The board's reply to a serial timing command (Dbg_SerTimChg)."""
     tr.drain(0.2)
@@ -282,6 +313,7 @@ def run(tr, seconds, hold, driven=False, sd=None, thread=False):
         row['thread'] = lines
     if driven:
         row['drive'], row['drive_lines'] = drive_counts(tr)
+    row['idle'] = idle_runs(tr)
     return row
 
 
@@ -291,6 +323,8 @@ def report(row):
         print(f"{label}: {row['not_filled']} bytes did not take the fill; is something else writing RAM?")
     print(f"{label}: {row['changed']} bytes changed, {row['bits_up']} bits 0->1, {row['bits_down']} bits 1->0"
           if row['changed'] else f'{label}: clean')
+    if not row.get('idle', True):
+        print('    the 6510 no longer runs the idle program')
     if 'drive' in row:
         counts = row['drive']
         print(f"    drove {counts['driven']} of {sum(counts[name] for name in DRIVE_CYCLES)} cycles; "
@@ -383,6 +417,8 @@ def main():
             for seconds, hold in plan:
                 rows.append(run(tr, seconds, hold, args.driven, sd, args.thread))
                 report(rows[-1])
+                if not rows[-1]['idle']:
+                    restart_idle(tr)
             failed = False
         finally:
             try:
@@ -400,15 +436,20 @@ def main():
         raise SystemExit('RAM changed with no hold: the holds above cannot be judged')
     if any(r['not_filled'] for r in controls):
         raise SystemExit('RAM did not take the fill in a run with no hold: the holds above cannot be judged')
+    if not all(r['idle'] for r in controls):
+        raise SystemExit('the 6510 stopped in a run with no hold: the holds above cannot be judged')
     undriven = [r['seconds'] for r in rows if 'drive' in r and not r['drive']['driven']]
     if undriven:
         raise SystemExit(f'the hold of {min(undriven):g} s drove no cycle')
     corrupting = [r['seconds'] for r in rows if r['hold'] and r['changed']]
     if corrupting:
         raise SystemExit(f'RAM changed after a hold of {min(corrupting):g} s')
+    stopped = [r['seconds'] for r in rows if r['hold'] and not r['idle']]
+    if stopped:
+        raise SystemExit(f'the 6510 was stopped after a hold of {min(stopped):g} s, with RAM as it was')
     if any(r['sd']['error'] for r in rows if 'sd' in r):
-        raise SystemExit('no hold changed RAM, but a round of SD work failed')
-    print('no hold changed RAM')
+        raise SystemExit('no hold changed RAM or stopped the 6510, but a round of SD work failed')
+    print('no hold changed RAM or stopped the 6510')
 
 
 if __name__ == '__main__':
