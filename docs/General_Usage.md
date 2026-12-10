@@ -326,7 +326,7 @@ A CRT file sets the mode from its cartridge type when it launches:
     * 'y' to confirm/continue, 'n' to abort
     * The update process takes about 2 minutes and goes through several stages.
     * ***Important*** You must leave your C64/128 powered up during the update
-      * *Interrupting this process could render your TeensyROM unusable*
+      * *Interrupting this process could leave your TeensyROM unusable until it's reflashed [using the TeensyLoader application](#using-the-teensyloader-application-requires-computer-with-usb-connection)*
     * When the update completes successfully, your computer will reset and the new version of TeensyROM will be shown
     * If there are any problems, take note of any messages shown before pressing any key to return to the main menu.
 
