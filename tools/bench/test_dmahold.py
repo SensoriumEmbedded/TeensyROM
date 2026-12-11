@@ -7,8 +7,8 @@ import contextlib, io, unittest
 from unittest import mock
 
 import dmahold
-from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SPANS, compare, expected, fill_value, filled,
-                     parse_args, report, run, start_idle)
+from dmahold import (MARKER, MARKER_VALUE, PROGRAM, PROGRAM_AT, SCRATCH, SPANS, compare, expected, fill_value,
+                     filled, parse_args, report, run, start_idle)
 
 
 class HeldC64:
@@ -22,14 +22,35 @@ class HeldC64:
     def peek(self, addr, length):
         return bytes(self.mem[addr:addr + length])
 
-    def poke(self, addr, data):
-        self.mem[addr:addr + len(data)] = data
+    def poke(self, addr, data, drain=0.3):
+        self.mem[addr:addr + len(data)] = bytes(data)
         return True
 
     def pause(self, on, drain=0.3):
         self.pauses.append(on)
         if on and self.corrupt:
             self.corrupt(self.mem)
+
+    def pause_for(self, seconds):
+        self.pause(True)
+        dmahold.time.sleep(seconds)
+        self.pause(False)
+
+
+class HeldBoard(HeldC64):
+    """HeldC64 with what main() also asks of a Link: its banner, the program's post and launch, a reset."""
+
+    def version(self):
+        return 'FW: TeensyROM+ (fake)'
+
+    def post(self, local, remote):
+        pass
+
+    def launch(self, remote, drive):
+        self.mem[MARKER] = MARKER_VALUE
+
+    def reset(self):
+        pass
 
 
 def copy_row(source, target, bit):
@@ -132,6 +153,60 @@ class Runs(unittest.TestCase):
             run(Refusing(), 1, hold=True)
 
 
+class Bursts(unittest.TestCase):
+    """Runs of short holds, on a clock that only the waits move."""
+
+    def setUp(self):
+        self.now = 0.0
+
+        def sleep(seconds):
+            self.now += seconds
+        for name, fake in (('sleep', sleep), ('monotonic', lambda: self.now), ('time', lambda: self.now)):
+            patcher = mock.patch.object(dmahold.time, name, side_effect=fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_burst_holds_over_and_over_for_its_length_and_ends_resumed(self):
+        c64 = HeldC64()
+        row = run(c64, 1, hold=True, bursts={'hold_ms': 5, 'write': False})
+        self.assertEqual(row['burst'], {'holds': 200, 'writes': 0, 'hold_ms': 5})
+        self.assertEqual(c64.pauses, [True, False] * 200)
+        self.assertEqual((row['changed'], row['not_filled']), (0, 0))
+
+    def test_burst_writes_land_on_scratch_ram_that_is_not_checked(self):
+        c64 = HeldC64()
+        row = run(c64, 1, hold=True, bursts={'hold_ms': 125, 'write': True})
+        self.assertEqual((row['burst']['holds'], row['burst']['writes']), (8, 8))
+        self.assertEqual(c64.mem[SCRATCH], 0xAA)
+        self.assertFalse(any(first <= SCRATCH < first + length for first, length in SPANS))
+
+    def test_a_refused_burst_write_stops_the_run_with_the_c64_resumed(self):
+        class Refusing(HeldC64):
+            def poke(self, addr, data, drain=0.3):
+                return addr != SCRATCH and super().poke(addr, data)
+        c64 = Refusing()
+        with self.assertRaises(SystemExit):
+            run(c64, 1, hold=True, bursts={'hold_ms': 5, 'write': True})
+        self.assertEqual(c64.pauses, [True, False])
+
+    def test_a_burst_that_copies_a_row_names_its_source(self):
+        group, = run(HeldC64(copy_row(0xA3, 0x17, 5)), 1, hold=True, bursts={'hold_ms': 5, 'write': False})['groups']
+        self.assertEqual((group['row'], group['bit'], group['source_row']), (0x17, 5, 0xA3))
+
+    def test_a_clean_burst_run_says_so_as_a_burst(self):
+        out = io.StringIO()
+        with mock.patch.object(dmahold, 'Link', return_value=contextlib.nullcontext(HeldBoard())), \
+                mock.patch('sys.argv', ['dmahold.py', '--holds', '0.5', '--control', '0', '--burst']), \
+                contextlib.redirect_stdout(out):
+            dmahold.main()
+        self.assertTrue(out.getvalue().endswith('no burst changed RAM\n'))
+
+    def test_a_run_with_no_hold_never_bursts(self):
+        c64 = HeldC64()
+        row = run(c64, 1, hold=False, bursts={'hold_ms': 5, 'write': True})
+        self.assertEqual((row['burst'], c64.pauses, c64.mem[SCRATCH]), (None, [], 0))
+
+
 class Start(unittest.TestCase):
     def test_a_board_that_cannot_read_ram_is_refused_before_anything_is_posted(self):
         class NoRead(HeldC64):
@@ -167,6 +242,11 @@ class Report(unittest.TestCase):
         self.assertIn('row $17 bit 5: ', text)
         self.assertIn('spells row $A3 (100% of its columns)', text)
 
+    def test_a_burst_says_how_many_holds_and_how_fast(self):
+        text = self.printed({'hold': True, 'seconds': 10, 'held': 10.004, 'not_filled': 0,
+                             'burst': {'holds': 1500, 'writes': 1500, 'hold_ms': 5}, **compare({2: 1}, {2: 1})})
+        self.assertEqual(text, 'burst 10 s (10.004 s): 1500 holds of 5 ms, 150 a second, 1500 writes: clean\n')
+
     def test_a_clean_run_is_one_line(self):
         text = self.printed({'hold': False, 'seconds': 20, 'held': 20.0, 'not_filled': 0, **compare({2: 1}, {2: 1})})
         self.assertEqual(text, 'no hold 20 s (20.000 s): clean\n')
@@ -177,9 +257,16 @@ class Arguments(unittest.TestCase):
         self.assertEqual((parse_args([]).holds, parse_args([]).control, parse_args([]).repeat), ([0.01, 0.1, 1, 10, 60], 20, 1))
         self.assertEqual(parse_args(['--holds', '0.01, 5']).holds, [0.01, 5])
 
+    def test_bursts_take_their_hold_and_write_only_with_burst(self):
+        args = parse_args(['--burst'])
+        self.assertEqual((args.burst, args.burst_hold, args.burst_write), (True, 5, False))
+        args = parse_args(['--burst', '--burst-hold', '2', '--burst-write'])
+        self.assertEqual((args.burst_hold, args.burst_write), (2, True))
+
     def test_holds_that_are_not_lengths_are_refused(self):
         for argv in (['--holds', 'long'], ['--holds', '0'], ['--holds', '1,0.005'], ['--holds', ''],
-                     ['--repeat', '0'], ['--control', '-1']):
+                     ['--repeat', '0'], ['--control', '-1'], ['--burst-hold', '5'], ['--burst-write'],
+                     ['--burst', '--burst-hold', '0.5']):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 parse_args(argv)
 

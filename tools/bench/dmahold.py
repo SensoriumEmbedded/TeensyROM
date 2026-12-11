@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Does a C64 lose RAM while the TeensyROM holds it by /DMA, and after how long a hold?
-    dmahold.py [--holds SECS,...] [--control SECS] [--repeat N]
+    dmahold.py [--holds SECS,...] [--control SECS] [--repeat N] [--burst [--burst-hold MS] [--burst-write]]
 
 Needs a TeensyROM+ on its main image (RAM is written and read back by DMA), an SD card,
 Special IO set to None and the C64 at the TR menu. Resets the C64 when done. The Special
@@ -23,6 +23,17 @@ resume could reach the board first. --control seconds with no
 pause (default 20; 0 for none), first and last, show what the DMA writes and reads do on
 their own: each transfer leaves a few cycles at its ends with the bus undriven too. RAM
 under the ROMs and I/O is not checked. The screen shows the fill as text for the run.
+
+--burst makes each length in --holds a run of short holds instead of one long one: remote
+pauses back to back for that long, each held --burst-hold ms (default 5), as fast as USB
+lets the next one start. That is the pattern of a TeensyROM feature that holds the C64
+many times a second, which one long hold does not show: on some machines the number of
+holds may matter, not only the time held. A pause asked for in the border can take up to
+5 ms to assert, so a hold shorter than that may be canceled by its own resume; the count
+printed is of the holds asked for. --burst-write adds a one-byte DMA write to $A000 (RAM
+under the BASIC ROM, which nothing here reads or checks) after each hold, so the bus also
+sees a transfer start and end each time. Compare a burst run with a plain run of the same
+length to see which matters on a machine.
 
 Each byte of the fill is its row number (the low address byte) rotated right by its page
 number mod 8. A 4164 holds one bit of every byte, so a row copied inside one chip spells
@@ -49,6 +60,8 @@ LISTED = 16
 # The firmware acknowledges a pause, then asserts /DMA at the next bad line or after
 # DMA_TIMEOUT_CYCLES (5000) of reads, about 5 ms. A resume before that cancels the pause.
 MIN_HOLD = 0.01
+BURST_HOLD_MS, MIN_BURST_HOLD_MS = 5, 1
+SCRATCH = 0xA000
 
 
 def fill_value(address):
@@ -142,26 +155,50 @@ def start_idle(tr):
     raise SystemExit('the idle program never started')
 
 
-def run(tr, seconds, hold):
-    """One fill, wait and compare, with the C64 paused through the wait when `hold`."""
+def burst(tr, seconds, hold_ms, write):
+    """Holds of `hold_ms` back to back for `seconds`, each followed by a write to SCRATCH when `write`.
+    Returns (holds, writes, the seconds it took)."""
+    holds = writes = 0
+    began = time.monotonic()
+    while time.monotonic() - began < seconds:
+        tr.pause_for(hold_ms / 1000)
+        holds += 1
+        if write:
+            if not tr.poke(SCRATCH, [0x55 if holds & 1 else 0xAA], drain=0):
+                raise SystemExit(f'write of ${SCRATCH:04X} refused after {holds} holds')
+            writes += 1
+    return holds, writes, time.monotonic() - began
+
+
+def run(tr, seconds, hold, bursts=None):
+    """One fill, wait and compare, with the C64 paused through the wait when `hold`, or paused
+    over and over when `bursts` is {'hold_ms': ..., 'write': ...}."""
     write_fill(tr)
     before = read_ram(tr)
     not_filled = sum(before[a] != expected(a) for a in before)
-    if hold:
-        tr.pause(True)
-    began = time.time()
-    try:
-        time.sleep(seconds)
-    finally:
-        held = time.time() - began
+    row = {'hold': hold, 'seconds': seconds, 'not_filled': not_filled, 'burst': None}
+    if hold and bursts:
+        holds, writes, row['held'] = burst(tr, seconds, bursts['hold_ms'], bursts['write'])
+        row['burst'] = {'holds': holds, 'writes': writes, 'hold_ms': bursts['hold_ms']}
+    else:
         if hold:
-            tr.pause(False, drain=0)
-    return {'hold': hold, 'seconds': seconds, 'held': held, 'not_filled': not_filled,
-            **compare(before, read_ram(tr))}
+            tr.pause(True)
+        began = time.time()
+        try:
+            time.sleep(seconds)
+        finally:
+            row['held'] = time.time() - began
+            if hold:
+                tr.pause(False, drain=0)
+    return {**row, **compare(before, read_ram(tr))}
 
 
 def report(row):
     label = f"{'hold' if row['hold'] else 'no hold'} {row['seconds']:g} s ({row['held']:.3f} s)"
+    if row.get('burst'):
+        b = row['burst']
+        label = (f"burst {row['seconds']:g} s ({row['held']:.3f} s): {b['holds']} holds of {b['hold_ms']:g} ms, "
+                 f"{b['holds'] / row['held']:.0f} a second" + (f", {b['writes']} writes" if b['writes'] else ''))
     if row['not_filled']:
         print(f"{label}: {row['not_filled']} bytes did not take the fill; is something else writing RAM?")
     if not row['changed']:
@@ -182,6 +219,11 @@ def parse_args(argv=None):
     parser.add_argument('--holds', default='0.01,0.1,1,10,60', help='seconds held, in order (default 0.01,0.1,1,10,60)')
     parser.add_argument('--control', type=float, default=20, help='seconds of the runs with no hold (default 20, 0 for none)')
     parser.add_argument('--repeat', type=int, default=1, help='times each hold runs (default 1)')
+    parser.add_argument('--burst', action='store_true',
+                        help='each length in --holds is that long of short holds back to back, not one hold')
+    parser.add_argument('--burst-hold', type=float, help=f'with --burst: ms each hold lasts (default {BURST_HOLD_MS})')
+    parser.add_argument('--burst-write', action='store_true',
+                        help=f'with --burst: a one-byte DMA write to ${SCRATCH:04X} after each hold')
     args = parser.parse_args(argv)
     try:
         args.holds = [float(s) for s in args.holds.split(',') if s.strip()]
@@ -189,12 +231,19 @@ def parse_args(argv=None):
         parser.error('--holds is a list of seconds, such as 1,10,60')
     if not args.holds or min(args.holds) < MIN_HOLD or args.repeat < 1 or args.control < 0:
         parser.error(f'--holds are seconds, {MIN_HOLD:g} or more, --repeat is 1 or more, --control 0 or more')
+    if not args.burst and (args.burst_hold is not None or args.burst_write):
+        parser.error('--burst-hold and --burst-write shape the bursts: they need --burst')
+    if args.burst_hold is None:
+        args.burst_hold = BURST_HOLD_MS
+    if args.burst_hold < MIN_BURST_HOLD_MS:
+        parser.error(f'--burst-hold is {MIN_BURST_HOLD_MS} ms or more')
     return args
 
 
 def main():
     args = parse_args()
     plan = [(seconds, True) for seconds in args.holds for _ in range(args.repeat)]
+    bursts = {'hold_ms': args.burst_hold, 'write': args.burst_write} if args.burst else None
     if args.control:
         plan = [(args.control, False)] + plan + [(args.control, False)]
     rows = []
@@ -203,7 +252,7 @@ def main():
         try:
             start_idle(tr)
             for seconds, hold in plan:
-                rows.append(run(tr, seconds, hold))
+                rows.append(run(tr, seconds, hold, bursts))
                 report(rows[-1])
         finally:
             tr.reset()
@@ -214,8 +263,8 @@ def main():
         raise SystemExit('RAM did not take the fill in a run with no hold: the holds above cannot be judged')
     corrupting = [r['seconds'] for r in rows if r['hold'] and r['changed']]
     if corrupting:
-        raise SystemExit(f'RAM changed after a hold of {min(corrupting):g} s')
-    print('no hold changed RAM')
+        raise SystemExit(f"RAM changed after {'a burst' if bursts else 'a hold'} of {min(corrupting):g} s")
+    print(f"no {'burst' if bursts else 'hold'} changed RAM")
 
 
 if __name__ == '__main__':

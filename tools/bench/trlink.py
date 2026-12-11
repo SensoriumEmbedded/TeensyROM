@@ -360,8 +360,9 @@ class Link:
             raise SystemExit(f'read of ${addr:04X}: got {len(data)} of {length} bytes')
         return data
 
-    def poke(self, addr, data):
-        self.drain(0.3)
+    def poke(self, addr, data, drain=0.3):
+        """`drain` is the quiet waited out first, as for pause()."""
+        self.drain(drain)
         data = bytes(data)
         self.wr(to_board(WRITE_C64_MEM) + to_board(addr) + to_board(len(data)) + data)
         value, _ = self.status(6)
@@ -375,6 +376,20 @@ class Link:
         self.serial.read(4096, 0)
         self.wr(to_board(C64_PAUSE_ON if on else C64_PAUSE_OFF))
         self.ack('pause' if on else 'resume', 5)
+
+    def pause_for(self, seconds):
+        """Holds the C64 for `seconds` and lets it go. The pause's reply is read once the hold
+        is over, when it has long arrived, so a short hold costs one round trip, not two;
+        whatever the board said after it is dropped before the resume, as pause() does."""
+        self.serial.read(4096, 0)
+        self.wr(to_board(C64_PAUSE_ON))
+        try:
+            time.sleep(seconds)
+            self.ack('pause', 5)
+            self.serial.read(4096, 0)
+        finally:
+            self.wr(to_board(C64_PAUSE_OFF))
+        self.ack('resume', 5)
 
     def screen(self):
         return self.peek(SCREEN_RAM, SCREEN_BYTES)
