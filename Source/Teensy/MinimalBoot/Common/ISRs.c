@@ -213,6 +213,9 @@ void DMAWaitAssertReady()
    SetDMAAssert;
    DbgSnoopTap_AsynchAssert();
    DMA_State = DMA_AutoRun ? DMA_S_TransferExecuting : DMA_S_TransferReady;
+#ifdef DbgDMAHoldDrive
+   if (HoldDriveArmed) HoldDriveStart();
+#endif
 }
 
 //Phi2 rising edge:

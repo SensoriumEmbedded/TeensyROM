@@ -547,6 +547,29 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                break;
             }
          #endif
+         #ifdef DbgDMAHoldDrive
+            case 'j': //hold drive on/off, from the next remote pause
+               GetDigits(1, &HoldDriveOn);
+               break;
+            case 'l': //nS_HoldLead change
+               GetDigits(3, &nS_HoldLead);
+               break;
+            case 'u': //nS_HoldRelease change
+               GetDigits(3, &nS_HoldRelease);
+               break;
+            case 'g': //HoldBACycles change
+               GetDigits(1, &HoldBACycles);
+               break;
+            case 'o': //nS_HoldWake change
+               GetDigits(3, &nS_HoldWake);
+               break;
+            case 'c': //hold drive counts
+               HoldDrivePrintCounts(CmdChannel);
+               break;
+            case 'f': //what thread mode gets of the time, measured over about 100mS
+               HoldSpinPrint(CmdChannel);
+               break;
+         #endif
             case 'd': //Set Defaults
             {  //match what detection would have set, or a sweep resumes from the wrong standard's values
                SetVideoStdTiming(); //MaxAdj and the DMA setup/hold set
@@ -560,6 +583,13 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                nS_DMABAWait = Def_nS_DMABAWait;
                Cyc_KernProp = Def_Cyc_KernProp;
                nS_KSenseSample = Def_nS_KSenseSample;
+            #ifdef DbgDMAHoldDrive
+               HoldDriveOn    = 0;
+               nS_HoldLead    = Def_nS_HoldLead;
+               nS_HoldRelease = Def_nS_HoldRelease;
+               HoldBACycles   = Def_HoldBACycles;
+               nS_HoldWake    = Def_nS_HoldWake;
+            #endif
                CmdChannel->printf("Defaults set (%s %s)\n", (IO1[wRegVid_TOD_Clks] & rvtcNTSC) ? "NTSC" : "PAL",
                   (IO1[wRegVid_TOD_Clks] & rvtcC128) ? "C128" : "C64");
                break;
@@ -585,6 +615,15 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
       #ifdef Fab04_KernalReplace
          CmdChannel->printf("\t KSenseMode    %lu, in effect %u (tx#: 0 Skoe, 2 DMA, 9 auto)\n", KSenseMode, KSenseEff);
          CmdChannel->printf("\t nS_KSenseSample %03lu (tn###)\n", nS_KSenseSample);
+      #endif
+      #ifdef DbgDMAHoldDrive
+         CmdChannel->printf(PSTR("\t HoldDriveOn    %lu (tj#: 1 holds an address through a remote pause, 2 masks isrPHI2 too)\n"), HoldDriveOn);
+         CmdChannel->printf(PSTR("\t nS_HoldLead    %03lu (tl###)\n"), nS_HoldLead);
+         CmdChannel->printf(PSTR("\t nS_HoldRelease %03lu (tu###)\n"), nS_HoldRelease);
+         CmdChannel->printf(PSTR("\t HoldBACycles   %lu (tg#)\n"), HoldBACycles);
+         CmdChannel->printf(PSTR("\t nS_HoldWake    %03lu (to###)\n"), nS_HoldWake);
+         CmdChannel->printf(PSTR("\tHold drive counts (tc)\n"));
+         CmdChannel->printf(PSTR("\tThread time (tf)\n"));
       #endif
 
          CmdChannel->printf("\tSet Defaults      (td)\n");
@@ -641,11 +680,17 @@ FLASHMEM void ProcessCommand()
          LaunchFile();
          return;
       case C64PauseOnToken: //pause C64 via DMA, during next bad line
+      #ifdef DbgDMAHoldDrive
+         HoldDriveArm();
+      #endif
          DMA_State = DMA_S_StartAsynch; 
          isFrozen = true;  //led will flash on/off
          SendU16(AckToken);
          return;
       case C64PauseOffToken: //un-pause C64 DMA
+      #ifdef DbgDMAHoldDrive
+         HoldDriveArmed = false; //a pause resumed before its /DMA assert would leave it for the next transfer
+      #endif
          DMA_State = DMA_S_StartDisable;
          isFrozen = false;
          SetLEDOn;
@@ -671,6 +716,10 @@ FLASHMEM void ProcessCommand()
        TokenVal == GetDirectoryToken || TokenVal == GetDirNDJSONToken ||
        TokenVal == SendFileToken     || TokenVal == PostFileToken     ||
        TokenVal == CopyFileToken     || TokenVal == DeleteFileToken);
+   #ifdef DbgDMAHoldDrive
+      //dmahold.py --sd writes, lists and deletes a file beside its idle program, which has the Special IO handler
+      if (TokenVal == PostFileToken || TokenVal == GetDirNDJSONToken || TokenVal == DeleteFileToken) ASIDAllowed = true;
+   #endif
 
    if (CurrentIOHandler != IOH_TeensyROM && !ASIDAllowed)
    {
