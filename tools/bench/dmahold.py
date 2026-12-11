@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Does a C64 lose RAM while the TeensyROM holds it by /DMA, and after how long a hold?
-    dmahold.py [--holds SECS,...] [--control SECS] [--repeat N]
+    dmahold.py [--holds SECS,...] [--control SECS] [--repeat N] [--burst [--burst-hold MS] [--burst-write]]
                [--driven [--lead NS] [--release NS] [--ba-cycles N] [--wake NS] [--mask-phi2]]
                [--sd [--sd-kb N]] [--thread]
 
@@ -32,6 +32,18 @@ resume derailed can stop on the next byte it meets and leave RAM as it was, so t
 compare alone would call that hold clean, and every hold after it, with no 6510 running.
 When the check fails the C64 is reset and the program started again for the next run.
 
+--burst makes each length in --holds a run of short holds instead of one long one: remote
+pauses back to back for that long, each held --burst-hold ms (default 5), as fast as USB
+lets the next one start. That is the pattern of a TeensyROM feature that holds the C64
+many times a second, which one long hold does not show: on some machines the number of
+holds may matter, not only the time held. A pause asked for in the border can take up to
+5 ms to assert, so a hold shorter than that may be canceled by its own resume; the count
+printed is of the holds asked for. --burst-write adds a one-byte DMA write to $A000 (RAM
+under the BASIC ROM, which nothing here reads or checks) after each hold, so the bus also
+sees a transfer start and end each time. Compare a burst run with a plain run of the same
+length to see which matters on a machine. --driven drives each of the short holds; --sd
+and --thread work inside one long hold and are refused with --burst.
+
 Each byte of the fill is its row number (the low address byte) rotated right by its page
 number mod 8. A 4164 holds one bit of every byte, so a row copied inside one chip spells
 its source row out along the columns, whichever bit that chip is. For every row and bit
@@ -61,7 +73,7 @@ the drive's counts. A round that fails ends the card's work for that run and can
 
 Prints the build banner, a line per run and what changed. Exits non-zero when a hold
 changed RAM or stopped the 6510, when a run with no hold did either or did not take its
-fill, since the holds cannot be judged then, when a --driven hold drove no cycle, or when
+fill, since the holds cannot be judged then, when a --driven hold or burst drove no cycle, or when
 a round of --sd failed.
 """
 import argparse, collections, os, re, tempfile, time
@@ -95,6 +107,8 @@ NO_DIGITS = 'Not enough Digits!'
 DRIVE_CYCLES = ('driven', 'BA skips', 'late', 'lost', 'no rise')
 # tc's other lines, by the name each starts with after "HoldDrive", and how a run's report labels them.
 DRIVE_LINES = {'wake': 'wakes', 'time': 'interrupt', 'rise': 'rises', 'lost': 'lost cycles', 'late': 'late releases'}
+BURST_HOLD_MS, MIN_BURST_HOLD_MS = 5, 1
+SCRATCH = 0xA000
 
 
 def fill_value(address):
@@ -280,33 +294,53 @@ def sd_work(tr, seconds, local, size):
     return work
 
 
-def run(tr, seconds, hold, driven=False, sd=None, thread=False):
-    """One fill, wait and compare, with the C64 paused through the wait when `hold`, and
-    the SD card worked through it when `sd` is (the file to write, its size). With `thread`
-    the board first measures what its main thread gets, which adds under a second to the wait."""
+def burst(tr, seconds, hold_ms, write):
+    """Holds of `hold_ms` back to back for `seconds`, each followed by a write to SCRATCH when `write`.
+    Returns (holds, writes, the seconds it took)."""
+    holds = writes = 0
+    began = time.monotonic()
+    while time.monotonic() - began < seconds:
+        tr.pause_for(hold_ms / 1000)
+        holds += 1
+        if write:
+            if not tr.poke(SCRATCH, [0x55 if holds & 1 else 0xAA], drain=0):
+                raise SystemExit(f'write of ${SCRATCH:04X} refused after {holds} holds')
+            writes += 1
+    return holds, writes, time.monotonic() - began
+
+
+def run(tr, seconds, hold, driven=False, sd=None, thread=False, bursts=None):
+    """One fill, wait and compare, with the C64 paused through the wait when `hold`, or paused
+    over and over when `bursts` is {'hold_ms': ..., 'write': ...}, and the SD card worked
+    through it when `sd` is (the file to write, its size). With `thread` the board first
+    measures what its main thread gets, which adds under a second to the wait."""
     write_fill(tr)
     before = read_ram(tr)
     not_filled = sum(before[a] != expected(a) for a in before)
     driven = driven and hold
     if driven:
         drive_counts(tr)
-    if hold:
-        tr.pause(True)
-    began = time.time()
+    row = {'hold': hold, 'seconds': seconds, 'not_filled': not_filled, 'burst': None}
     work = lines = None
-    try:
-        if thread:
-            lines = thread_time(tr)
-        if sd:
-            work = sd_work(tr, seconds, *sd)
-        else:
-            time.sleep(seconds)
-    finally:
-        held = time.time() - began
+    if hold and bursts:
+        holds, writes, row['held'] = burst(tr, seconds, bursts['hold_ms'], bursts['write'])
+        row['burst'] = {'holds': holds, 'writes': writes, 'hold_ms': bursts['hold_ms']}
+    else:
         if hold:
-            tr.pause(False, drain=0)
-    row = {'hold': hold, 'seconds': seconds, 'held': held, 'not_filled': not_filled,
-           **compare(before, read_ram(tr))}
+            tr.pause(True)
+        began = time.time()
+        try:
+            if thread:
+                lines = thread_time(tr)
+            if sd:
+                work = sd_work(tr, seconds, *sd)
+            else:
+                time.sleep(seconds)
+        finally:
+            row['held'] = time.time() - began
+            if hold:
+                tr.pause(False, drain=0)
+    row.update(compare(before, read_ram(tr)))
     if work:
         row['sd'] = work
     if lines:
@@ -319,6 +353,10 @@ def run(tr, seconds, hold, driven=False, sd=None, thread=False):
 
 def report(row):
     label = f"{'hold' if row['hold'] else 'no hold'} {row['seconds']:g} s ({row['held']:.3f} s)"
+    if row.get('burst'):
+        b = row['burst']
+        label = (f"burst {row['seconds']:g} s ({row['held']:.3f} s): {b['holds']} holds of {b['hold_ms']:g} ms, "
+                 f"{b['holds'] / row['held']:.0f} a second" + (f", {b['writes']} writes" if b['writes'] else ''))
     if row['not_filled']:
         print(f"{label}: {row['not_filled']} bytes did not take the fill; is something else writing RAM?")
     print(f"{label}: {row['changed']} bytes changed, {row['bits_up']} bits 0->1, {row['bits_down']} bits 1->0"
@@ -369,6 +407,11 @@ def parse_args(argv=None):
     parser.add_argument('--sd-kb', type=int, help='with --sd: KB in the file each round writes (default 256)')
     parser.add_argument('--thread', action='store_true',
                         help="measure what the board's main thread gets, at the start of every run (a DbgDMAHoldDrive image)")
+    parser.add_argument('--burst', action='store_true',
+                        help='each length in --holds is that long of short holds back to back, not one hold')
+    parser.add_argument('--burst-hold', type=float, help=f'with --burst: ms each hold lasts (default {BURST_HOLD_MS})')
+    parser.add_argument('--burst-write', action='store_true',
+                        help=f'with --burst: a one-byte DMA write to ${SCRATCH:04X} after each hold')
     args = parser.parse_args(argv)
     try:
         args.holds = [float(s) for s in args.holds.split(',') if s.strip()]
@@ -386,12 +429,21 @@ def parse_args(argv=None):
     if args.sd_kb is not None and (not args.sd or args.sd_kb < 1):
         parser.error('--sd-kb is 1 or more, and needs --sd')
     args.sd_bytes = (args.sd_kb or 256) * 1024 if args.sd else 0
+    if not args.burst and (args.burst_hold is not None or args.burst_write):
+        parser.error('--burst-hold and --burst-write shape the bursts: they need --burst')
+    if args.burst_hold is None:
+        args.burst_hold = BURST_HOLD_MS
+    if args.burst_hold < MIN_BURST_HOLD_MS:
+        parser.error(f'--burst-hold is {MIN_BURST_HOLD_MS} ms or more')
+    if args.burst and (args.sd or args.thread):
+        parser.error('--sd and --thread work inside one long hold: not with --burst')
     return args
 
 
 def main():
     args = parse_args()
     plan = [(seconds, True) for seconds in args.holds for _ in range(args.repeat)]
+    bursts = {'hold_ms': args.burst_hold, 'write': args.burst_write} if args.burst else None
     if args.control:
         plan = [(args.control, False)] + plan + [(args.control, False)]
     rows = []
@@ -415,7 +467,7 @@ def main():
                       + ', '.join(f'{name} {value}' for name, value in now.items() if name != 'HoldDriveOn'))
             start_idle(tr)
             for seconds, hold in plan:
-                rows.append(run(tr, seconds, hold, args.driven, sd, args.thread))
+                rows.append(run(tr, seconds, hold, args.driven, sd, args.thread, bursts))
                 report(rows[-1])
                 if not rows[-1]['idle']:
                     restart_idle(tr)
@@ -438,18 +490,19 @@ def main():
         raise SystemExit('RAM did not take the fill in a run with no hold: the holds above cannot be judged')
     if not all(r['idle'] for r in controls):
         raise SystemExit('the 6510 stopped in a run with no hold: the holds above cannot be judged')
+    held = 'a burst' if bursts else 'a hold'
     undriven = [r['seconds'] for r in rows if 'drive' in r and not r['drive']['driven']]
     if undriven:
-        raise SystemExit(f'the hold of {min(undriven):g} s drove no cycle')
+        raise SystemExit(f'{held} of {min(undriven):g} s drove no cycle')
     corrupting = [r['seconds'] for r in rows if r['hold'] and r['changed']]
     if corrupting:
-        raise SystemExit(f'RAM changed after a hold of {min(corrupting):g} s')
+        raise SystemExit(f'RAM changed after {held} of {min(corrupting):g} s')
     stopped = [r['seconds'] for r in rows if r['hold'] and not r['idle']]
     if stopped:
-        raise SystemExit(f'the 6510 was stopped after a hold of {min(stopped):g} s, with RAM as it was')
+        raise SystemExit(f'the 6510 was stopped after {held} of {min(stopped):g} s, with RAM as it was')
     if any(r['sd']['error'] for r in rows if 'sd' in r):
         raise SystemExit('no hold changed RAM or stopped the 6510, but a round of SD work failed')
-    print('no hold changed RAM or stopped the 6510')
+    print(f"no {'burst' if bursts else 'hold'} changed RAM or stopped the 6510")
 
 
 if __name__ == '__main__':

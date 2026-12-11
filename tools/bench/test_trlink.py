@@ -69,6 +69,7 @@ class FakeBoard:
         self.resets = 0
         self.refuse_reads = False
         self.chatter = b''
+        self.said_in_pause = b''  # printed right after a pause's ack, as a USB device attaching would be
         self.silence = 0         # seconds after a boot in which it answers nothing
         self.stop_listing_early = False
         self.busy = False        # an IO handler other than the menu's is current
@@ -252,6 +253,8 @@ class FakeBoard:
         elif command in (C64_PAUSE_ON, C64_PAUSE_OFF):
             self.pauses.append(command == C64_PAUSE_ON)
             self.send(reply(ACK))
+            if command == C64_PAUSE_ON:
+                self.send(self.said_in_pause)
 
 
 def run(board, script, *args, timeout=30):
@@ -457,6 +460,23 @@ class Pause(unittest.TestCase):
             link.pause(True, drain=0)
             board.send(b'USB device attached\r\n')
             link.pause(False, drain=0)
+        self.assertEqual(board.pauses, [True, False])
+
+    def test_a_timed_hold_sends_its_resume_and_takes_both_acks(self):
+        board = FakeBoard()
+        self.addCleanup(board.close)
+        with Link(board.port, settle=0) as link:
+            link.pause_for(0.01)
+            link.pause_for(0.01)
+            self.assertEqual(link.peek(0x0400, 1), b'\x00')
+        self.assertEqual(board.pauses, [True, False, True, False])
+
+    def test_a_timed_hold_is_not_answered_by_what_the_board_said_during_it(self):
+        board = FakeBoard()
+        board.said_in_pause = b'USB device attached\r\n'
+        self.addCleanup(board.close)
+        with Link(board.port, settle=0) as link:
+            link.pause_for(0.05)
         self.assertEqual(board.pauses, [True, False])
 
 
