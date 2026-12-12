@@ -56,3 +56,8 @@ test('a computer the host paused is saved and stays paused', { skip }, () => {
   assert.deepEqual(save('replacing', 'paused'), ['consistent', 'held', 'georam.bak 3', `georam.ram ${BANKS_BYTES}`]);
   assert.deepEqual(save('numbered', 'paused'), ['consistent', 'held', PRELOAD, `reu000.reu ${BANKS_BYTES}`]);
 });
+
+test('with no card in the slot, loading the banks from SD does not begin the card', { skip }, () => {
+  assert.deepEqual(save('load', 'nocard'), ['begins 0']);
+  assert.deepEqual(save('load'), ['begins 1']);
+});

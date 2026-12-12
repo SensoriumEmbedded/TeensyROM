@@ -1705,6 +1705,13 @@ FLASHMEM void WriteREUCommand()
    for (uint32_t Done = 0, Run; Done < Len; Done += Run)
    {
       uint8_t *To = REUBankRun(Offset + Done, Len - Done, &Run);
+      if (!To)
+      {  //an SD-backed REU's page that could not be read in from the card
+         SendU16(FailToken);
+         CmdChannel->printf(PSTR("REU page at $%06lx can't be read from the SD card\n"), Offset + Done);
+         DiscardCmdInput(Len - Done, Began, sizeof Head + Len);
+         return;
+      }
       if (!ReceiveSpanBytes(To, Run, Len - Done - Run, Began, sizeof Head + Len)) return;
    }
    SendU16(AckToken);

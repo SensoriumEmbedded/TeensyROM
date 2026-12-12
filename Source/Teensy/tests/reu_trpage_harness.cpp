@@ -53,6 +53,7 @@ static uint32_t Discard, StartCycCnt, LastCycCnt;
 static bool Phi2;
 static bool Phi2Edge() { return Phi2 = !Phi2; }
 static uint32_t micros() { return 0; }
+#include "reu_sd_mocks.h"
 static const int eepAdREUFilename = 0;
 static void EEPreadStr(int, char *Out) { *Out = 0; }
 static bool (*fBusSnoop)(uint16_t Address, bool R_Wn), (*PendingfBusSnoop)(uint16_t Address, bool R_Wn);
@@ -61,7 +62,8 @@ bool DMA_RnW, DMA_FixC64Addr;
 uint32_t DMA_Length, DMA_Count, DMA_StartAddr;
 StructMenuItem *DriveDirMenu;
 bool DMAByte(uint8_t *) { return true; }
-static uint8_t AllocRAMBanks(uint8_t **, uint8_t, uint8_t) { return 0; }
+static uint8_t AllocRAMBanks(uint8_t **, uint8_t, uint8_t, bool) { return 0; }
+static void TrimRAMBanksToPowerOf2(uint8_t **, uint8_t *) {}
 static void FreeRAMBanks(uint8_t **, uint8_t *Count) { *Count = 0; }
 static void LoadRAMBanks(uint8_t **, uint8_t, const char *) {}
 static void SaveRAMBanks(uint8_t **, uint8_t, const char *) {}
@@ -95,6 +97,7 @@ int main()
       else if (!strcmp(Command, "banks"))
       {
          NumREU_Banks = Value;
+         REU_Size = Value * RAM_Bank_Size;
          // in reverse, so a write that runs off the end of one bank is not caught by the next
          for (unsigned Num = 0; Num < Value; Num++) REU_Bank[Num] = BankRAM[MAX_REU_BANKS - 1 - Num];
       }

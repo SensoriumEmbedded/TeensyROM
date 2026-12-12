@@ -659,8 +659,14 @@ bool SDFullInit()
    bool Began;
 
    TRBlockClose();
+#ifdef Fab04_REU
+   REUSDClose();
+#endif
    Began = SDBeginRetrying();
    TRBlockReopen();
+#ifdef Fab04_REU
+   REUSDReopen();
+#endif
    return Began;
 }
 

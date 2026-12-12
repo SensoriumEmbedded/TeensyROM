@@ -26,6 +26,7 @@
 extern void EEPreadStr(uint16_t addr, char* buf);
 extern RegMenuTypes RegMenuTypeFromFileName(char** ptrptrFileName);
 extern bool SDFullInit();
+extern bool SDSlotFilled();
 extern bool USBFileSystemWait();
 extern FS *FSfromSourceID(RegMenuTypes SourceID);
 extern void FreeDriveDirMenu();
@@ -52,8 +53,30 @@ FLASHMEM void FreeRAMBanks(uint8_t *Bank[], uint8_t *NumBanks)
       if((uint32_t)Bank[cnt] >= 0x20200000) free(Bank[cnt]);
 }
 
-// Returns the number of banks allocated: a power of 2 up to MaxBanks, or 0 if fewer than MinBanks fit.
-FLASHMEM uint8_t AllocRAMBanks(uint8_t *Bank[], uint8_t MaxBanks, uint8_t MinBanks)
+// Frees the banks from Keep on, which must be no more than *NumBanks.
+FLASHMEM void TrimRAMBanks(uint8_t *Bank[], uint8_t *NumBanks, uint8_t Keep)
+{
+   for (uint8_t unused_bank = Keep; unused_bank < *NumBanks; unused_bank++)
+      if((uint32_t)Bank[unused_bank] >= 0x20200000)
+         free(Bank[unused_bank]);
+   *NumBanks = Keep;
+}
+
+// Trims to the largest power of 2 there are banks for.
+FLASHMEM void TrimRAMBanksToPowerOf2(uint8_t *Bank[], uint8_t *NumBanks)
+{
+   if (*NumBanks & (*NumBanks-1))  //not a power of 2
+   {
+      // largest power less than or equal to NumBanks
+      uint8_t NewNumBanks =  1 << (7 - (__builtin_clz(*NumBanks) - 24));
+      Serial.printf("Resizing from %d banks to %d banks\n", *NumBanks, NewNumBanks);
+      TrimRAMBanks(Bank, NumBanks, NewNumBanks);
+   }
+}
+
+// Returns the number of banks allocated: up to MaxBanks, and a power of 2 unless PowerOf2 is false
+//  (an SD-backed REU's cache, which may hold any number); or 0 if fewer than MinBanks fit.
+FLASHMEM uint8_t AllocRAMBanks(uint8_t *Bank[], uint8_t MaxBanks, uint8_t MinBanks, bool PowerOf2 = true)
 {
    uint8_t NumBanks = 0;
    FreeDriveDirMenu();
@@ -72,17 +95,7 @@ FLASHMEM uint8_t AllocRAMBanks(uint8_t *Bank[], uint8_t MaxBanks, uint8_t MinBan
    while(NumBanks < MaxBanks && (NULL != (Bank[NumBanks] = (uint8_t*)malloc(RAM_Bank_Size))))
       NumBanks++;
 
-   if (NumBanks & (NumBanks-1))  //not a power of 2
-   {
-      // largest power less than or equal to NumBanks
-      uint8_t NewNumBanks =  1 << (7 - (__builtin_clz(NumBanks) - 24));
-      Serial.printf("Resizing from %d banks to %d banks\n", NumBanks, NewNumBanks);
-
-      for (uint8_t unused_bank = NewNumBanks; unused_bank < NumBanks; unused_bank++)
-         if((uint32_t)Bank[unused_bank] >= 0x20200000)
-            free(Bank[unused_bank]);
-      NumBanks = NewNumBanks;
-   }
+   if (PowerOf2) TrimRAMBanksToPowerOf2(Bank, &NumBanks);
 
    if (NumBanks < MinBanks)
    {
@@ -98,7 +111,8 @@ FLASHMEM static FS *RAMBanksFS(char *Path, char **ptrFileName)
    *ptrFileName = Path;
    RegMenuTypes MenuSourceID = RegMenuTypeFromFileName(ptrFileName);
 
-   if (MenuSourceID == rmtSD) SDFullInit(); // SD.begin(BUILTIN_SDCARD); with retry if presence detected
+   // SD.begin takes about 2 seconds to find an empty slot, on every REU or GeoRAM start
+   if (MenuSourceID == rmtSD && SDSlotFilled()) SDFullInit();
    if (MenuSourceID == rmtUSBDrive) USBFileSystemWait(); //wait up to 1.5 sec in case USB drive just changed or powered up
    //rmtTeensy not allowed, no RAM image files in Teensy Mem
 
