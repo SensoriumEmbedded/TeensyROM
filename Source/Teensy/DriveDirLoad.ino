@@ -203,6 +203,15 @@ FLASHMEM void HandleExecution()
          }
 #endif
          
+         if (MenuSelCpy.ItemType == rtFileZip)  //extract into the folder it is in
+         {
+            char FullFilePath[MaxNamePathLength];
+            
+            FullPathToSelected(FullFilePath, sizeof FullFilePath, MenuSelCpy.Name);
+            DoUnzip(sourceFS, FullFilePath);
+            return;
+         }
+         
          if (MenuSelCpy.ItemType == rtDirectory)
          {  //edit path as needed and load the new directory from SD/USB
             

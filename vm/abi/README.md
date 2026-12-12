@@ -275,7 +275,7 @@ Line 3 is a comma-separated list of file extensions this package claims, at most
 characters and none listed twice (case is ignored, so `gb,GB` is refused).
 Extensions the stock menu owns are
 refused: `prg crt hex p00 sid kla koa ocp pic art aas hpi txt nfo md seq d64 d71
-d81 reu trh`.
+d81 reu zip trh`.
 
 The launch record carries the manifest's CRC, and the host recomputes it, so a
 package edited between the launch and the reboot is refused (`$13`). It is the
