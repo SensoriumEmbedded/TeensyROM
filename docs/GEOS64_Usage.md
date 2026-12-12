@@ -16,6 +16,7 @@
 ## SD card setup
 * Make a folder named `/GEOS64` on the SD card.
 * Copy your GEOS 64 boot disk image into it, under any file name ending in `.D81` (for example `GEOS64.D81`).
+  * Click Here Software Co. offers GEOS 64 free for personal use at [cbmfiles.com](https://cbmfiles.com/geos/geos-13.php): take the **1581 BOOT DISKS** download for GEOS 64, and copy the D81 from the zip.
   * The TeensyROM finds the boot disk by what is on it, not by its name: the image must hold `DESK TOP` and the boot file `GEOBOOT`.
   * D81 images only: the image with the deskTop and the applications on one disk.
   * Don't end the name in `-TR` (`GEOS-TR.D81`): that name is kept for the copy described below, and is skipped.
