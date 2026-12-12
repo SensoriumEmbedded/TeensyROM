@@ -915,17 +915,55 @@ FLASHMEM bool GetUInt(uint32_t *InVal, uint8_t NumBytes)
    return true;
 }
 
-FLASHMEM void FlushCmdChannel(Stream *Channel)
+// BASEPRI 32 keeps the USB interrupt out and leaves isrPHI2, at 16, running.
+struct USBInterruptHold
+{
+   uint32_t Prior;
+   __attribute__((always_inline)) USBInterruptHold()
+   {
+      const uint32_t Level = 32;
+      __asm__ volatile("mrs %0, basepri" : "=r" (Prior));
+      __asm__ volatile("msr basepri_max, %0" : : "r" (Level) : "memory");
+   }
+   __attribute__((always_inline)) ~USBInterruptHold() { __asm__ volatile("msr basepri, %0" : : "r" (Prior) : "memory"); }
+};
+
+// noinline keeps a copy out of loop(), which is in ITCM.
+FLASHMEM __attribute__((noinline)) void FlushCmdChannel(Stream *Channel)
 {
    // EthernetClient::flush() and USBSerialBase::flush() wait with no deadline for the peer
    // to ACK; the bytes are already queued to go without them.
-   if (Channel == &Serial) Serial.send_now();
+   if (Channel != &Serial) return;
+   // send_now() reads what is pending before it locks out the core's flush timer, which could then queue it too.
+   const USBInterruptHold Hold;
+   Serial.send_now();
+}
+
+// usb_serial_read() re-enables the USB interrupt between packets, letting rx_event() change the counts it is using.
+FLASHMEM uint32_t ReadUSBBytes(uint8_t *Buf, uint32_t Max)
+{
+   const USBInterruptHold Hold;
+   return usb_serial_read(Buf, Max);
+}
+
+// Call with a byte available.
+FLASHMEM uint32_t ReadCmdBytes(uint8_t *Buf, uint32_t Max)
+{
+   if (CmdChannel == &Serial) return ReadUSBBytes(Buf, Max);
+   *Buf = CmdChannel->read();
+   return 1;
 }
 
 FLASHMEM void SendU16(uint16_t SendVal)
 {
    CmdChannel->write((uint8_t)(SendVal & 0xff));
    CmdChannel->write((uint8_t)((SendVal >> 8) & 0xff));
+}
+
+FLASHMEM void SendAckNow()
+{
+   SendU16(AckToken);
+   FlushCmdChannel(CmdChannel);
 }
 
 FLASHMEM void SendU32(uint32_t SendVal)
@@ -1355,7 +1393,7 @@ FLASHMEM void WriteC64MemCommand()
       return;
    }
 
-   for(uint32_t ByteNum = 0; ByteNum < DMALength; ByteNum++) 
+   for(uint32_t ByteNum = 0; ByteNum < DMALength; )
    {
       if(!SerialAvailabeTimeout())
       {
@@ -1364,7 +1402,7 @@ FLASHMEM void WriteC64MemCommand()
          DiscardCmdInput(DMALength - ByteNum, millis(), DMALength - ByteNum);
          return;
       }
-      DMABuf[ByteNum] = CmdChannel->read();
+      ByteNum += ReadCmdBytes(DMABuf + ByteNum, DMALength - ByteNum);
    }
    
    //uint32_t StartTime = micros();
@@ -1386,7 +1424,7 @@ FLASHMEM void WriteC64MemCommand()
       return;
    }
    //StartTime = micros() - StartTime;
-   SendU16(AckToken);
+   SendAckNow();
    
    //CmdChannel->printf
    //Serial.printf("DMA Write: addr $%04x:$%04x (%lu Bytes) in %luuS\n", DMAAddr, DMAAddr+DMALength-1, DMALength, StartTime);
@@ -1399,7 +1437,7 @@ FLASHMEM void WriteC64MemCommand()
 FLASHMEM bool ReceiveSpanBytes(uint8_t *Buf, uint32_t Len, uint32_t After, uint32_t Began, uint32_t Bytes,
                                bool Patient = false)
 {
-   for (uint32_t ByteNum = 0; ByteNum < Len; ByteNum++)
+   for (uint32_t ByteNum = 0; ByteNum < Len; )
    {
       while (Patient && !CmdChannel->available() && millis() - Began < SpansCeilingmS(Bytes)) CmdInputPoll();
       if (millis() - Began >= SpansCeilingmS(Bytes))
@@ -1410,7 +1448,7 @@ FLASHMEM bool ReceiveSpanBytes(uint8_t *Buf, uint32_t Len, uint32_t After, uint3
          return false;
       }
       if (!SerialAvailabeTimeout()) { DiscardCmdInput(Len - ByteNum + After, Began, Bytes); return false; }
-      Buf[ByteNum] = CmdChannel->read();
+      ByteNum += ReadCmdBytes(Buf + ByteNum, Len - ByteNum);
    }
    return true;
 }
@@ -1455,7 +1493,7 @@ FLASHMEM void WriteC64SpansCommand()
       CmdChannel->println("C64 is paused");
       return;
    }
-   SendU16(AckToken);
+   SendAckNow();
    // Until the count arrives the list it announces could be any length, so a header that fails leaves
    // the most to discard -- and a discard runs on while bytes keep coming, the sender's next command
    // among them.  So the header alone waits out a stall.
@@ -1479,7 +1517,7 @@ FLASHMEM void WriteC64SpansCommand()
    if (Locked) SampleWatchStart(Spans[0].Addr);
    DMAStage Stage(Total);
    if (!Stage.Buf) return RefuseSpans("No memory to stage the payload", 0, Began);
-   SendU16(AckToken);
+   SendAckNow();
    if (!ReceiveSpanBytes(Stage.Buf, Total, 0, Began, sizeof List + Total)) return;
 
    if (!WriteC64Spans(Spans + First, Count - First, Stage.Buf, Head[1], Head[2], &Landed, Locked))
@@ -1488,7 +1526,7 @@ FLASHMEM void WriteC64SpansCommand()
       CmdChannel->printf("Stopped at %lu of %lu bytes: C64 bus not clocking, or DMA timed out\n", Landed, Total);
       return;
    }
-   SendU16(AckToken);
+   SendAckNow();
 }
 
 // Command:
@@ -1693,6 +1731,7 @@ FLASHMEM void WriteREUCommand()
    }
    SendU16(AckToken);
    SendU32(REU_Size);
+   FlushCmdChannel(CmdChannel);
    if (!ReceiveSpanBytes(Head, sizeof Head, 0, Began, sizeof Head, true)) return;
    const uint32_t Offset = Head[0] << 16 | Head[1] << 8 | Head[2], Len = Head[3] << 16 | Head[4] << 8 | Head[5];
    if (!REUHostWriteFits(Offset, Len))
@@ -1701,13 +1740,13 @@ FLASHMEM void WriteREUCommand()
       CmdChannel->printf(PSTR("Runs past the end of the %lu byte REU\n"), (uint32_t)REU_Size);
       return;
    }
-   SendU16(AckToken);
+   SendAckNow();
    for (uint32_t Done = 0, Run; Done < Len; Done += Run)
    {
       uint8_t *To = REUBankRun(Offset + Done, Len - Done, &Run);
       if (!ReceiveSpanBytes(To, Run, Len - Done - Run, Began, sizeof Head + Len)) return;
    }
-   SendU16(AckToken);
+   SendAckNow();
 }
 #endif
 #endif
