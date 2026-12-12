@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {extensionLinkerScript, extensionBootdata, flashResidentLibraryAround, minimalLinkerScript, mainLinkerScript, HOST_CODE_KIB} from './extension-image.mjs';
+import {extensionLinkerScript, extensionBootdata, flashResidentLibraryAround, minimalLinkerScript, mainLinkerScript, HOST_CODE_KIB,
+  HOST_PROFILES} from './extension-image.mjs';
 import {CODE_BASE} from './extension.mjs';
 
 const linkers = path.resolve(import.meta.dirname, '../BootLinkerFiles');
@@ -20,6 +21,32 @@ test('the stock host is linked at 64 KiB, and 96 KiB moves only its code ceiling
   assert.match(stock, /_itcm_block_count = 6;/);
   for (const invalid of [0, 32, 65, 128, '64', NaN]) {
     assert.throws(() => extensionLinkerScript(linkers, invalid), /64 or 96/);
+  }
+});
+
+// A host that loads no modules gets RAM2 and the stock heap back, and keeps the slot,
+// the descriptor, the pinned ITCM and the code budget a module-loading host has.
+test('a standalone host keeps the module layout but for the memory modules reserve', () => {
+  const stock = extensionLinkerScript(linkers);
+  assert.equal(stock, extensionLinkerScript(linkers, 64, 'modules'));
+  for (const kib of HOST_CODE_KIB) {
+    const modules = extensionLinkerScript(linkers, kib, 'modules');
+    const standalone = extensionLinkerScript(linkers, kib, 'standalone');
+    const dropped = modules.split('\n').filter((line) => !standalone.split('\n').includes(line));
+    assert.deepEqual(dropped.map((line) => line.trim()), [
+      '_heap_start = ALIGN(_ebss, 32) + 32;',
+      '_heap_end = _heap_start + 16384;',
+      '_vm_data_start = 0x20014000; _vm_data_end = 0x20044000;',
+      'ASSERT(_heap_end <= _vm_data_start, "Host heap overlaps the module DTCM window")',
+      'ASSERT(_estack - _vm_data_end >= 49152, "Shared stack below 48 KiB")',
+      'ASSERT(SIZEOF(.bss.dma) == 0, "Host globals overlap the guest RAM2 arena")',
+    ]);
+    assert.match(standalone, /\t_heap_start = ADDR\(\.bss\.dma\) \+ SIZEOF\(\.bss\.dma\);\n\t_heap_end = ORIGIN\(RAM\) \+ LENGTH\(RAM\);/);
+    assert.match(standalone, new RegExp(`ASSERT\\(__exidx_end <= 0x${(kib * 1024).toString(16)},`));
+  }
+  assert.deepEqual(HOST_PROFILES, ['modules', 'standalone']);
+  for (const invalid of ['', 'Standalone', 'none', undefined + '']) {
+    assert.throws(() => extensionLinkerScript(linkers, 64, invalid), /Host profile must be one of/);
   }
 });
 
