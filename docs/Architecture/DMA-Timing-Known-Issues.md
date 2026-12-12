@@ -488,9 +488,11 @@ R/W+address assert point to 445 — later, not earlier — cuts that 13–25×, 
 ~1.4 bad bytes/MB. Not zero (see #15), but a real, large, measured fix.
 
 Detection: the C128's VIC-IIe implements `$D030` bits 0–1 differently — it
-reads `$FC` at 1MHz where a C64's VIC-II reads `$FF`. `MainMenu.asm` now
-checks this and sets a new `rvtcC128` bit in `wRegVid_TOD_Clks` alongside the
-existing NTSC/PAL bit. `SetVideoStdTiming()` (`IOH_TeensyROM.c`, refactored
+reads `$FC` at 1MHz where a C64's VIC-II reads `$FF`. A VIC-II Kawari with its
+extra registers on, which a C64 reset leaves on, returns a math result there
+instead, so `$D03F` bit 7 has to read 1 as well: it is 0 on that Kawari and 1 on
+a VIC-IIe. `MainMenu.asm` checks both and sets a new `rvtcC128` bit in
+`wRegVid_TOD_Clks` alongside the existing NTSC/PAL bit. `SetVideoStdTiming()` (`IOH_TeensyROM.c`, refactored
 out of the inline `wRegVid_TOD_Clks` write handler so the `td` serial command
 can call the same logic) then selects `Def_nS_DMASetupNTSC128=445` /
 `Def_nS_DMADataSetupNTSC128=375` / `Def_nS_DMADataHoldNTSC128=395` (460 / 374 /
