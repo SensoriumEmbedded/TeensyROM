@@ -58,6 +58,9 @@
 #include "TRMenuFiles/ROMs/shclock_tr.prg.h"
 #include "TRMenuFiles/ROMs/headcrash.prg.h"
 #include "TRMenuFiles/ROMs/fb64.prg.h"
+#ifdef IOH_UsbKbd_Selectable
+   #include "TRMenuFiles/ROMs/PETSKEY.prg.h"
+#endif
 #ifdef Fab04_REU
    #include "TRMenuFiles/ROMs/ExpansionPortTest.prg.h"
    #include "TRMenuFiles/ROMs/reutest.prg.h"
@@ -193,6 +196,9 @@ StructMenuItem dirUtilities[] =
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
 //     rtFilePrg  , IOH_Swiftlink    , (char*)"V-1541.19k.sl         +SwiftLink ", (uint8_t*)v1541wrap_prg              , sizeof(v1541wrap_prg) ,
+#ifdef IOH_UsbKbd_Selectable   //a build with the Serial + MIDI + keyboard USB type (tools/build-firmware.mjs)
+     rtFilePrg  , IOH_UsbKbd       , (char*)"PETSKEY: C64 keys as USB keyboard", (uint8_t*)PETSKEY_prg                , sizeof(PETSKEY_prg) ,
+#endif
 };
 
 StructMenuItem dirMultimedia[] = 
