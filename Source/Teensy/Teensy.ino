@@ -89,6 +89,9 @@ void (*fSpecialBtnChange)(bool Up_nDn);    //Pointer to function called when Spe
    EthernetClient tcpClient;
 #endif
 
+#ifdef DbgDMAHoldDrive
+   #include "MinimalBoot/Common/DMAHoldDrive.c"
+#endif
 #include "MinimalBoot/Common/ISRs.c"
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 extern float tempmonGetTemp(void);
@@ -444,6 +447,9 @@ FLASHMEM void SetUpMainMenuROM()
 #endif
 #ifdef Fab04_KernalReplace
    FnetPollHold = FnetLoopPoll = false; //the PIT is re-enabled below
+#endif
+#ifdef DbgDMAHoldDrive
+   if (HoldDriveRunning) HoldDriveStop(); //a reset during a pause leaves DMA_State as it was
 #endif
    SetDMADeassert;
    SetIRQDeassert;

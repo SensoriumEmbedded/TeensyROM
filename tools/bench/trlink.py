@@ -411,6 +411,8 @@ class Link:
         self.drain(0.6)
 
     def post(self, local, remote, log=print):
+        """Writes `local` to `remote` on the SD card, over any file there. Returns the seconds
+        the board took from the post command to its last acknowledge."""
         try:
             with open(local, 'rb') as source:
                 data = source.read()
@@ -425,7 +427,9 @@ class Link:
         self.ack('post header')
         self.wr(data)
         self.ack('post data', 180)
-        log(f'pushed {remote} ({len(data)} bytes, {time.time() - started:.1f}s)')
+        took = time.time() - started
+        log(f'pushed {remote} ({len(data)} bytes, {took:.1f}s)')
+        return took
 
     def listdir(self, path='/', drive=DRIVE_SD, skip=0, take=LISTING_PAGE_SIZE):
         """One dict per entry, as the board's NDJSON listing gives them:
