@@ -477,6 +477,11 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
    #ifdef Dbg_SerTimChg
       case 't': //timing commands, 2 letters and 3-4 numbers
          CmdChannel->printf("-----\n");
+         {  //the letter can arrive after the 't' too, and read as a top-level command ('e' resets the EEPROM). A bare 't' lists
+            //  after this wait, and host tools take 0.3 S of quiet after the "-----" as the end of the listing: keep it well under
+            uint32_t StartTOMillis = millis();
+            while(!CmdChannel->available() && (millis() - StartTOMillis) < 100) CmdInputPoll();
+         }
          switch (CmdChannel->read())
          {
             case 'm': //nS_MaxAdj change
@@ -756,6 +761,9 @@ FLASHMEM void GetDigits(uint8_t NumDigits, uint32_t *SetInt)
    
    for(uint8_t DigNum=0; DigNum<NumDigits; DigNum++)
    {
+      //A command sent in one write can still arrive with its digits after its letters (about 1 in 60 from Windows)
+      uint32_t StartTOMillis = millis();
+      while(!CmdChannel->available() && (millis() - StartTOMillis) < SerialTimoutMillis) CmdInputPoll();
       if(!CmdChannel->available())
       {
          CmdChannel->println("\nNot enough Digits!\n");
