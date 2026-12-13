@@ -109,7 +109,9 @@ FailCurrentJmp:
    bne - 
    ;dey   ;256 loops is sufficient...
    ;bne -
-   jsr PrintMsgOK 
+   jsr StringRegTest
+   bcs FailCurrentJmp
+   jsr PrintMsgOK
 
 ;IO1 W/IO2 R  test:
    lda #<MsgIO1WIO2RTest
@@ -365,6 +367,41 @@ smcReadPage
    bne -
 +  rts
 
+;IO1 reads through rwRegSerialString, the path every message takes and the slowest one, which
+;the presence reads above do not take: ExpPortDMA leaves bytes $20-$7e there.
+;Carry set if it is not StrTestLen bytes long, or any read differs from the first round.
+;A byte read wrong the same way every time passes here: every message on screen shows it.
+StrTestLen = $7f-$20 ;matches ExpPortDMA's fill
+StringRegTest:
+   lda #rsstSerialStringBuf
+   sta rwRegSerialString+IO1Port ;select, offset back to 0
+   ldy #$00
+-  lda rwRegSerialString+IO1Port
+   sta StrReadBuf,y
+   beq +
+   iny
+   bne -
++  cpy #StrTestLen
+   bne StrTestFail
+   ldx #$00 ;256 rounds
+--
+   lda #rsstSerialStringBuf
+   sta rwRegSerialString+IO1Port
+   ldy #$00
+-  lda rwRegSerialString+IO1Port
+   cmp StrReadBuf,y
+   bne StrTestFail
+   iny
+   cpy #StrTestLen+1 ;its 0 as well
+   bne -
+   dex
+   bne --
+   clc
+   rts
+StrTestFail:
+   sec
+   rts
+
 PrintMsgOK:
    lda #$00 ;deassert Game & ExROM (No Cart)
    sta wRegGameExROMCtl+IO1Port
@@ -443,5 +480,6 @@ MsgAnyKey:
 EndOfCode:
    !byte $00 ;byte to mark end address in build report
    ;Don't exceed $3fxx as DMA test writes over that page (and C0xx too)
+StrReadBuf = * ;StringRegTest's buffer, StrTestLen+1 bytes (256 if no 0 comes), not in the PRG
 
 

@@ -1226,6 +1226,11 @@ FLASHMEM void ExpPortDMA()
    ExpPortDMATests(&Stage);
    if (IO1[rwRegScratch])
    {
+      //Read back by the C64's IO1 Read Test through rwRegSerialString, the path every message
+      //takes and the slowest IO1 read: $20-$7e drive every data bit both ways and none maps to
+      //0. Its length is ExpansionPortTest.asm's StrTestLen. No message uses the buffer before.
+      for (uint8_t Char = 0x20; Char < 0x7f; Char++) SerialStringBuf[Char - 0x20] = Char;
+      SerialStringBuf[0x7f - 0x20] = 0;
       Serial.printf(PSTR("Expansion Port test, Teensy half: PASS\n"));
    }
    else Serial.printf(PSTR("Expansion Port test, Teensy half: FAIL at %s\n"), Stage);
