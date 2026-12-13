@@ -858,7 +858,7 @@ FLASHMEM void LoadMainSIDforXfer()
 //contents of its own buffer as C64 memory.
 //Both causes named, neither claimed: PerformDMA returns one bool and WaitForDMAState does
 //not report which of its bounds fired, so a clocking bus that timed out reaches here too.
-//Kept inside 40 columns -- these land on the C64 screen, these tests have no serial half.
+//Kept inside 40 columns -- these land on the C64 screen; serial gets only the stage that failed.
 FLASHMEM bool ScreenDMA(DMA_Trans_RnW RnW, uint16_t Address, uint8_t *Buffer, uint32_t Length)
 {
    if (PerformDMA(RnW, Address, Buffer, Length, DMA_ADDR_INCREMENT) && CloseDMA()) return true;
@@ -1037,18 +1037,17 @@ FLASHMEM bool TestDMAPattern(uint16_t Address, uint8_t PriorVal, uint8_t ValA, u
 }
 #endif
 
-FLASHMEM void ExpPortDMA()
-{
-   IO1[rwRegScratch] = 0; //default fail
-
 #ifdef Fab04_FullDMACapable
+//The Teensy's half: a return before the end is a fail, in the stage *Stage names
+FLASHMEM static void ExpPortDMATests(const char **Stage)
+{
    NVIC_DISABLE_IRQ(IRQ_ENET); //disable ethernet interrupt when testing expansion port
    NVIC_DISABLE_IRQ(IRQ_PIT);
    //left off on every exit path (pass, fail, or early return) - restored by SetUpMainMenuROM()
    //   when returning to the menu, not re-enabled here
 
 //Walking ones
-   SendMsgPrintfln("Walking ones address Test");
+   SendMsgPrintfln("%s", *Stage = PSTR("Walking ones address Test"));
    //tests addresses 0002,0004,0008,
    //           0010,0020,0040,0080,
    //           0100,0200,0400,0800,
@@ -1095,7 +1094,7 @@ FLASHMEM void ExpPortDMA()
 
 
 //Cascading ones
-   SendMsgPrintfln("Cascading ones address Test");
+   SendMsgPrintfln("%s", *Stage = PSTR("Cascading ones address Test"));
    //tests addresses 0003,0007,000f,
    //           001f,003f,007f,00ff,
    //           01ff,03ff,07ff,0fff,
@@ -1141,7 +1140,7 @@ FLASHMEM void ExpPortDMA()
 
 
 //DMA Page R/W
-   SendMsgPrintfln("DMA Page Read/Write Tests");
+   SendMsgPrintfln("%s", *Stage = PSTR("DMA Page Read/Write Tests"));
    if (!TestDMAPage(0xc000, 0x55)) return;
    if (!TestDMAPage(0xc000, 0xaa)) return;
    if (!TestDMAPage(0xc000, 0x00)) return;
@@ -1162,7 +1161,7 @@ FLASHMEM void ExpPortDMA()
 
 
 //DMA bit transitions
-   SendMsgPrintfln("DMA Bit Transition Tests");
+   SendMsgPrintfln("%s", *Stage = PSTR("DMA Bit Transition Tests"));
    //Unlike the uniform fills above, these set the prior page contents so the data lines actually move
    if (!TestDMAPattern(0xc000, 0xff, 0xff, 0xff, 16, true) || //control: nothing has to change
        !TestDMAPattern(0xc000, 0x00, 0xff, 0xff, 64, true) || //uniform, over the opposite value
@@ -1177,7 +1176,7 @@ FLASHMEM void ExpPortDMA()
 
 
 //IRQ
-   SendMsgPrintfln("IRQ Test");
+   SendMsgPrintfln("%s", *Stage = PSTR("IRQ Test"));
    IO1[wRegIRQNMITest] = 0;
    uint32_t StartMillis = millis();
    SetIRQAssert;
@@ -1193,7 +1192,7 @@ FLASHMEM void ExpPortDMA()
 
 
 //NMI
-   SendMsgPrintfln("NMI Test");
+   SendMsgPrintfln("%s", *Stage = PSTR("NMI Test"));
    IO1[wRegIRQNMITest] = 0;
    StartMillis = millis();
    SetNMIAssert;
@@ -1215,10 +1214,32 @@ FLASHMEM void ExpPortDMA()
    for(uint16_t ByteNum=0; ByteNum<256; ByteNum++) RAM_Image[ByteNum+0x2000] = 0xaa;
    LOROM_Image = RAM_Image;
    HIROM_Image = RAM_Image+0x2000;
+}
+#endif
 
+FLASHMEM void ExpPortDMA()
+{
+   IO1[rwRegScratch] = 0; //default fail
+
+#ifdef Fab04_FullDMACapable
+   const char *Stage;
+   ExpPortDMATests(&Stage);
+   if (IO1[rwRegScratch])
+   {
+      Serial.printf(PSTR("Expansion Port test, Teensy half: PASS\n"));
+   }
+   else Serial.printf(PSTR("Expansion Port test, Teensy half: FAIL at %s\n"), Stage);
 #else
    SendMsgPrintfln("For TR+ Only");
 #endif
+}
+
+//A test bench with no video reads this test's progress from serial, sent once the C64 has the
+//screen line
+FLASHMEM static void ExtPortFail(const char *Reason)
+{
+   SendMsgPrintfln("%s", Reason);
+   Serial.printf(PSTR("External Ports test: FAIL %s\n"), Reason);
 }
 
 FLASHMEM void ExtPortCheck()
@@ -1229,14 +1250,14 @@ FLASHMEM void ExtPortCheck()
 //Ethernet Init:
    if (!EthernetInit(SendStrPrintfln))
    {
-      SendMsgPrintfln("Could not init Ethernet");
+      ExtPortFail(PSTR("Could not init Ethernet"));
       return;
    }
 
 //SD/SD Card:
    if (!SDFullInit())
    {
-      SendMsgPrintfln("Could not init SD");
+      ExtPortFail(PSTR("Could not init SD"));
       return;
    }
    File dir = SD.open("/");
@@ -1244,14 +1265,14 @@ FLASHMEM void ExtPortCheck()
    File entry = dir.openNextFile();
    if (!entry)
    {
-      SendMsgPrintfln("Couldn't open SD file");
+      ExtPortFail(PSTR("Couldn't open SD file"));
       return;
    }
    filename = entry.name();
    entry.close();
    if (filename[0] == 0)
    {
-      SendMsgPrintfln("No SD filename");
+      ExtPortFail(PSTR("No SD filename"));
       return;
    }
    SendMsgPrintfln("\r1st SD file: %s", filename);
@@ -1259,21 +1280,21 @@ FLASHMEM void ExtPortCheck()
 //USB Host/thumb drive:
    if (!USBFileSystemWait())
    {
-      SendMsgPrintfln("Could not init USB");
+      ExtPortFail(PSTR("Could not init USB"));
       return;
    }
    dir = firstPartition.open("/");
    entry = dir.openNextFile();
    if (!entry)
    {
-      SendMsgPrintfln("Couldn't open USB file");
+      ExtPortFail(PSTR("Couldn't open USB file"));
       return;
    }
    filename = entry.name();
    entry.close();
    if (filename[0] == 0)
    {
-      SendMsgPrintfln("No USB filename");
+      ExtPortFail(PSTR("No USB filename"));
       return;
    }
    SendMsgPrintfln("1st USB file: %s", filename);
@@ -1281,6 +1302,8 @@ FLASHMEM void ExtPortCheck()
 //Menu button:
    SendMsgPrintfln("\rPress and release the TR Menu Button");
    SendMsgPrintfln("  Waiting for press..");
+   //a press from here on is taken; one before it ends the test
+   Serial.printf(PSTR("External Ports test: waiting for MENU button\n"));
    while(ReadButton);
    delay(10); //debounce
    BtnPressed = false; //force off so SendMsgPrintf doesn't abort wait
