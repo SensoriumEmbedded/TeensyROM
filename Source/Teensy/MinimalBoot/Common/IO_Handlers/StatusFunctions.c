@@ -1217,6 +1217,9 @@ FLASHMEM static void ExpPortDMATests(const char **Stage)
 }
 #endif
 
+//TReadmill's mfg test matches this test's serial line word for word, up to the stage
+//(treadmill/mfg.py XPT_HALF_LINE), and takes a hex for one that sends it by its
+//"Expansion Port test, Teensy half: " (hexinfo.py XPT_STATUS_MARK): reword it in both.
 FLASHMEM void ExpPortDMA()
 {
    IO1[rwRegScratch] = 0; //default fail
@@ -1240,7 +1243,9 @@ FLASHMEM void ExpPortDMA()
 }
 
 //A test bench with no video reads this test's progress from serial, sent once the C64 has the
-//screen line
+//screen line. TReadmill's mfg test matches its FAIL line up to the reason and the MENU wait
+//line word for word (treadmill/mfg.py EPC_FAIL_LINE, EPC_WAITING), and takes a hex for one
+//that sends them by the wait line (hexinfo.py EPC_STATUS_MARK): reword them in both.
 FLASHMEM static void ExtPortFail(const char *Reason)
 {
    SendMsgPrintfln("%s", Reason);
