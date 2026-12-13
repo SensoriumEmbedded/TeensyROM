@@ -178,6 +178,10 @@ __attribute__((always_inline)) inline void HoldDriveFind()
       HoldRiseAt = ARM_DWT_CYCCNT;
       HoldBALow = HoldBAUnknown;  // the VIC may be part way through its cycles: none driven until BA is seen high
       HoldPrev = hvFound;
+      // The search can outlast the compare value left from the last hold: its flag, set while it ran, would
+      //   bring the interrupt straight back with Phi2 high, that cycle lost and its search passing the next one.
+      TMR4_CSCTRL0 = TMR_CSCTRL_TCF1EN;
+      NVIC_CLEAR_PENDING(IRQ_QTIMER4);
       HoldDriveNext();
    }
    else
