@@ -56,7 +56,12 @@ int main() {
 
     // Entry and exit.
     assert(!strcmp(VM_HOST_MARKER, "@VM1"));
-    assert(VM_EEP_MAGIC == 0xfeed6415u && VM_EEP_MAGIC_ADDR == 0);
+    assert(VM_EEP_LAYOUT == 0xfeedu && VM_EEP_MAGIC_ADDR == 0);
+    assert(vm_eep_layout_ok(0xfeed6415u) && vm_eep_layout_ok(0xfeed6416u));
+    assert(!vm_eep_layout_ok(0xfeee6415u) && !vm_eep_layout_ok(0xffffffffu) && !vm_eep_layout_ok(0u));
+    const uint32_t magic = (uint32_t)VM_EEP_LAYOUT << 16 | VM_EEP_SETTINGS;
+    assert(vm_eep_settings_ok(magic) && vm_eep_layout_ok(magic ^ 1u) && !vm_eep_settings_ok(magic ^ 1u));
+    assert(!vm_eep_settings_ok(magic ^ 0x10000u) && !vm_eep_settings_ok(0xffffffffu));
     assert(VM_EEP_BOOTNAME_ADDR == 1919 && VM_EEP_BOOTIND_ADDR == 2175);
     assert(VM_BOOT_SKIP_MIN != VM_BOOT_FROM_MIN && VM_BOOT_EXECUTE_MIN != VM_BOOT_FROM_MIN);
 

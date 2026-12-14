@@ -273,6 +273,18 @@ function checkModuleScripts() {
 // vendor. Both do reach one translation unit in each firmware build, so a
 // static_assert would carry this too; the gate is here because the copy that
 // has to agree is the published one.
+//
+// Installed hosts read the host fields at the addresses their layout version
+// placed them, so moving one in both headers at once still breaks them:
+// HOST_FIELDS pins each layout's addresses, and a move needs a new
+// eepLayoutVer and a new row. The machine pair has no copy in Common_Defs.h;
+// it follows the marker's NUL, so a longer marker moves it. The boot name's
+// size is pinned too: a host may write a path that long there, and the
+// firmware reads only MaxPathLength bytes of it.
+const HOST_FIELDS = {
+  0xfeed: { 'magic address': 0, 'boot name address': 1919, 'boot name size': 256,
+            'machine address': 1924, 'boot indicator address': 2175 },
+};
 function checkEepromProtocol() {
   const defs = sourceOf('Source/Teensy/MinimalBoot/Common/Common_Defs.h');
   const host = sourceOf(HOST_ABI);
@@ -282,7 +294,8 @@ function checkEepromProtocol() {
     return match[1];
   };
   const pairs = [
-    ['magic', /#define eepMagicNum\s+(0x[0-9a-fA-F]+)/, /VM_EEP_MAGIC = (0x[0-9a-fA-F]+)u?/, 16],
+    ['layout version', /#define eepLayoutVer\s+(0x[0-9a-fA-F]+)/, /VM_EEP_LAYOUT = (0x[0-9a-fA-F]+)u?/, 16],
+    ['settings version', /#define eepSettingsVer\s+(0x[0-9a-fA-F]+)/, /VM_EEP_SETTINGS = (0x[0-9a-fA-F]+)u?/, 16],
     ['magic address', /eepAdMagicNum\s*=\s*(\d+)/, /VM_EEP_MAGIC_ADDR = (\d+)/, 10],
     ['boot name address', /eepAdCrtBootName\s*=\s*(\d+)/, /VM_EEP_BOOTNAME_ADDR = (\d+)/, 10],
     ['boot indicator address', /eepAdMinBootInd\s*=\s*(\d+)/, /VM_EEP_BOOTIND_ADDR = (\d+)/, 10],
@@ -290,10 +303,32 @@ function checkEepromProtocol() {
     ['ExecuteMin', /MinBootInd_ExecuteMin\s*=\s*(\d+)/, /VM_BOOT_EXECUTE_MIN = (\d+)/, 10],
     ['FromMin', /MinBootInd_FromMin\s*=\s*(\d+)/, /VM_BOOT_FROM_MIN = (\d+)/, 10],
   ];
+  const values = new Map();
   for (const [name, internal, published, radix] of pairs) {
     const a = parseInt(read(defs, name, internal), radix);
     const b = parseInt(read(host, name, published), radix);
     if (a !== b) throw new Error(`EEPROM ${name} is ${a} in Common_Defs.h but ${b} in VMHostABI.h`);
+    values.set(name, a);
+  }
+  if (/\bVM_EEP_MAGIC\s*=/.test(host)) {
+    throw new Error('VMHostABI.h publishes VM_EEP_MAGIC: a host that runs only on the whole value stops on every settings-version bump; publish the halves, VM_EEP_LAYOUT and VM_EEP_SETTINGS');
+  }
+  if (!/#define eepMagicNum\s+\(\(\(uint32_t\)eepLayoutVer\s*<<\s*16\)\s*\|\s*eepSettingsVer\)/.test(defs)) {
+    throw new Error('Common_Defs.h no longer builds eepMagicNum from eepLayoutVer and eepSettingsVer: the firmware would write a magic whose halves VMHostABI.h does not publish');
+  }
+  const marker = host.match(/#define VM_HOST_MARKER "([^"]*)"/);
+  if (!marker || !/VM_EEP_MACHINE_ADDR = VM_EEP_BOOTNAME_ADDR \+ sizeof\(VM_HOST_MARKER\)/.test(host)) {
+    throw new Error('cannot read machine address from VMHostABI.h');
+  }
+  values.set('machine address', values.get('boot name address') + marker[1].length + 1);
+  values.set('boot name size', Number(read(defs, 'boot name size', /#define MaxPathLength\s+(\d+)/)));
+  const layout = values.get('layout version');
+  const pinned = HOST_FIELDS[layout];
+  if (!pinned) throw new Error(`eepLayoutVer 0x${layout.toString(16)} has no row in HOST_FIELDS`);
+  for (const [name, expected] of Object.entries(pinned)) {
+    if (values.get(name) !== expected) {
+      throw new Error(`EEPROM ${name} is ${values.get(name)}, but hosts built for layout 0x${layout.toString(16)} expect ${expected}: changing it needs a new eepLayoutVer`);
+    }
   }
   const regs = sourceOf('Source/Teensy/MinimalBoot/Common/Menu_Regs.h');
   for (const [internal, published] of [['rvtcNTSC', 'VM_MACHINE_NTSC'], ['rvtc60Hz', 'VM_MACHINE_60HZ'],
