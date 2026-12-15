@@ -104,3 +104,7 @@ for (const how of ['new', 'replace']) {
     assert.equal(runHarness('writefail', how), 'write=-3 again=-1 close=-1 free=15,15 files=1 data=old');
   });
 }
+
+test('a close after a failed write leaves alone a file saved since into the blocks it freed', { skip }, () => {
+  assert.equal(runHarness('writefail', 'reuse'), 'write=-3 again=-1 close=-1 free=15,0 files=2 data=old other=new');
+});

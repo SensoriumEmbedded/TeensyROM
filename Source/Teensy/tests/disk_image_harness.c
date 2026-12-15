@@ -13,8 +13,9 @@
 //   read failing, or with a directory sector linking to itself; prints "dir=<rc>" ("dir=ok" for a positive length).
 // disk_image_harness scratch40: on a 40-track D64, scratches a file whose chain runs 17/0 -> 36/0 -> 17/10; prints
 //   "scratch=<rc> files=<n> free=<before>,<after>".
-// disk_image_harness writefail new|replace: d64_write runs out of room, then the caller writes again and closes the
-//   handle anyway; prints "write=<rc> again=<rc> close=<rc> free=<before>,<after> files=<n> data=<old|none>".
+// disk_image_harness writefail new|replace|reuse: d64_write runs out of room, then the caller writes again and closes
+//   the handle anyway (reuse: after saving a file C into the blocks the failed write freed); prints "write=<rc>
+//   again=<rc> close=<rc> free=<before>,<after> files=<n> data=<old|none>", and for reuse " other=<new|bad|none>".
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -235,9 +236,9 @@ static int WriteFail(const char *How)
    d64_t Disk;
    d64_wfile_t Out;
    uint8_t Nt, Ns;
-   int Replace = !strcmp(How, "replace");
+   int Replace = !strcmp(How, "replace"), Reuse = !strcmp(How, "reuse");
 
-   if (!Replace && strcmp(How, "new")) return 2;
+   if (!Replace && !Reuse && strcmp(How, "new")) return 2;
    Fill(Old, sizeof Old, 5);
    Fill(New, sizeof New, 9);
    if (BlankD64(&Disk) || Save(&Disk, "A", Old, sizeof Old)) return 1;
@@ -248,10 +249,13 @@ static int WriteFail(const char *How)
    int Before = d64_blocks_free(&Disk);
    if (d64_create(&Disk, Replace ? "A" : "B", 2, Replace, &Out)) return 1;
    int Write = d64_write(&Disk, &Out, New, sizeof New);
+   if (Reuse && Save(&Disk, "C", New, 15 * 254)) return 1;
    int Again = d64_write(&Disk, &Out, New, 300);
    int Close = d64_close_write(&Disk, &Out);
-   printf("write=%d again=%d close=%d free=%d,%d files=%d data=%s\n", Write, Again, Close, Before, d64_blocks_free(&Disk),
-          Files(&Disk), Same(&Disk, "A", Old, sizeof Old) == 1 ? "old" : "none");
+   int Other = Reuse ? Same(&Disk, "C", New, 15 * 254) : 0;
+   printf("write=%d again=%d close=%d free=%d,%d files=%d data=%s%s\n", Write, Again, Close, Before, d64_blocks_free(&Disk),
+          Files(&Disk), Same(&Disk, "A", Old, sizeof Old) == 1 ? "old" : "none",
+          !Reuse ? "" : Other == 1 ? " other=new" : Other == 0 ? " other=bad" : " other=none");
    return 0;
 }
 
