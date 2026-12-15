@@ -5,11 +5,14 @@
 /* sectors per track of a 1541 (also each side of a 1571) */
 VD_COLD static int spt35(uint8_t t)
 {
-    if (t >= 1 && t <= 17)  return 21;
-    if (t >= 18 && t <= 24) return 19;
-    if (t >= 25 && t <= 30) return 18;
-    if (t >= 31 && t <= 40) return 17;
-    return 0;
+    static const uint8_t n[41] D64_FLASH = {
+        0,
+        21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
+        19, 19, 19, 19, 19, 19, 19,
+        18, 18, 18, 18, 18, 18,
+        17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+    };
+    return t >= 1 && t <= 40 ? n[t] : 0;
 }
 
 VD_COLD static int spt(const d64_t *d, uint8_t t)
