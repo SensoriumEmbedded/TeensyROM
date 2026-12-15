@@ -438,7 +438,7 @@ VD_COLD static int free_chain(d64_t *d, uint8_t t, uint8_t s)
         int r = rd(d, t, s, b);
         if (r) break;                       /* broken chain: free what we can */
         uint8_t nt = b[0], ns = b[1];
-        if ((r = free_sector(d, t, s))) return r;
+        if (t <= bam_tracks(d) && (r = free_sector(d, t, s))) return r;   /* 40-track images: tracks 36-40 are not in the BAM */
         t = nt; s = ns;
     }
     return 0;

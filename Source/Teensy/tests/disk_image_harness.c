@@ -11,6 +11,8 @@
 //   blocks are freed, or over a locked file; prints "create=<rc> write=<rc> close=<rc> free=<before>,<after> files=<n> data=<old|new|none>".
 // disk_image_harness dir fits|small|unreadable|loop: d64_build_dir with room, with a 16-byte buffer, with every sector
 //   read failing, or with a directory sector linking to itself; prints "dir=<rc>" ("dir=ok" for a positive length).
+// disk_image_harness scratch40: on a 40-track D64, scratches a file whose chain runs 17/0 -> 36/0 -> 17/10; prints
+//   "scratch=<rc> files=<n> free=<before>,<after>".
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -27,16 +29,18 @@ static int CountedWrite(void *Ctx, uint8_t Track, uint8_t Sector, const uint8_t 
    return MemWrite(Ctx, Track, Sector, Buf);
 }
 
-static int BlankD64(d64_t *Disk)
+static int BlankImage(d64_t *Disk, size_t Size)
 {
    memset(Image, 0, sizeof Image);
-   d64_mem_init(&Mem, Image, 174848);
+   d64_mem_init(&Mem, Image, Size);
    if (d64_open_mem(Disk, &Mem) || d64_format_blank(Disk, "TEST", "TR")) return 1;
    MemWrite = Disk->write;
    Disk->write = CountedWrite;
    FailIn = 0;
    return 0;
 }
+
+static int BlankD64(d64_t *Disk) { return BlankImage(Disk, 174848); }
 
 static void Fill(uint8_t *Data, size_t Size, uint8_t Seed)
 {
@@ -201,6 +205,28 @@ static int Dir(const char *How)
    return 0;
 }
 
+static int Scratch40(void)
+{
+   uint8_t Data[100], Block[D64_SECTOR], Nt, Ns;
+   d64_t Disk;
+   d64_entry_t Entry;
+
+   Fill(Data, sizeof Data, 13);
+   if (BlankImage(&Disk, 196608) || Disk.tracks != 40 || Save(&Disk, "F", Data, sizeof Data)) return 1;
+   if (d64_find(&Disk, "F", &Entry) != 1 || Entry.track != 17 || Entry.sector != 0) return 1;
+   // tracks 36-40 are not in the BAM, so 36/0 is written as other DOSes and tools do: without allocating it
+   if (d64_block_alloc(&Disk, 17, 10, &Nt, &Ns) || d64_block_read(&Disk, 17, 0, Block)) return 1;
+   Block[0] = 36; Block[1] = 0;
+   if (d64_block_write(&Disk, 17, 0, Block)) return 1;
+   Block[0] = 17; Block[1] = 10;
+   if (d64_block_write(&Disk, 36, 0, Block)) return 1;
+   Block[0] = 0; Block[1] = 99;
+   if (d64_block_write(&Disk, 17, 10, Block)) return 1;
+   int Before = d64_blocks_free(&Disk), Scratch = d64_scratch(&Disk, "F");
+   printf("scratch=%d files=%d free=%d,%d\n", Scratch, Files(&Disk), Before, d64_blocks_free(&Disk));
+   return 0;
+}
+
 static int NewDisk(const char *Kind)
 {
    static const struct { const char *Kind; size_t Size; } Kinds[] = { { "d64", 174848 }, { "d71", 349696 }, { "d81", 819200 } };
@@ -255,5 +281,6 @@ int main(int argc, char **argv)
    if (argc == 4 && !strcmp(argv[1], "closefail")) return CloseFail(argv[2], atoi(argv[3]));
    if (argc == 3 && !strcmp(argv[1], "replace")) return Replace(argv[2]);
    if (argc == 3 && !strcmp(argv[1], "dir")) return Dir(argv[2]);
+   if (argc == 2 && !strcmp(argv[1], "scratch40")) return Scratch40();
    return 2;
 }

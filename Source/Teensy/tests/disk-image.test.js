@@ -93,3 +93,7 @@ test('a directory listing tells a small buffer apart from an image it cannot rea
   const results = { fits: 'dir=ok', small: 'dir=-12', unreadable: 'dir=-1', loop: 'dir=-2' };
   for (const [how, expected] of Object.entries(results)) assert.equal(runHarness('dir', how), expected, how);
 });
+
+test('scratching a file with a block on tracks 36-40 of a 40-track D64 frees the rest and drops the entry', { skip }, () => {
+  assert.equal(runHarness('scratch40'), 'scratch=1 files=0 free=662,664');
+});
