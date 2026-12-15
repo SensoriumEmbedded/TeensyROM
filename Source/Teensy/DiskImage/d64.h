@@ -161,9 +161,11 @@ int  d64_build_dir(d64_t *d, const char *pattern, uint8_t *out, size_t cap);
  * scratching first would have fit; the old file is then left as it was.
  * D64_E_LOCKED if the file to replace is locked. */
 int  d64_create(d64_t *d, const char *name, uint8_t type, int replace, d64_wfile_t *w);
-int  d64_write(d64_t *d, d64_wfile_t *w, const uint8_t *data, size_t n); /* n or <0; on failure the file is removed */
-/* On failure the file is removed (an append: put back as it was), as d64_write does. With replace, the old file is
- * scratched after the new one closes; an error from that leaves both. */
+/* n or <0. On failure the file is removed, and the handle is dead: d64_write and d64_close_write then return D64_E_IO
+ * and write nothing. */
+int  d64_write(d64_t *d, d64_wfile_t *w, const uint8_t *data, size_t n);
+/* On failure the file is removed (an append: put back as it was) and the handle is dead, as d64_write does. With
+ * replace, the old file is scratched after the new one closes; an error from that leaves both. */
 int  d64_close_write(d64_t *d, d64_wfile_t *w);
 /* DOS ",A": reopen a file for writing at its end (the entry shows as unclosed until d64_close_write). D64_E_NOTFOUND,
  * D64_E_TYPE for a REL file. On D64_E_FULL the file is put back as it was before the append. */

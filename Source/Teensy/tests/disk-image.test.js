@@ -97,3 +97,10 @@ test('a directory listing tells a small buffer apart from an image it cannot rea
 test('scratching a file with a block on tracks 36-40 of a 40-track D64 frees the rest and drops the entry', { skip }, () => {
   assert.equal(runHarness('scratch40'), 'scratch=1 files=0 free=662,664');
 });
+
+// After a failed write the file is gone; a write or close on that handle must not bring it back
+for (const how of ['new', 'replace']) {
+  test(`${how}: a write and a close after a failed write refuse, and leave the disk as it was`, { skip }, () => {
+    assert.equal(runHarness('writefail', how), 'write=-3 again=-1 close=-1 free=15,15 files=1 data=old');
+  });
+}

@@ -13,6 +13,8 @@
 //   read failing, or with a directory sector linking to itself; prints "dir=<rc>" ("dir=ok" for a positive length).
 // disk_image_harness scratch40: on a 40-track D64, scratches a file whose chain runs 17/0 -> 36/0 -> 17/10; prints
 //   "scratch=<rc> files=<n> free=<before>,<after>".
+// disk_image_harness writefail new|replace: d64_write runs out of room, then the caller writes again and closes the
+//   handle anyway; prints "write=<rc> again=<rc> close=<rc> free=<before>,<after> files=<n> data=<old|none>".
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -227,6 +229,32 @@ static int Scratch40(void)
    return 0;
 }
 
+static int WriteFail(const char *How)
+{
+   static uint8_t Old[2540], New[5080];
+   d64_t Disk;
+   d64_wfile_t Out;
+   uint8_t Nt, Ns;
+   int Replace = !strcmp(How, "replace");
+
+   if (!Replace && strcmp(How, "new")) return 2;
+   Fill(Old, sizeof Old, 5);
+   Fill(New, sizeof New, 9);
+   if (BlankD64(&Disk) || Save(&Disk, "A", Old, sizeof Old)) return 1;
+   // 15 blocks free: the 20-block new file runs out of room
+   for (uint8_t t = 1; t <= 35; t++)
+      for (uint8_t s = 0; t != 18 && s < d64_sectors_in_track(&Disk, t) && d64_blocks_free(&Disk) > 15; s++)
+         d64_block_alloc(&Disk, t, s, &Nt, &Ns);
+   int Before = d64_blocks_free(&Disk);
+   if (d64_create(&Disk, Replace ? "A" : "B", 2, Replace, &Out)) return 1;
+   int Write = d64_write(&Disk, &Out, New, sizeof New);
+   int Again = d64_write(&Disk, &Out, New, 300);
+   int Close = d64_close_write(&Disk, &Out);
+   printf("write=%d again=%d close=%d free=%d,%d files=%d data=%s\n", Write, Again, Close, Before, d64_blocks_free(&Disk),
+          Files(&Disk), Same(&Disk, "A", Old, sizeof Old) == 1 ? "old" : "none");
+   return 0;
+}
+
 static int NewDisk(const char *Kind)
 {
    static const struct { const char *Kind; size_t Size; } Kinds[] = { { "d64", 174848 }, { "d71", 349696 }, { "d81", 819200 } };
@@ -282,5 +310,6 @@ int main(int argc, char **argv)
    if (argc == 3 && !strcmp(argv[1], "replace")) return Replace(argv[2]);
    if (argc == 3 && !strcmp(argv[1], "dir")) return Dir(argv[2]);
    if (argc == 2 && !strcmp(argv[1], "scratch40")) return Scratch40();
+   if (argc == 3 && !strcmp(argv[1], "writefail")) return WriteFail(argv[2]);
    return 2;
 }
