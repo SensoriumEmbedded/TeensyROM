@@ -17,7 +17,7 @@
 // The stock IDE linker profile links for 0x60000000 and would produce an image
 // the loader refuses (vm_host_slot_valid checks the boot base), so the guard
 // below fails the build early rather than at install time.
-#if !defined(VM_HOST_PROFILE) || !defined(USB_DISABLED)
+#if !defined(VM_HOST_PROFILE) || !(defined(USB_DISABLED) || defined(VM_HOST_STANDALONE))
 #error "Build this image with tools/build-firmware.mjs --host-sketch"
 #endif
 
