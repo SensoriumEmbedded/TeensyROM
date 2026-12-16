@@ -64,6 +64,7 @@ BORDER     = $d020
 BGCOLOR    = $d021
 VICKBD     = $d02f        ; C128 extended keyboard lines K0-K2
 VICCLK     = $d030        ; C128 2 MHz register: $ff on a C64
+VICKAWARI  = $d03f        ; VIC-II Kawari with its extra registers on: bit 7 reads 0.  VIC-IIe: $ff
 
 ; The TeensyROM's "USB Keyboard" Special IO. Its reads have no side effects (an
 ; indexed store reads the register before writing it).
@@ -181,6 +182,8 @@ init_once:
    lda VICCLK
    cmp #$ff
    beq +
+   bit VICKAWARI  ; a C64's VIC-II Kawari with its extra registers on has a math result at $d030
+   bpl +
    inc is128
 +  lda #0
    sta BORDER

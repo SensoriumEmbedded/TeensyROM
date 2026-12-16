@@ -32,7 +32,7 @@ const usbRegisters = (offset) => [1, 0, 1, 0, 0x54, 0x52, 0x4b][offset] ?? 0;
 const openBus = () => 0xff;
 
 class C64 {
-  constructor({ io = usbRegisters, c128 = false } = {}) {
+  constructor({ io = usbRegisters, c128 = false, kawari = false } = {}) {
     this.ram = new Uint8Array(0x10000);
     this.rom = new Uint8Array(0x10000);       // read at $E000-$FFFF; the program's bitmap there is only written
     this.ram.set(prg.slice(2), LOAD);
@@ -44,16 +44,20 @@ class C64 {
     this.keys = new Set();
     this.ticks = 0;
     this.usb = [];                            // [register, value] written to IO1
+    this.vicKbdWrites = 0;
     this.cpu = new Mos6502({
       read: (a) => {
         if (a >= IO1 && a < IO1 + 0x100) return io(a - IO1);
-        if (a === 0xd030) return this.c128 ? 0xfc : 0xff;   // C128 2 MHz register; $FF on a C64
+        // C128 2 MHz register; $FF on a C64; a math result on a VIC-II Kawari with its extra registers on
+        if (a === 0xd030) return this.c128 ? 0xfc : kawari ? 0x00 : 0xff;
+        if (a === 0xd03f) return kawari ? 0x00 : 0xff;     // the Kawari's flags, bit 7 always 0; $FF otherwise
         if (a === 0xdc0d) { this.ticks++; return 1; }      // CIA 1: timer A has run out (a tick)
         if (a === 0xdc01) return this.portB();
         return a >= 0xe000 ? this.rom[a] : this.ram[a];
       },
       write: (a, v) => {
         if (a >= IO1 && a < IO1 + 0x100) this.usb.push([a - IO1, v]);
+        else if (a === 0xd02f) this.vicKbdWrites++;
         else this.ram[a] = v;
       },
     });
@@ -174,6 +178,23 @@ for (const c128 of [false, true]) {
     assert.deepEqual(cbmSends(), [[0, first], [1, first]], 'and the next press is switched back');
   });
 }
+
+test('PETSKEY on a C64 with an unlocked VIC-II Kawari uses the C64 layout and leaves $D02F alone', () => {
+  const m = new C64({ kawari: true });
+  m.runTicks(20);
+  m.keys.add(KEY_CBM);
+  m.runTicks(5);
+  m.keys.delete(KEY_CBM);
+  m.runTicks(5);
+  assert.deepEqual(m.typed().slice(1), [[0, LALT], [1, LALT]], "C= is Alt, as in the C64's keymap");
+  assert.equal(m.vicKbdWrites, 0, "no C128 keyboard lines written");
+});
+
+test('PETSKEY on a C128 drives the extended keyboard lines at $D02F', () => {
+  const m = new C64({ c128: true });
+  m.runTicks(5);
+  assert.ok(m.vicKbdWrites > 0);
+});
 
 test('PETSKEY with no USB Keyboard at $DE00 writes nothing there and returns', () => {
   const m = new C64({ io: openBus });
