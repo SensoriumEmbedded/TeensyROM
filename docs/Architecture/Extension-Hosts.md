@@ -280,8 +280,8 @@ what the module map holds for modules:
 |---|---|
 | DTCM | everything up to the stack, with no 16 KiB heap cap and no window at `0x20014000` |
 | RAM2 | 512 KiB, yours: the stock heap (`malloc`/`new`) and `DMAMEM` globals live here |
-| USB | your choice with `--host-usb <type>`, any `usb=` menu choice of the Teensy 4.1 core such as `serialmidi`; none without it. The host enumerates under the core's default names, or its own, never the menu firmware's |
-| USB host | the vendored `USBHost_t36` is compiled; include `"Common/USBHost_t36/USBHost_t36.h"`, never `<USBHost_t36.h>` |
+| USB | your choice with `--host-usb <type>`, any `usb=` menu choice of the Teensy 4.1 core such as `serialmidi`; no device port without it. The host enumerates under the core's default names, or its own, never the menu firmware's |
+| USB host | left out unless you pass `--host-usbhost`, which compiles the vendored `USBHost_t36` into your host. The library takes ITCM from your code budget even when nothing uses it, so pass the flag only to drive devices on the USB host port; include `"Common/USBHost_t36/USBHost_t36.h"`, never `<USBHost_t36.h>` |
 
 ```
 node tools/build-firmware.mjs --target tr-plus --host-sketch <dir> \

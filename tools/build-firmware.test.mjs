@@ -42,7 +42,7 @@ test('custom host code budget cannot silently change the stock host', () => {
   }
 });
 
-test('the host profile and USB type cannot silently change the stock host', () => {
+test('the host profile and USB options cannot silently change the stock host', () => {
   const host = ['--target', 'tr-plus', '--host-sketch', 'Source/Teensy/ExampleHost'];
   assert.match(build('--target', 'tr-plus', '--host-profile', 'standalone').stderr,
     /--host-profile requires an explicit --host-sketch/);
@@ -58,6 +58,9 @@ test('the host profile and USB type cannot silently change the stock host', () =
     /--host-usb requires --host-profile standalone/);
   for (const value of ['disable', 'USB_MIDI_SERIAL', 'serial,speed=24']) {
     assert.match(build(...host, '--host-profile', 'standalone', '--host-usb', value).stderr, /--host-usb must be one of serial,/);
+  }
+  for (const profile of [[], ['--host-profile', 'modules']]) {
+    assert.match(build(...host, ...profile, '--host-usbhost').stderr, /--host-usbhost requires --host-profile standalone/);
   }
 });
 
@@ -446,7 +449,8 @@ test('a standalone host compiles with its own USB type, its define and the stock
     const runRoot = path.join(out, fs.readdirSync(out).find((name) => name.startsWith('run-')));
     const log = fs.readFileSync(path.join(runRoot, 'extension.log'), 'utf8');
     const ld = fs.readFileSync(path.join(runRoot, `Arduino15/packages/teensy/hardware/avr/${coreVersion}/cores/teensy4/imxrt1062_t41.ld`), 'utf8');
-    const usbHost = fs.existsSync(path.join(runRoot, 'host/ExampleHost/src/USBHost_t36/ehci.cpp'));
+    const wrappers = path.join(runRoot, 'host/ExampleHost/src/USBHost_t36');
+    const usbHost = fs.existsSync(wrappers) ? fs.readdirSync(wrappers).sort() : [];
     return { log, ld, usbHost };
   };
   try {
@@ -456,12 +460,12 @@ test('a standalone host compiles with its own USB type, its define and the stock
     assert.match(stock.log, /-DVM_HOST_PROFILE/);
     assert.doesNotMatch(stock.log, /VM_HOST_STANDALONE/);
     assert.match(stock.ld, /Host globals overlap the guest RAM2 arena/);
-    assert.equal(stock.usbHost, false);
+    assert.deepEqual(stock.usbHost, []);
 
     const quiet = compile(path.join(dir, 'quiet'), '--host-profile', 'standalone');
     assert.match(quiet.log, /build\.usbtype=USB_DISABLED/);
     assert.match(quiet.log, /-DVM_HOST_PROFILE -DVM_HOST_STANDALONE/);
-    assert.equal(quiet.usbHost, true);
+    assert.deepEqual(quiet.usbHost, []);
 
     const midi = compile(path.join(dir, 'midi'), '--host-profile', 'standalone', '--host-usb', 'serialmidi');
     assert.match(midi.log, /usb=serialmidi,/);
@@ -469,6 +473,12 @@ test('a standalone host compiles with its own USB type, its define and the stock
     assert.match(midi.log, /-DVM_HOST_PROFILE -DVM_HOST_STANDALONE/);
     assert.match(midi.ld, /_heap_end = ORIGIN\(RAM\) \+ LENGTH\(RAM\);/);
     assert.doesNotMatch(midi.ld, /guest RAM2 arena|module DTCM window/);
+    assert.deepEqual(midi.usbHost, []);
+
+    const usbHost = compile(path.join(dir, 'usbhost'), '--host-profile', 'standalone', '--host-usbhost');
+    assert.match(usbHost.log, /build\.usbtype=USB_DISABLED/);
+    assert.deepEqual(usbHost.usbHost,
+      fs.readdirSync(path.join(repoRoot, 'Source/Teensy/MinimalBoot/StandaloneHost/src/USBHost_t36')).sort());
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

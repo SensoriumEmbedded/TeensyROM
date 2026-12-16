@@ -44,10 +44,13 @@
 //   --host-profile modules|standalone  with --host-sketch only. The default, modules, is
 //            the memory map a host that loads modules needs. standalone is for a host that
 //            loads none: it owns RAM2 and the module DTCM window, gets the stock heap in
-//            RAM2, compiles the vendored USBHost_t36 (MinimalBoot/StandaloneHost/src), and
-//            is built with VM_HOST_STANDALONE.
+//            RAM2, and is built with VM_HOST_STANDALONE.
 //   --host-usb <type>  with --host-profile standalone only: the teensy41 usb= menu choice
-//            the host enumerates as, such as serialmidi. Without it the host has no USB.
+//            the host enumerates as, such as serialmidi. Without it the host has no USB
+//            device port.
+//   --host-usbhost  with --host-profile standalone only: compiles the vendored USBHost_t36
+//            (MinimalBoot/StandaloneHost/src) into the host, for one that drives devices on
+//            the USB host port. Opt-in because the library takes ITCM even when unused.
 //   --tag <name>  a special build. The name goes on the version string in every image
 //            ("TeensyROM+ v0.9-pr65" on the C64 banner and in the serial version reply) and
 //            into the output names (TeensyROM+_0.9-pr65_full.hex). Letters, digits, '.'
@@ -120,6 +123,7 @@ const { option, flag } = scanArgs(process.argv.slice(2), {
   flags: [
     '--yes', '--force', '--keep-work', '--skip-teensy-build', '--skip-minimal-build',
     '--skip-combine', '--skip-extension-build', '--no-extensions', '--with-extensions', '--ccache',
+    '--host-usbhost',
   ],
 });
 
@@ -188,6 +192,10 @@ if (hostUsb !== null && hostProfile !== 'standalone') {
 }
 if (hostUsb !== null && !HOST_USB_TYPES.includes(hostUsb)) {
   throw new Error(`--host-usb must be one of ${HOST_USB_TYPES.join(', ')}`);
+}
+const hostUsbHost = flag('--host-usbhost');
+if (hostUsbHost && hostProfile !== 'standalone') {
+  throw new Error('--host-usbhost requires --host-profile standalone');
 }
 const standaloneHost = hostProfile === 'standalone';
 if (hostSketchOption !== null && !withExtensions) {
@@ -628,7 +636,7 @@ if (withExtensions && !skipExtensionBuild) {
   }
   // Staged here rather than kept in MinimalBoot/src: ld orders its long-call veneers by
   // input object, so even empty wrapper objects would reshuffle every other image's bytes.
-  if (standaloneHost) {
+  if (hostUsbHost) {
     fs.cpSync(path.join(sketch, 'StandaloneHost/src'), path.join(sketch, 'src'), { recursive: true });
   }
   // Only this image can build with USB compiled out, so only its private core copy

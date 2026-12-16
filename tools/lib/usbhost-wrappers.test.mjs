@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Arduino compiles the vendored USBHost_t36 only through wrapper files, one per library
-// .cpp: the main sketch's, and the set the build stages into a standalone host's src/. A
+// .cpp: the main sketch's, and the set --host-usbhost stages into a standalone host. A
 // library file with no wrapper in either set leaves its symbols undefined in that link.
 import test from 'node:test';
 import assert from 'node:assert/strict';
