@@ -453,7 +453,10 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
       IOH_REU_TRPage,
    #endif
       IOH_GeoRAM,
-      IOH_USBMouse, //last manually selectable, see LastSelectableIOH
+      IOH_USBMouse,
+   #ifdef USB_MIDI_SERIAL_KEYBOARD
+      IOH_UsbKbd,
+   #endif
 
    //*not* manually selectable, see LastSelectableIOH
       
@@ -487,4 +490,9 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
    IOH_Num_Handlers       //always last
 };
 
-#define LastSelectableIOH  IOH_USBMouse  //127 max.  Used in IOH_TeensyROM.c for Special IO display/select
+//127 max.  Used in IOH_TeensyROM.c for Special IO display/select
+#if !defined(MinimumBuild) && defined(USB_MIDI_SERIAL_KEYBOARD)
+   #define LastSelectableIOH  IOH_UsbKbd
+#else
+   #define LastSelectableIOH  IOH_USBMouse
+#endif

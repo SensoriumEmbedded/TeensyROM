@@ -32,8 +32,9 @@
 
 //Same USB type as the main image, so both present one USB device (Min_UsbNames.c).
 //   Here, not in Common/: the extension image builds from this folder without this file, USB off.
-#ifndef USB_MIDI_SERIAL
-   #error MinimalBoot requires Tools > USB Type: "Serial + MIDI" (same as the main TeensyROM image)
+//   USB_MIDI_SERIAL_KEYBOARD: the same plus a keyboard (tools/lib/usb-keyboard.mjs)
+#if !defined(USB_MIDI_SERIAL) && !defined(USB_MIDI_SERIAL_KEYBOARD)
+   #error MinimalBoot requires Tools > USB Type: "Serial + MIDI", or USB_MIDI_SERIAL_KEYBOARD (tools/build-firmware.mjs), the same as the main TeensyROM image
 #endif
 
 uint8_t RAM_Image[RAM_ImageSize]; //Main RAM1 file storage buffer

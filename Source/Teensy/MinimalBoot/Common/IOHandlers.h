@@ -50,8 +50,8 @@
    EthernetUDP udp;
    EthernetClient client;
 
-   #ifndef USB_MIDI_SERIAL
-      #error TeensyROM requires Tools > USB Type: "Serial + MIDI" in the Arduino IDE
+   #if !defined(USB_MIDI_SERIAL) && !defined(USB_MIDI_SERIAL_KEYBOARD)  //the second: tools/lib/usb-keyboard.mjs
+      #error TeensyROM requires Tools > USB Type: "Serial + MIDI" in the Arduino IDE, or USB_MIDI_SERIAL_KEYBOARD (tools/build-firmware.mjs)
    #endif
    #define usbDevMIDI usbMIDI
    #define nfcStateEnabled       0
@@ -131,6 +131,9 @@ struct stcIOHandlers
       #include "IO_Handlers/IOH_TR_BASIC.c" 
       #include "IO_Handlers/IOH_Swiftlink.c"
       #include "IO_Handlers/IOH_ASID.c"
+   #ifdef USB_MIDI_SERIAL_KEYBOARD
+      #include "IO_Handlers/IOH_UsbKbd.c"
+   #endif
 #endif
    #include "IO_Handlers/IOH_None.c"
    #include "IO_Handlers/IOH_EpyxFastLoad.c"
@@ -169,6 +172,9 @@ stcIOHandlers* IOHandler[] =  //Synch order/qty with enum enumIOHandlers
    #endif
       &IOHndlr_GeoRAM,             //IOH_GeoRAM,
       &IOHndlr_USBMouse,           //IOH_USBMouse,
+   #ifdef USB_MIDI_SERIAL_KEYBOARD
+      &IOHndlr_UsbKbd,             //IOH_UsbKbd,
+   #endif
       
    //*not* manually selectable, see LastSelectableIOH
                                    
