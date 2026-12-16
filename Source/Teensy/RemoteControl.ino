@@ -292,7 +292,7 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
    FreeGeoRAM();
    TRBlockUnmount();
    FreeSwiftlinkBuffs();
-#ifdef IOH_UsbKbd_Selectable
+#ifdef USB_MIDI_SERIAL_KEYBOARD
    UsbKbd_End();
 #endif
 

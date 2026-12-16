@@ -24,7 +24,7 @@ IDE has no Serial + MIDI + keyboard USB type, so its menu has no PETSKEY either.
    line shows whether a computer has set up the keyboard.
 
 A copy of PETSKEY or PETSKEY Remote loaded from a disk or the SD card needs **Special IO**
-set to **USB Keyboard** first (Settings; it comes after GeoRAM in the list). Either one
+set to **USB Keyboard** first (Settings; it comes after USB Mouse in the list). Either one
 finds the registers on its own; PETSKEY says so if they are not there.
 
 **SHIFT three times** in a row, each press within about half a second of the last,
@@ -85,10 +85,6 @@ A minimal program that types "A":
   queue; the polling handler builds the report and sends it. Leaving the handler (the TR
   menu, a remote launch) releases every key. A build without the `USB_MIDI_SERIAL_KEYBOARD`
   USB type, such as one from the Arduino IDE, compiles none of this.
-- **Its Special IO number** is the last of all the handlers, not the one after GeoRAM, so
-  that an older image or an IDE build flashed over this one, with USB Keyboard still
-  selected, finds the saved number out of range and loads no handler instead of the wrong
-  one.
 
 ## Differences from a real keyboard
 

@@ -465,7 +465,7 @@ FLASHMEM void SetUpMainMenuROM()
    FreeGeoRAM();
    TRBlockUnmount();
    FreeSwiftlinkBuffs();
-#ifdef IOH_UsbKbd_Selectable
+#ifdef USB_MIDI_SERIAL_KEYBOARD
    UsbKbd_End();
 #endif
    RedirectEmptyDriveDirMenu();

@@ -172,6 +172,9 @@ stcIOHandlers* IOHandler[] =  //Synch order/qty with enum enumIOHandlers
    #endif
       &IOHndlr_GeoRAM,             //IOH_GeoRAM,
       &IOHndlr_USBMouse,           //IOH_USBMouse,
+   #ifdef USB_MIDI_SERIAL_KEYBOARD
+      &IOHndlr_UsbKbd,             //IOH_UsbKbd,
+   #endif
       
    //*not* manually selectable, see LastSelectableIOH
                                    
@@ -200,9 +203,6 @@ stcIOHandlers* IOHandler[] =  //Synch order/qty with enum enumIOHandlers
    &IOHndlr_ZaxxonSuper,        //IOH_ZaxxonSuper,
    &IOHndlr_GMod2,              //IOH_GMod2,
    &IOHndlr_MagicDesk2,         //IOH_MagicDesk2,
-#if !defined(MinimumBuild) && defined(USB_MIDI_SERIAL_KEYBOARD)
-   &IOHndlr_UsbKbd,             //IOH_UsbKbd,
-#endif
 };
 static_assert(sizeof(IOHandler) / sizeof(IOHandler[0]) == IOH_Num_Handlers,
               "IOHandler[] / enumIOHandlers count mismatch");
