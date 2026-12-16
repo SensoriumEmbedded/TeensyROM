@@ -6,6 +6,7 @@
 //   poll           the polling handler
 //   init           the handler starts
 //   end            UsbKbd_End: the TR menu or a remote launch takes over
+//   oom            the next allocation fails
 //   ms N           N milliseconds pass
 //   host 0|1       a USB host has configured the device, or not
 //   leds N         the host sets its LEDs to N
@@ -23,6 +24,7 @@
 #include <vector>
 
 #define FLASHMEM
+#define PSTR(s) (s)
 
 struct stcIOHandlers
 {
@@ -44,7 +46,14 @@ static int Driven;
 static uint8_t DataPortWaitRead() { return BusData; }
 static void DataPortWriteWaitLog(uint8_t Data) { Driven = Data; }
 static void TraceLogAddValidData(uint8_t) {}
-static struct { void println(const char *) {} } Serial;
+static struct { void println(const char *Msg) { std::printf("serial %s\n", Msg); } } Serial;
+
+static bool FailAlloc;
+static void *HarnessMalloc(size_t Size)
+{
+   if (FailAlloc) { FailAlloc = false; return NULL; }
+   return std::malloc(Size);
+}
 
 uint8_t keyboard_modifier_keys;
 uint8_t keyboard_keys[6];
@@ -70,7 +79,9 @@ static int usb_keyboard_send()
    return usb_configuration ? 0 : -1;
 }
 
+#define malloc HarnessMalloc
 #include "../MinimalBoot/Common/IO_Handlers/IOH_UsbKbd.c"
+#undef malloc
 
 static void IOWrite(uint8_t Reg, uint8_t Val)
 {
@@ -100,6 +111,7 @@ int main()
       else if (Cmd == "poll") IOHndlr_UsbKbd.PollingHndlr();
       else if (Cmd == "init") IOHndlr_UsbKbd.InitHndlr();
       else if (Cmd == "end") UsbKbd_End();
+      else if (Cmd == "oom") FailAlloc = true;
       else if (Cmd == "ms") Now += std::strtoul(A.c_str(), NULL, 10);
       else if (Cmd == "host") usb_configuration = A == "1";
       else if (Cmd == "leds") keyboard_leds = (uint8_t)std::strtoul(A.c_str(), NULL, 10);

@@ -89,6 +89,14 @@ test('the menu and remote launches end it whether or not it ran, and it starts a
   assert.deepEqual(run([press(A), 'poll', 'end', 'end', 'poll']), [report(0, A), EMPTY]);
   assert.deepEqual(run([press(A), 'poll', 'end', 'init', press(B), 'poll']), [report(0, A), EMPTY, EMPTY, report(0, B)]);
   assert.deepEqual(run([press(A), 'poll', 'init', 'poll']), [report(0, A), EMPTY], 'started again while running');
+  assert.deepEqual(run(['host 0', press(A), 'poll', 'end', 'end']), [`${report(0, A)} (no host)`, `${EMPTY} (no host)`],
+    'ended twice with a release no host took');
+});
+
+test('with no memory to count keys in, it sends nothing and ends cleanly', { skip }, () => {
+  assert.deepEqual(runRaw(['oom', 'init', press(A), 'poll', 'ms 5000', 'poll', 'end', 'end']), ['serial OOM UsbKbd']);
+  assert.deepEqual(runRaw(['oom', 'init', press(A), 'poll', 'init', press(B), 'poll']), ['serial OOM UsbKbd', EMPTY, report(0, B)],
+    'started again once memory is free');
 });
 
 test('a full queue says so, drops writes, and still takes a release-all', { skip }, () => {

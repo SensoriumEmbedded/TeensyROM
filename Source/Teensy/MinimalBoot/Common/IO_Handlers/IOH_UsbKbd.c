@@ -172,7 +172,7 @@ FLASHMEM void InitHndlr_UsbKbd()
    UsbKbd_State = (stcUsbKbdState *)malloc(sizeof(stcUsbKbdState));
    if (UsbKbd_State == NULL)
    {
-      Serial.println("OOM UsbKbd");
+      Serial.println(PSTR("OOM UsbKbd"));
       return;
    }
    UsbKbd_ReleaseAll();
