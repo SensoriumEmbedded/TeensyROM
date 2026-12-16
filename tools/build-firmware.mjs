@@ -82,7 +82,7 @@ import { DIRTY_PATHSPEC, ROW_WIDTH, dirtyFromStatus, chooseEpoch, validateTag, b
          suffixDefine, versionBase, pagesWithoutWord } from './lib/build-tag.mjs';
 import { definesMacro } from './lib/source-text.mjs';
 import { patchUsbIrqMasking } from './lib/usb-irq-mask.mjs';
-import { patchUsbDescForKeyboard, USB_KEYBOARD_TYPE } from './lib/usb-keyboard.mjs';
+import { USB_KEYBOARD_PATCHES, USB_KEYBOARD_TYPE } from './lib/usb-keyboard.mjs';
 import { patchUsbRegisterWindow, USB_REGISTER_WINDOW_FILES } from './lib/usb-register-window.mjs';
 import { heavyLibcLinked } from './lib/heavy-libc.mjs';
 import { masksInFlash, FLASH_START, FLASH_END } from './lib/flash-masks.mjs';
@@ -414,9 +414,11 @@ const privateCore = path.join(privateData, 'packages/teensy/hardware/avr', TEENS
 }
 const linkers = path.join(root, 'tools/BootLinkerFiles');
 if (!hostOnly && !(skipMinimalBuild && skipTeensyBuild)) {
-  const usbDesc = path.join(privateCore, 'usb_desc.h');
-  write(usbDesc, patchUsbDescForKeyboard(read(usbDesc)));
-  console.log(`USB type ${USB_KEYBOARD_TYPE} added to the private core's usb_desc.h`);
+  for (const [file, patch] of Object.entries(USB_KEYBOARD_PATCHES)) {
+    const source = path.join(privateCore, file);
+    write(source, patch(read(source)));
+  }
+  console.log(`USB type ${USB_KEYBOARD_TYPE} added to the private core`);
 }
 
 const cli = resolveArduinoCli(path.join(root, 'tools/.cache'));

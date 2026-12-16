@@ -7,7 +7,16 @@
 // None of Teensyduino's USB types is Serial + MIDI + Keyboard, so the build adds one to
 // usb_desc.h in its private copy of the core, never the installed one. usb_desc.c already
 // lays a keyboard interface out after MIDI when KEYBOARD_INTERFACE is defined, and
-// usb_keyboard.c compiles in with it.
+// usb_keyboard.c compiles in with it; both are trimmed to what one report per key change
+// needs (patchUsbKeyboardC, patchUsbDescC).
+
+function replaceOnce(source, before, after, file) {
+  if (source.split(before).length !== 2) {
+    throw new Error(`${file}: expected Teensy core text not found exactly once; the keyboard patch ` +
+      `was written against Teensyduino 1.60-1.62: ${JSON.stringify(before)}`);
+  }
+  return source.replace(before, after);
+}
 
 // Picked with -D by build.usbtype; MinimalBoot.ino and IOHandlers.h accept it beside
 // USB_MIDI_SERIAL.
@@ -73,7 +82,7 @@ export function patchUsbDescForKeyboard(usbDescSource) {
   }
   if (source.split(ANCHOR).length !== 2) {
     throw new Error('usb_desc.h: "#elif defined(USB_MIDI4_SERIAL)" not found exactly once; ' +
-      'the --usb-keyboard patch was written against Teensyduino 1.60-1.62');
+      'the keyboard patch was written against Teensyduino 1.60-1.62');
   }
   const taken = source.match(new RegExp(`PRODUCT_ID\\s+0x0*${USB_KEYBOARD_PRODUCT_ID.toString(16)}\\b`, 'i'));
   if (taken) {
@@ -81,3 +90,32 @@ export function patchUsbDescForKeyboard(usbDescSource) {
   }
   return source.replace(ANCHOR, BLOCK + ANCHOR);
 }
+
+// Twelve report slots suit Keyboard.print(), which queues a press and a release per
+// character; IOH_UsbKbd.c sends one report per key change, from the main loop, so four do.
+// Each slot is a transfer_t in RAM1 and a 32-byte buffer in RAM2, and minimal clears them
+// at setup though it never sends. usb_keyboard_send() is called only from UsbKbd_Send(),
+// in the main loop, never from an ISR, so it can run from flash; usb_keyboard_transmit(),
+// static and called once, is inlined into it.
+export function patchUsbKeyboardC(usbKeyboardSource) {
+  let s = usbKeyboardSource.replace(/\r\n/g, '\n');
+  s = replaceOnce(s, '\n#define TX_NUM     12\n', '\n#define TX_NUM     4\n', 'usb_keyboard.c');
+  s = replaceOnce(s, '\nint usb_keyboard_send(void)\n{\n', '\nFLASHMEM int usb_keyboard_send(void)\n{\n',
+    'usb_keyboard.c');
+  return s;
+}
+
+// usb.c copies each descriptor into its own DMAMEM buffer before sending it, so the
+// keyboard's report descriptor can stay in flash instead of being copied to RAM1 at startup.
+export function patchUsbDescC(usbDescSource) {
+  return replaceOnce(usbDescSource.replace(/\r\n/g, '\n'),
+    '\nstatic uint8_t keyboard_report_desc[] = {\n',
+    '\nstatic const uint8_t keyboard_report_desc[] PROGMEM = {\n', 'usb_desc.c');
+}
+
+// The private core's files this module patches, and how
+export const USB_KEYBOARD_PATCHES = {
+  'usb_desc.h': patchUsbDescForKeyboard,
+  'usb_desc.c': patchUsbDescC,
+  'usb_keyboard.c': patchUsbKeyboardC,
+};
