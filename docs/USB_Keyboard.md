@@ -85,6 +85,10 @@ A minimal program that types "A":
   queue; the polling handler builds the report and sends it. Leaving the handler (the TR
   menu, a remote launch) releases every key. A build without the `USB_MIDI_SERIAL_KEYBOARD`
   USB type, such as one from the Arduino IDE, compiles none of this.
+- **Remote launches type too.** With USB Keyboard saved as the Special IO, a PRG sent and
+  launched over the remote protocol (USB serial, or the TCP listener when it is on) runs
+  with the keyboard active, so whatever can reach the remote interface can type on the
+  computer the micro-USB port is plugged into.
 
 ## Differences from a real keyboard
 
@@ -93,12 +97,3 @@ A minimal program that types "A":
   same keys give `@`.
 - Keys with no usage up to `$7F` can't be sent: the media keys, and the keys that only have
   a usage above it (international RO, keypad comma, volume).
-
-## Not yet tested on hardware
-
-Host tests only (`Source/Teensy/tests/usb-kbd.test.js`). Still to check on a board:
-enumeration on Windows, macOS and Linux, with `trserial`, the TeensyROM UI and
-`npm run flash` finding the new ID; bus timing (cartridge games with the device port
-plugged in, then fast typing in PETSKEY); every key against petskey-remote's
-`netkbd_host.py --dry-run`; the Special IO list stepping into and out of USB Keyboard both
-ways; and a MiSTer.

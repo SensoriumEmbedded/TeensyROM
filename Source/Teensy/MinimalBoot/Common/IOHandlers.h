@@ -50,8 +50,8 @@
    EthernetUDP udp;
    EthernetClient client;
 
-   #if !defined(USB_MIDI_SERIAL) && !defined(USB_MIDI_SERIAL_KEYBOARD)  //the second: build-firmware.mjs --usb-keyboard
-      #error TeensyROM requires Tools > USB Type: "Serial + MIDI" in the Arduino IDE
+   #if !defined(USB_MIDI_SERIAL) && !defined(USB_MIDI_SERIAL_KEYBOARD)  //the second: tools/lib/usb-keyboard.mjs
+      #error TeensyROM requires Tools > USB Type: "Serial + MIDI" in the Arduino IDE, or USB_MIDI_SERIAL_KEYBOARD (tools/build-firmware.mjs)
    #endif
    #define usbDevMIDI usbMIDI
    #define nfcStateEnabled       0

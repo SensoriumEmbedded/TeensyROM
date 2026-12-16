@@ -7,8 +7,8 @@
 ; program or driver is needed on that side.
 ;
 ; This is the USB-only build of PETSKEY Remote's C64 program
-; (https://github.com/wesbiggs/petskey-remote, branch claude/brave-hypatia-ljyd94,
-; commit 7353350), which can also type over a SwiftLink modem to a Linux host. The
+; (https://github.com/wesbiggs/petskey-remote, release v0.2.0), which can also
+; type over a SwiftLink modem to a Linux host. The
 ; network half, and the keymap and settings files, are left out here; the keyboard
 ; scan, the on-screen keyboard and the translator are the same code, except that
 ; RESTORE is held down for a moment (RESTORE_LIT) rather than let go at once, and

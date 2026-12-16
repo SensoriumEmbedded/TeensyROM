@@ -2,7 +2,7 @@
 
 // USB Keyboard: the C64 types on whatever the Teensy's micro-USB port is plugged into, a
 //  PC, a Mac or a MiSTer, as a boot-protocol keyboard. Only in the USB_MIDI_SERIAL_KEYBOARD
-//  build (build-firmware.mjs --usb-keyboard), which adds the keyboard to the device port.
+//  USB type, which tools/build-firmware.mjs adds to its copy of the core (lib/usb-keyboard.mjs).
 //  A C64 program writes HID keyboard-page usages; it knows nothing of the USB side
 //  (docs/USB_Keyboard.md). PETSKEY Remote (github.com/wesbiggs/petskey-remote) is one.
 //
@@ -106,7 +106,9 @@ FLASHMEM static void UsbKbd_Send()
       if (UsbKbd_State->ModCount[Mod]) keyboard_modifier_keys |= 1 << Mod;
    for (uint8_t Slot = 0; Slot < UsbKbd_Slots; Slot++)
       keyboard_keys[Slot] = Slot < UsbKbd_NumHeld ? UsbKbd_State->Order[Slot] : 0;
-   // with no host, usb_keyboard_send() returns at once; the report goes out when one comes
+   // With no host, usb_keyboard_send() fails at once and the report goes out when one comes.
+   //  A host that stops polling (a sleeping computer) costs one 50 ms wait in the core, then
+   //  each send fails at once until a transfer completes.
    UsbKbd_Unsent = (usb_keyboard_send() != 0);
 }
 
