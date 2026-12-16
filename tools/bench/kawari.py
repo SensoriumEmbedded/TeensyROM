@@ -28,7 +28,8 @@ LOCK=1 and stops otherwise.
   --poll-hard                              read status back to back, no sleeps
   --remote PATH                            where the flasher goes on the SD card
 
-Needs a Fab 0.4 board (a TR+) for DMA, at the TR menu.
+Needs a Fab 0.4 board (a TR+) for DMA, at the TR menu, with Special IO set to
+None.
 """
 import argparse
 import os
