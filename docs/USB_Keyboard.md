@@ -6,20 +6,31 @@ computer sees a standard USB keyboard and needs no driver or host software.
 
 The Special IO is a few registers in IO1. A program writes HID key presses and releases to
 them; it doesn't need to know anything about USB.
-[PETSKEY Remote](https://github.com/wesbiggs/petskey-remote) uses it to turn the whole C64
-keyboard into a USB keyboard.
+**PETSKEY**, in the TR menu under Utilities, uses it to turn the whole C64 keyboard into a
+USB keyboard. It is the USB-only build of
+[PETSKEY Remote](https://github.com/wesbiggs/petskey-remote)'s C64 program, which can also
+type over a SwiftLink modem to a Linux host.
 
 Every image `tools/build-firmware.mjs` builds has it. An Arduino IDE build does not: the
-IDE has no Serial + MIDI + keyboard USB type.
+IDE has no Serial + MIDI + keyboard USB type, so its menu has no PETSKEY either.
 
-## Using it with PETSKEY Remote
+## Using it with PETSKEY
 
 1. Plug the TeensyROM's micro-USB port into the computer.
-2. In the TR menu, under Settings, set **Special IO** to **USB Keyboard**. It comes after
-   GeoRAM in the list.
-3. Start PETSKEY REMOTE. It finds the registers on its own and types over USB; no Ethernet,
-   host or settings needed. Its status line shows whether a computer has set up the
-   keyboard.
+2. In the TR menu, press `F1` (Teensy Memory), open **Utilities** and start **PETSKEY**
+   (the last entry). The menu starts the USB Keyboard Special IO for it; nothing needs
+   setting first.
+3. PETSKEY shows the keyboard, with what each key types, and types over USB. Its status
+   line shows whether a computer has set up the keyboard.
+
+A copy of PETSKEY or PETSKEY Remote loaded from a disk or the SD card needs **Special IO**
+set to **USB Keyboard** first (Settings; it comes after GeoRAM in the list). Either one
+finds the registers on its own; PETSKEY says so if they are not there.
+
+**SHIFT three times** in a row, each press within about half a second of the last,
+switches **C=** between Alt and Command (the GUI key: Command on a Mac, Windows on a PC);
+its legend on screen changes with it. C= starts as Alt on a C64 and as Command on a C128,
+whose ALT key is Alt, and goes back to that each time PETSKEY starts.
 
 **RUN/STOP + RESTORE** quits and releases every key on the USB side. If the C64 is reset
 with a key down, the key is released within 3 seconds.
