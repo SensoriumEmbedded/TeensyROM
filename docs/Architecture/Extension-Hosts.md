@@ -95,6 +95,15 @@ EEPROM magic — so a host checking it is taking a second look at what minimal
 already agreed to. Cheap, and the right thing to check if you check anything: it
 is the only value that means "entered on purpose".
 
+If you check the magic, check only its layout half, with `vm_eep_layout_ok()`. The
+upper 16 bits are the layout version (`VM_EEP_LAYOUT`), which changes only when one
+of the EEPROM fields `VMHostABI.h` describes moves or changes meaning. The lower 16
+bits are the settings version (`VM_EEP_SETTINGS`), which changes whenever a firmware
+update resets the user's settings; a host that compares the whole value to decide
+whether to run stops working after every such update. A host that reads or writes
+any other EEPROM setting checks `vm_eep_settings_ok()` before it touches one, and
+leaves them alone when it fails.
+
 **Do not check the boot indicator the way `MinimalBoot.ino` does.** Minimal has
 already replaced `VM_BOOT_EXECUTE_MIN` with `VM_BOOT_FROM_MIN` by the time a host
 sees it — it does that first, so a fault in your image cannot trap the cartridge

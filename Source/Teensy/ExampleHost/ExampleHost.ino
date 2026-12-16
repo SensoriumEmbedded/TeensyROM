@@ -117,7 +117,7 @@ void setup()
 
    uint32_t magic = 0;
    EEPROM.get(VM_EEP_MAGIC_ADDR, magic);
-   if (magic != VM_EEP_MAGIC) runMainTRApp();   // EEPROM not initialised by the main image
+   if (!vm_eep_layout_ok(magic)) runMainTRApp();   // EEPROM not initialized, or its layout isn't this header's
 
    char marker[5]{};
    for (uint8_t i = 0; i < 4; i++) marker[i] = EEPROM.read(VM_EEP_BOOTNAME_ADDR + i);
