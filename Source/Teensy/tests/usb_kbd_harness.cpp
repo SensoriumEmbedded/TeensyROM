@@ -44,6 +44,7 @@ static int Driven;
 static uint8_t DataPortWaitRead() { return BusData; }
 static void DataPortWriteWaitLog(uint8_t Data) { Driven = Data; }
 static void TraceLogAddValidData(uint8_t) {}
+static struct { void println(const char *) {} } Serial;
 
 uint8_t keyboard_modifier_keys;
 uint8_t keyboard_keys[6];

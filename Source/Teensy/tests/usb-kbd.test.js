@@ -26,11 +26,15 @@ function harness() {
   return harnessPath;
 }
 
+function runRaw(lines) {
+  const ran = spawnSync(harness(), { input: lines.join('\n') + '\n', encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr);
+  return ran.stdout.split(/\r?\n/).filter(Boolean);
+}
+
 // Each test starts the handler; its first, empty report is left out of what run() returns
 function run(lines) {
-  const ran = spawnSync(harness(), { input: ['init', ...lines].join('\n') + '\n', encoding: 'utf8' });
-  assert.equal(ran.status, 0, ran.stderr);
-  const out = ran.stdout.split(/\r?\n/).filter(Boolean);
+  const out = runRaw(['init', ...lines]);
   assert.match(out[0], /^report 00 00 00 00 00 00 00/);
   return out.slice(1);
 }
@@ -78,6 +82,13 @@ test('writing $DE02 releases everything, and so does the handler going away', { 
     [report(0, A), report(2, A), EMPTY]);
   assert.deepEqual(run([press(A), 'poll', 'end']), [report(0, A), EMPTY]);
   assert.deepEqual(run(['end']), []);
+});
+
+test('the menu and remote launches end it whether or not it ran, and it starts again', { skip }, () => {
+  assert.deepEqual(runRaw(['end', 'poll', 'end']), [], 'never started: nothing to release');
+  assert.deepEqual(run([press(A), 'poll', 'end', 'end', 'poll']), [report(0, A), EMPTY]);
+  assert.deepEqual(run([press(A), 'poll', 'end', 'init', press(B), 'poll']), [report(0, A), EMPTY, EMPTY, report(0, B)]);
+  assert.deepEqual(run([press(A), 'poll', 'init', 'poll']), [report(0, A), EMPTY], 'started again while running');
 });
 
 test('a full queue says so, drops writes, and still takes a release-all', { skip }, () => {

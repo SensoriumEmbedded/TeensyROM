@@ -61,10 +61,14 @@ static volatile bool UsbKbd_AllUpPending;        // a release-all that found the
 static volatile uint8_t UsbKbd_AllUpHead;         //  and Head then: what it follows
 static volatile uint32_t UsbKbd_LastWritemS;
 
-// The main loop's
-static uint8_t UsbKbd_KeyCount[UsbKbd_LastKey + 1];
-static uint8_t UsbKbd_ModCount[UsbKbd_NumMods];
-static uint8_t UsbKbd_Order[UsbKbd_LastKey + 1];  // held keys, in press order
+// The main loop's, allocated only while the handler runs (InitHndlr_UsbKbd to UsbKbd_End)
+struct stcUsbKbdState
+{
+   uint8_t KeyCount[UsbKbd_LastKey + 1];
+   uint8_t Order[UsbKbd_LastKey + 1];  // held keys, in press order
+   uint8_t ModCount[UsbKbd_NumMods];
+};
+static stcUsbKbdState *UsbKbd_State;
 static uint8_t UsbKbd_NumHeld;
 static bool UsbKbd_Unsent;                        // the report changed and no host has it yet
 
@@ -99,17 +103,16 @@ FLASHMEM static void UsbKbd_Send()
 {
    keyboard_modifier_keys = 0;
    for (uint8_t Mod = 0; Mod < UsbKbd_NumMods; Mod++)
-      if (UsbKbd_ModCount[Mod]) keyboard_modifier_keys |= 1 << Mod;
+      if (UsbKbd_State->ModCount[Mod]) keyboard_modifier_keys |= 1 << Mod;
    for (uint8_t Slot = 0; Slot < UsbKbd_Slots; Slot++)
-      keyboard_keys[Slot] = Slot < UsbKbd_NumHeld ? UsbKbd_Order[Slot] : 0;
+      keyboard_keys[Slot] = Slot < UsbKbd_NumHeld ? UsbKbd_State->Order[Slot] : 0;
    // with no host, usb_keyboard_send() returns at once; the report goes out when one comes
    UsbKbd_Unsent = (usb_keyboard_send() != 0);
 }
 
 FLASHMEM static void UsbKbd_ReleaseAll()
 {
-   memset(UsbKbd_KeyCount, 0, sizeof(UsbKbd_KeyCount));
-   memset(UsbKbd_ModCount, 0, sizeof(UsbKbd_ModCount));
+   memset(UsbKbd_State, 0, sizeof(*UsbKbd_State));
    UsbKbd_NumHeld = 0;
    UsbKbd_Send();
 }
@@ -119,14 +122,14 @@ FLASHMEM static bool UsbKbd_Press(uint8_t Usage)
 {
    if (Usage >= UsbKbd_FirstMod && Usage < UsbKbd_FirstMod + UsbKbd_NumMods)
    {
-      uint8_t *Count = &UsbKbd_ModCount[Usage - UsbKbd_FirstMod];
+      uint8_t *Count = &UsbKbd_State->ModCount[Usage - UsbKbd_FirstMod];
       if (*Count == 0xff) return false;
       return (*Count)++ == 0;
    }
    if (Usage < UsbKbd_FirstUsage || Usage > UsbKbd_LastKey) return false;
-   if (UsbKbd_KeyCount[Usage] == 0xff) return false;
-   if (UsbKbd_KeyCount[Usage]++) return false;
-   UsbKbd_Order[UsbKbd_NumHeld++] = Usage;
+   if (UsbKbd_State->KeyCount[Usage] == 0xff) return false;
+   if (UsbKbd_State->KeyCount[Usage]++) return false;
+   UsbKbd_State->Order[UsbKbd_NumHeld++] = Usage;
    return UsbKbd_NumHeld <= UsbKbd_Slots;   // a seventh key waits for a slot
 }
 
@@ -134,22 +137,26 @@ FLASHMEM static bool UsbKbd_Release(uint8_t Usage)
 {
    if (Usage >= UsbKbd_FirstMod && Usage < UsbKbd_FirstMod + UsbKbd_NumMods)
    {
-      uint8_t *Count = &UsbKbd_ModCount[Usage - UsbKbd_FirstMod];
+      uint8_t *Count = &UsbKbd_State->ModCount[Usage - UsbKbd_FirstMod];
       if (*Count == 0) return false;
       return --(*Count) == 0;
    }
    if (Usage < UsbKbd_FirstUsage || Usage > UsbKbd_LastKey) return false;
-   if (UsbKbd_KeyCount[Usage] == 0 || --UsbKbd_KeyCount[Usage]) return false;
+   if (UsbKbd_State->KeyCount[Usage] == 0 || --UsbKbd_State->KeyCount[Usage]) return false;
    uint8_t Pos;
-   for (Pos = 0; UsbKbd_Order[Pos] != Usage; Pos++);
-   memmove(&UsbKbd_Order[Pos], &UsbKbd_Order[Pos + 1], UsbKbd_NumHeld - Pos - 1);
+   for (Pos = 0; UsbKbd_State->Order[Pos] != Usage; Pos++);
+   memmove(&UsbKbd_State->Order[Pos], &UsbKbd_State->Order[Pos + 1], UsbKbd_NumHeld - Pos - 1);
    UsbKbd_NumHeld--;
    return Pos < UsbKbd_Slots;
 }
 
+// The TR menu and remote launches call this whatever handler was running
 FLASHMEM void UsbKbd_End()
-{  // the handler going away (the TR menu, a remote launch): nothing stays held on the computer
+{  // nothing stays held on the computer
+   if (UsbKbd_State == NULL) return;
    if (UsbKbd_NumHeld || keyboard_modifier_keys || UsbKbd_Unsent) UsbKbd_ReleaseAll();
+   free(UsbKbd_State);
+   UsbKbd_State = NULL;
 }
 
 FLASHMEM void InitHndlr_UsbKbd()
@@ -159,11 +166,19 @@ FLASHMEM void InitHndlr_UsbKbd()
    UsbKbd_LastWritemS = millis();
    UsbKbd_Regs[0] = usb_configuration ? UsbKbd_StatHost : 0;
    UsbKbd_Regs[1] = keyboard_leds;
+   free(UsbKbd_State);
+   UsbKbd_State = (stcUsbKbdState *)malloc(sizeof(stcUsbKbdState));
+   if (UsbKbd_State == NULL)
+   {
+      Serial.println("OOM UsbKbd");
+      return;
+   }
    UsbKbd_ReleaseAll();
 }
 
 FLASHMEM void PollingHndlr_UsbKbd()
 {
+   if (UsbKbd_State == NULL) return;
    for (;;)
    {
       if (UsbKbd_AllUpPending)
