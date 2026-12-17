@@ -17,7 +17,7 @@ const inCi = !NOT_CI.includes(process.env.CI ?? '');
 const skip = !commandExists('c++') && !inCi && 'c++ is not on PATH';
 
 const X = 0, Y = 1, BUTTONS = 2;
-const COUNTS_PER_STEP = 4;
+const COUNTS_PER_STEP = 4;   // the divider with the setting never changed
 const MAX_STEP = 127;
 
 let harnessPath;
@@ -40,6 +40,7 @@ function run(lines) {
 const report = (dx, dy, buttons = 0) => [`report ${dx} ${dy} ${buttons.toString(16)}`, 'poll'];
 const read = (offset) => `r ${offset}`;
 const signed = (byte) => (parseInt(byte, 16) << 24) >> 24;
+const floorSteps = (counts, divider) => Math.floor(counts / divider) + 0;   // + 0 turns -0 into 0
 
 test('the id is TRM at +3, and nothing answers after it', { skip }, () => {
   assert.deepEqual(run([3, 4, 5, 6, 7].map(read)), ['54', '52', '4d', 'open', 'open']);
@@ -51,6 +52,32 @@ test('IOH_USBMouse answers IO1 reads of its registers and never drives a write',
   const reads = [0, 1, 2, 3, 4, 5, 6].map((offset) => `io1 r ${offset}`);
   const got = run([...report(3 * COUNTS_PER_STEP, 0, 1), ...writes, ...reads]);
   assert.deepEqual(got, [...Array(6).fill('open'), '03', '00', '01', '54', '52', '4d', 'open']);
+});
+
+// Today's shift floored; any divider must too, or the dead zone at 0 would be wider than a step.
+for (const divider of [1, 3, 4, 31]) {
+  test(`divider ${divider}: each read is the floored change in counts over the divider, in both directions`, { skip }, () => {
+    const counts = [-1, -2, 5, 7, -9, 2, 30, -61, 1, 33];
+    const lines = [`settings ${divider.toString(16)}`, 'init'];
+    const expected = [];
+    let total = 0;
+    for (const c of counts) {
+      lines.push(...report(c, -c), read(X), read(Y));
+      expected.push(floorSteps(total + c, divider) - floorSteps(total, divider), floorSteps(-total - c, divider) - floorSteps(-total, divider));
+      total += c;
+    }
+    assert.deepEqual(run(lines).map(signed), expected);
+  });
+}
+
+test('a stored divider of 0 reads as 4, and only bits 4:0 of the settings byte are the divider', { skip }, () => {
+  const got = run(['settings 0', 'init', ...report(40, 0), read(X), 'settings e3', 'init', ...report(30, 0), read(X)]).map(signed);
+  assert.deepEqual(got, [10, 10]);
+});
+
+test('a changed divider takes effect when the handler next starts', { skip }, () => {
+  const got = run(['settings 1', ...report(8, 0), read(X), 'init', ...report(8, 0), read(X)]).map(signed);
+  assert.deepEqual(got, [2, 8]);
 });
 
 test('a large movement arrives over several reads, 127 at most each, then the remainder', { skip }, () => {

@@ -168,6 +168,7 @@
       * On (default): those carts launch with the TR+ REU alongside them. A short press of the Alt button freezes; holding it 700 ms or longer saves the REU image
       * Off: they launch as the plain cartridge, with no TR+ REU
       * Only FC3 CRTs flagged as the REU-compatible 101% version (CRT subtype 1) get the REU
+    * `h/H` Increment/Decrement the USB mouse divider, 1 to 31 (default 4): a higher number makes the pointer slower. It takes effect at the next launch of GEOS, Minesweeper or other software with a TeensyROM USB mouse driver. See [TeensyROM USB mouse registers](TR_USB_Mouse.md#movement)
 
 ### 3. Config: Startup Options
   * On Main Menu Startup:

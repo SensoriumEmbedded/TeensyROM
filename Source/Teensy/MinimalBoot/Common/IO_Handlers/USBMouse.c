@@ -9,30 +9,42 @@
 //    +1     Y movement since the last read of +1, signed, down is positive
 //    +2     buttons, 1 = pressed: bit 0 left, bit 1 right, bit 2 middle
 //    +3..5  "TRM", for a driver to tell that the registers are there
+//  X and Y count steps of the Settings menu's USB mouse divider.
 
 #define USBMouse_RegButtons  2
 #define USBMouse_RegID       3
-#define USBMouse_StepShift   2     // USB mice count ~1000 per inch; GEOS's screen is 320 wide
+#define USBMouse_Axes        2
 #define USBMouse_MaxStep     127
 #define USBMouse_ReadyByte   0xff
 #define USBMouse_ReadyNext   0x100
 
+extern volatile uint8_t* IO1;  //io1 space/regs
+
 static const char USBMouse_ID[] = "TRM";
-static volatile int32_t USBMouse_Counts[2];   // USB counts, written only by the main loop
-static volatile int32_t USBMouse_StepsRead[2];  // written only by the IO ISR, after InitUSBMouse
+static uint8_t USBMouse_Divider = rpud3MouseDividerDefault;  // set by InitUSBMouse
+static int32_t USBMouse_Counts[USBMouse_Axes];   // USB counts, main loop only
+static volatile int32_t USBMouse_Steps[USBMouse_Axes];  // Counts over the divider, written only by the main loop
+static volatile int32_t USBMouse_StepsRead[USBMouse_Axes];  // written only by the IO ISR, after InitUSBMouse
 static volatile uint8_t USBMouse_Buttons;
 // The next read's byte, kept ready so a read drives the bus before any arithmetic. The bits
 //  above it count reads, so the main loop can tell that a read slipped in while it computed.
-static volatile uint32_t USBMouse_Ready[2];
+static volatile uint32_t USBMouse_Ready[USBMouse_Axes];
 
-static int32_t USBMouse_Steps(uint8_t Axis)
+// The IO read only subtracts: the divide is done here, in the main loop
+FLASHMEM static void USBMouse_UpdateSteps()
 {
-   return USBMouse_Counts[Axis] >> USBMouse_StepShift;  // floors, so no wider dead zone at 0
+   for (uint8_t Axis = 0; Axis < USBMouse_Axes; Axis++)
+   {
+      int32_t Steps = USBMouse_Counts[Axis] / USBMouse_Divider;
+      // floored: C's / rounds toward zero, which would widen the dead zone at 0
+      if (USBMouse_Counts[Axis] % USBMouse_Divider < 0) Steps--;
+      USBMouse_Steps[Axis] = Steps;
+   }
 }
 
 static uint8_t USBMouse_NextStep(uint8_t Axis)
 {
-   int32_t Step = USBMouse_Steps(Axis) - USBMouse_StepsRead[Axis];
+   int32_t Step = USBMouse_Steps[Axis] - USBMouse_StepsRead[Axis];
    if (Step > USBMouse_MaxStep) Step = USBMouse_MaxStep;
    else if (Step < -USBMouse_MaxStep) Step = -USBMouse_MaxStep;
    return (uint8_t)Step;
@@ -40,7 +52,7 @@ static uint8_t USBMouse_NextStep(uint8_t Axis)
 
 static void USBMouse_UpdateReady()
 {
-   for (uint8_t Axis = 0; Axis < 2; Axis++)
+   for (uint8_t Axis = 0; Axis < USBMouse_Axes; Axis++)
    {
       uint32_t Ready = __atomic_load_n(&USBMouse_Ready[Axis], __ATOMIC_RELAXED);
       uint32_t Next;
@@ -74,6 +86,7 @@ FLASHMEM void PollUSBMouse()
    USBMouse_Counts[0] += X;
    USBMouse_Counts[1] += Y;
    USBMouse_Buttons = Buttons;
+   USBMouse_UpdateSteps();
    USBMouse_UpdateReady();
 }
 
@@ -81,9 +94,12 @@ FLASHMEM void PollUSBMouse()
 FLASHMEM void InitUSBMouse()
 {
    usbHostMouse.mouseDataClear();
-   for (uint8_t Axis = 0; Axis < 2; Axis++)
+   USBMouse_Divider = IO1[rwRegPwrUpDefaults3] & rpud3MouseDividerMask;
+   if (!USBMouse_Divider) USBMouse_Divider = rpud3MouseDividerDefault;
+   USBMouse_UpdateSteps();
+   for (uint8_t Axis = 0; Axis < USBMouse_Axes; Axis++)
    {
-      USBMouse_StepsRead[Axis] = USBMouse_Steps(Axis);
+      USBMouse_StepsRead[Axis] = USBMouse_Steps[Axis];
       USBMouse_Ready[Axis] = 0;
    }
 }
