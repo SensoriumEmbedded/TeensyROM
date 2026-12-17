@@ -77,6 +77,24 @@ FLASHMEM bool MLWake()
    return false;
 }
 
+// "iec" lists each device as " #8 : drive     active" (or "inactive"), after any debug lines.
+FLASHMEM bool MLDeviceActive(uint8_t Id)
+{
+   char Line[80], Tag[6];
+   bool Active = false;
+   
+   snprintf(Tag, sizeof Tag, PSTR("#%u "), Id);
+   USBHostSerial.print(PSTR("iec\n"));
+   while (MLReadLine(Line, sizeof Line, MLWakeTimeoutmS))
+   {
+      if (strstr(Line, Tag) == NULL) continue;
+      Active = strstr(Line, PSTR(" active")) != NULL;
+      break;
+   }
+   MLWaitFor(PSTR(MLPrompt), MLWakeTimeoutmS);
+   return Active;
+}
+
 FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uint32_t FileCRC32)
 {
    char Line[80];
@@ -179,6 +197,14 @@ FLASHMEM void MountDxxFile()
    {   
       SendMsgPrintfln(" Reset ML and retry");
       return;      
+   }
+   
+   //the C64 loads from device 8 once the file is mounted
+   if (!MLDeviceActive(8))
+   {
+      SendMsgPrintfln(PSTR("Meatloaf device 8 not enabled\r"));
+      SendMsgPrintfln(PSTR(" enable 8 on Meatloaf and retry\r"));
+      return;
    }
    
    //change to cache dir on ML SD card
