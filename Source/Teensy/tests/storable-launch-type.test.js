@@ -41,6 +41,7 @@ test('the predicate names the whole rule, not just the executable half', () => {
   const writeType = functionBody(header, 'IsDeviceWriteType');
   assert.match(writeType, /rtFileHex/);
   assert.match(writeType, /rtFileTRH/);
+  assert.match(writeType, /rtFileZip/);
 });
 
 test('every stored-reference setter asks the predicate, not the bare type order', () => {
