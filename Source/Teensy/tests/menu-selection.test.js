@@ -44,3 +44,14 @@ test('GEOS starts under the handler the launch pointed its boot ROM at, not the 
   assert.notEqual(geos, -1, 'a GEOS item does not take its handler from GeosIOHandler');
   assert.ok(geos < select.indexOf('IOHndlrAssoc'), 'the item\'s own handler is chosen before GeosIOHandler is asked');
 });
+
+test('GEOS gets the REU with the TR\'s registers from either REU setting, and GeoRAM from any other', () => {
+  const launcher = blankComments(fs.readFileSync(path.join(FIRMWARE_ROOT, 'GeosLauncher.ino'), 'utf8'));
+  const body = functionBody(launcher, 'GeosIOHandler').replace(/^\s*#.*$/gm, '');
+  // the body without its #ifdef lines is also valid JavaScript
+  const choose = new Function('IO1', 'rwRegNextIOHndlr', 'IOH_REU', 'IOH_REU_TRPage', 'IOH_GeoRAM', body);
+  const handlerFor = (setting) => choose([setting], 0, 'REU', 'REU_TRPage', 'GeoRAM');
+  assert.equal(handlerFor('REU'), 'REU_TRPage');
+  assert.equal(handlerFor('REU_TRPage'), 'REU_TRPage');
+  for (const other of ['None', 'GeoRAM', 'USBMouse']) assert.equal(handlerFor(other), 'GeoRAM');
+});
