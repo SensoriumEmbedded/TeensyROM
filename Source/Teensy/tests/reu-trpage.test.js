@@ -40,17 +40,27 @@ const read = (offset) => `r ${offset.toString(16)}`;
 const write = (offset, value) => [`d ${value.toString(16)}`, `w ${offset.toString(16)}`];
 
 test('beside an REU, its registers answer and the rest of each 32 bytes reads $FF, as a 1764\'s do', { skip }, () => {
-  const offsets = [0x09, 0x0a, 0x0b, BLOCK_ID, BLOCK_ID + 2, 0x1f, 0x2a, 0x20 + BLOCK_ID, 0xff];
+  const offsets = [0x09, 0x0a, 0x0b, BLOCK_ID, BLOCK_ID + 2, 0x1f, 0x2a, 0x40 + BLOCK_ID, 0xff];
   assert.deepEqual(run(['init 0', `banks ${BANKS.toString(16)}`, ...offsets.map(read)]),
     ['1f', '3f', 'ff', 'ff', 'ff', 'ff', '3f', 'ff', 'ff']);
+});
+
+test('beside an REU, $DF30-$DF37 are the USB mouse\'s, on a repeat of the unused registers', { skip }, () => {
+  const offsets = [0x2f, 0x30, 0x33, 0x37, 0x38, 0x50, 0x70, 0xf0];
+  assert.deepEqual(run(['init 0', `banks ${BANKS.toString(16)}`, ...offsets.map(read)]),
+    ['ff', 'a0', 'a3', 'a7', 'ff', 'ff', 'ff', 'ff']);
 });
 
 test('with no RAM for the REU, nothing in IO2 answers, so software finds no REU there', { skip }, () => {
   assert.deepEqual(run(['init 0', 'banks 0', ...[0x00, 0x0a, BLOCK_ID].map(read)]), ['open', 'open', 'open']);
 });
 
-test('under the stock REU, the unused registers stay open bus', { skip }, () => {
-  assert.deepEqual(run(['init 0', `banks ${BANKS.toString(16)}`, 'stock 0', ...[0x0a, BLOCK_ID, 0x1f].map(read)]), ['3f', 'open', 'open']);
+test('under the stock REU, the unused registers stay open bus, $DF30 included', { skip }, () => {
+  assert.deepEqual(run(['init 0', `banks ${BANKS.toString(16)}`, 'stock 0', ...[0x0a, BLOCK_ID, 0x1f, 0x30].map(read)]), ['3f', 'open', 'open', 'open']);
+});
+
+test('with no RAM for the REU, $DF30 does not answer either', { skip }, () => {
+  assert.deepEqual(run(['init 0', 'banks 0', read(0x30)]), ['open']);
 });
 
 // The C64 can start a transfer between a host job's setup and its slice, or between two slices.

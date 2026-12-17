@@ -54,6 +54,13 @@ test('IOH_USBMouse answers IO1 reads of its registers and never drives a write',
   assert.deepEqual(got, [...Array(8).fill('open'), '03', '00', '81', '54', '52', '4d', '02', '00', 'open']);
 });
 
+test('IOH_USBMouse answers IO2 reads at $DF30-$DF37 only, and never drives a write', { skip }, () => {
+  const writes = [0x30, 0x32, 0x37].map((offset) => `io2 w ${offset.toString(16)}`);
+  const reads = [0x00, 0x03, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0xb0].map((offset) => `io2 r ${offset.toString(16)}`);
+  const got = run([...report(3 * COUNTS_PER_STEP, -2 * COUNTS_PER_STEP, 1, 2), ...writes, ...reads]);
+  assert.deepEqual(got, [...Array(3).fill('open'), 'open', 'open', 'open', '03', 'fe', '81', '54', '52', '4d', '02', '00', 'open', 'open']);
+});
+
 // Today's shift floored; any divider must too, or the dead zone at 0 would be wider than a step.
 for (const divider of [1, 3, 4, 31]) {
   test(`divider ${divider}: each read is the floored change in counts over the divider, in both directions`, { skip }, () => {

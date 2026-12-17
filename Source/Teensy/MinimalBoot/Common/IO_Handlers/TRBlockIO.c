@@ -139,7 +139,9 @@ FLASHMEM void PollTRBlock()
 
 // One IO access to the page the mouse registers start: the mouse owns the offsets below the block device's.
 // A read that reaches DataPortWriteWait late is latched wrong on some C64s, so the window is answered first.
-__attribute__((always_inline)) inline void TRPageIO(uint8_t Address, bool R_Wn)
+// InIO2: the page is IO2, where the mouse also answers at $DF30, in the block device's gap. It is checked
+//  ahead of the block registers, so its reads come nearly as early as those at $DF00.
+__attribute__((always_inline)) inline void TRPageIO(uint8_t Address, bool R_Wn, bool InIO2)
 {
    uint8_t WindowOffset = Address - TRBlockWindow;
 
@@ -157,6 +159,7 @@ __attribute__((always_inline)) inline void TRPageIO(uint8_t Address, bool R_Wn)
          USBMouseIORead(Address);
          return;
       }
+      if (InIO2 && USBMouse_IO2Read(Address)) return;
       Data = TRBlockReadAt(&TRBlockDev, Address);
       if (Data != TRBLOCK_UNSERVED) DataPortWriteWaitLog(Data);
    }

@@ -5,7 +5,7 @@ A USB mouse plugged into the TeensyROM's USB host port is read by the C64 or C12
 The firmware side is [`USBMouse.c`](../Source/Teensy/MinimalBoot/Common/IO_Handlers/USBMouse.c).
 
 ## Where the registers are
-Three Special IO settings carry them, at base `B`:
+Three Special IO settings carry them. Each answers at `$DF30`, and also at an older base `B`, where drivers written before `$DF30` look:
 
 | Special IO | `B` |
 |:--|:--|
@@ -16,8 +16,13 @@ Three Special IO settings carry them, at base `B`:
 The TR menu's Minesweeper starts USB Mouse, and its GEOS launches start GeoRAM or REU+USB Mouse/Disk. No other Special IO or cartridge type carries the registers.
 
 ## Finding them
+If `TRM` (`$54 $52 $4D`) is at `$DF33`-`$DF35`, all eight registers start at `$DF30`. Otherwise there is no TeensyROM mouse, or the firmware is older than `$DF30`.
+
+`$DF30`-`$DF37` hold no other device's registers under any of the three: beside the REU they repeat its unused registers `$DF10`-`$DF17`, and beside GeoRAM the block device does not answer there. So the probe reads nothing that has a side effect, and nothing else can put `TRM` there.
+
+A driver that also supports older firmware looks at the older base when `$DF33` has no `TRM`:
 1. If `TRB` (`$54 $52 $42`) is at `$DF10`-`$DF12`, `B` is `$DF00`. Otherwise `B` is `$DE00`.
-2. If `TRM` (`$54 $52 $4D`) is at `B+3`-`B+5`, the registers are there. Otherwise there is no TeensyROM mouse.
+2. If `TRM` is at `B+3`-`B+5`, the registers are there. Otherwise there is no TeensyROM mouse.
 3. If bit 7 of `B+2` is set, the wheel and the feature byte at `B+6` and `B+7` are there too. Older firmware does not answer at either, so a read there returns whatever the bus last held.
 
 Step 1 uses the block device's ID because the mouse's own can't be trusted at either address alone: beside the REU, `$DF03`-`$DF05` are its address registers, which hold whatever was last written to them, and beside GeoRAM, `$DE03`-`$DE05` are its window. `TRM` answers whether or not a mouse is plugged in; with none, X, Y and the wheel report no movement and the buttons register reads `$80`.
@@ -33,7 +38,7 @@ Step 1 uses the block device's ID because the mouse's own can't be trusted at ei
 | `+6` | Wheel | notches since the last read of `+6`; away from the user is positive |
 | `+7` | Features | `$00` ([Feature byte](#feature-byte)) |
 
-Writes to them do nothing. Beside GeoRAM and the REU, the block device's registers start at `+8`.
+Writes to them do nothing. At the older base beside GeoRAM and the REU, the block device's registers start at `+8`.
 
 ## Movement
 * X and Y are two's-complement bytes, at most 127 either way. Movement adds up between reads, so a larger one comes over several reads.

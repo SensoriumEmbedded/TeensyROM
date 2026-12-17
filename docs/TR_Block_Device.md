@@ -20,7 +20,7 @@ This document is the whole contract. The firmware side is [`TRBlock.h`](../Sourc
 * One image at a time, chosen by the firmware (for GEOS, when the menu launches it). The C64 cannot choose or replace the image.
 * Blocks are 256 bytes. A block is addressed by two bytes whose meaning depends on the image kind ([Disk addresses](#disk-addresses)).
 * The image is a D64 (35 or 40 tracks), D71 or D81, with or without the error bytes some copiers append. A file of any other size does not mount. The error bytes are not read: a sector they mark bad reads as its bytes.
-* It is available while the GeoRAM handler or the `REU+USB Mouse/Disk` handler (TR+ only) is active; both also carry the USB mouse registers. It is not available under other handlers, the plain REU included, and not under a Host Extension. The `USB Mouse` Special IO (`IOH_USBMouse`), which the TR menu's Minesweeper also starts, carries the mouse registers alone, at `$DE00`.
+* It is available while the GeoRAM handler or the `REU+USB Mouse/Disk` handler (TR+ only) is active; both also carry the USB mouse registers. It is not available under other handlers, the plain REU included, and not under a Host Extension. The `USB Mouse` Special IO (`IOH_USBMouse`), which the TR menu's Minesweeper also starts, carries the mouse registers alone, at `$DE00` and `$DF30`.
 * It is not an IEC drive. Software that talks to the IEC bus cannot see it.
 
 ## Where the registers are

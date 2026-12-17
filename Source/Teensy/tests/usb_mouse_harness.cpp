@@ -8,6 +8,7 @@
 //   settings BYTE  the Settings menu's power-up defaults byte 3, which init reads the divider from
 //   r OFFSET       an IO read, printing the byte driven or "open"
 //   io1 r|w OFFSET a read or write through IOH_USBMouse's IO1 handler, printing as r does
+//   io2 r|w OFFSET the same through its IO2 handler
 //   race AXIS      at the next poll's atomic write of AXIS's ready word, an IO read of
 //                  that axis (0 X, 1 Y, 2 the wheel) lands first and prints "race BYTE"
 //   spurious AXIS  the next compare-exchange on AXIS's ready word fails without a reason,
@@ -146,6 +147,12 @@ int main()
       {
          Driven = -1;
          IOHndlr_USBMouse.IO1Hndlr(Value, Dir == 'r');
+         PrintDriven(Driven);
+      }
+      else if (sscanf(Line, "io2 %c %x", &Dir, &Value) == 2 && (Dir == 'r' || Dir == 'w'))
+      {
+         Driven = -1;
+         IOHndlr_USBMouse.IO2Hndlr(Value, Dir == 'r');
          PrintDriven(Driven);
       }
       else

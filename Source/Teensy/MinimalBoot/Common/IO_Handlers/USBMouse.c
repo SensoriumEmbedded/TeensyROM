@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// A USB mouse on the TR's USB host port, read through registers at $DF00 beside GeoRAM, in the
-//  part of IO2 that GeoRAM leaves free, and at $DE00 beside the REU (IOH_REU_TRPage) or alone (IOH_USBMouse).
+// A USB mouse on the TR's USB host port, read through registers at $DF30 under every handler that carries
+//  it, and where drivers written before that look: at $DF00 beside GeoRAM, in the part of IO2 that GeoRAM
+//  leaves free, and at $DE00 beside the REU (IOH_REU_TRPage) or alone (IOH_USBMouse).
 //  It cannot be a 1351: the SID's POT lines are not on the cartridge port, so only software
 //  with a TR driver sees it (tools/geos).
 //
@@ -18,6 +19,10 @@
 #define USBMouse_RegID       3
 #define USBMouse_RegWheel    6
 #define USBMouse_RegFeatures 7
+#define USBMouse_NumRegs     8
+// clear of other registers in every handler: beside the REU it repeats its unused $DF10-$DF17,
+//  and beside GeoRAM it is in the block device's gap
+#define USBMouse_IO2Base     0x30
 #define USBMouse_Wheel       2     // the wheel's index in the per-axis arrays
 #define USBMouse_Axes        3
 #define USBMouse_NewRegsFlag 0x80  // in the buttons byte
@@ -131,4 +136,13 @@ void USBMouseIORead(uint8_t Address)
    else if (Address < USBMouse_RegID + sizeof(USBMouse_ID) - 1)
       DataPortWriteWaitLog(USBMouse_ID[Address - USBMouse_RegID]);
    else if (Address == USBMouse_RegFeatures) DataPortWriteWaitLog(0);
+}
+
+// An IO2 read the handler has no use for: false unless it is the mouse's, at $DF30
+__attribute__((always_inline)) static inline bool USBMouse_IO2Read(uint8_t Address)
+{
+   uint8_t Offset = Address - USBMouse_IO2Base;
+   if (Offset >= USBMouse_NumRegs) return false;
+   USBMouseIORead(Offset);
+   return true;
 }

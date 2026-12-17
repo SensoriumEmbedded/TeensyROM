@@ -69,13 +69,21 @@ static void InitUSBMouse() {}
 static void InitTRBlock() {}
 static void PollUSBMouse() {}
 static void PollTRBlock() {}
-static void TRPageIO(uint8_t, bool) {}
+static void TRPageIO(uint8_t, bool, bool) {}
 #define Fab04_REU
 #include "../MinimalBoot/Common/Menu_Regs.h"
 uint8_t CurrentIOHandler = IOH_REU_TRPage;
 
 static int Driven;
 static void DataPortWriteWaitLog(uint8_t Data) { Driven = Data; }
+// USBMouse.c's: the mouse answers $30-$37. Driven as $A0 plus the mouse register, for the tests to tell apart.
+static bool USBMouse_IO2Read(uint8_t Address)
+{
+   uint8_t Offset = Address - 0x30;
+   if (Offset >= 8) return false;
+   Driven = 0xa0 | Offset;
+   return true;
+}
 static uint8_t WriteData;
 static uint8_t DataPortWaitRead() { return WriteData; }
 
