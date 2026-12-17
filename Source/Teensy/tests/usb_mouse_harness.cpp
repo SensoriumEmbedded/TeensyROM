@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // usb_mouse_harness: the USB mouse registers, driven from stdin one command a line,
 // as the USB host, the main loop and the IO ISR would drive them:
-//   report X Y B   the USB host delivers a report into the mouse controller
+//   report X Y B [W] the USB host delivers a report into the mouse controller, W the wheel
 //   unplug, plug   the mouse leaves or returns
 //   poll           the main loop's PollUSBMouse
 //   init           InitUSBMouse, as the handler starts
@@ -9,7 +9,7 @@
 //   r OFFSET       an IO read, printing the byte driven or "open"
 //   io1 r|w OFFSET a read or write through IOH_USBMouse's IO1 handler, printing as r does
 //   race AXIS      at the next poll's atomic write of AXIS's ready word, an IO read of
-//                  that axis lands first and prints "race BYTE"
+//                  that axis (0 X, 1 Y, 2 the wheel) lands first and prints "race BYTE"
 //   spurious AXIS  the next compare-exchange on AXIS's ready word fails without a reason,
 //                  as a weak one may
 #include <cstdint>
@@ -35,14 +35,15 @@ struct USBHIDInput
 
 static struct MouseController : USBHIDInput
 {
-   int X = 0, Y = 0;
+   int X = 0, Y = 0, Wheel = 0;
    uint8_t Buttons = 0;
    bool Available = false;
    bool available() { return Available; }
    int getMouseX() { return X; }
    int getMouseY() { return Y; }
+   int getWheel() { return Wheel; }
    uint8_t getButtons() { return Buttons; }
-   void mouseDataClear() { X = Y = 0; Buttons = 0; Available = false; }
+   void mouseDataClear() { X = Y = Wheel = 0; Buttons = 0; Available = false; }
 } usbHostMouse;
 
 static int Driven;
@@ -106,7 +107,7 @@ static void LandRace(volatile uint32_t *Word)
    if (RaceAxis < 0 || Word != &USBMouse_Ready[RaceAxis]) return;
    unsigned Axis = RaceAxis;
    RaceAxis = -1;
-   printf("race %02x\n", Read(Axis));
+   printf("race %02x\n", Read(Axis == USBMouse_Wheel ? USBMouse_RegWheel : Axis));
 }
 
 static bool FailSpuriously(volatile uint32_t *Word, uint32_t *Expected)
@@ -122,13 +123,14 @@ int main()
    char Line[64];
    while (fgets(Line, sizeof Line, stdin))
    {
-      int X, Y;
+      int X, Y, Wheel = 0;
       unsigned Value;
       char Dir;
-      if (sscanf(Line, "report %d %d %x", &X, &Y, &Value) == 3)
+      if (sscanf(Line, "report %d %d %x %d", &X, &Y, &Value, &Wheel) >= 3)
       {
          usbHostMouse.X = X;
          usbHostMouse.Y = Y;
+         usbHostMouse.Wheel = Wheel;
          usbHostMouse.Buttons = Value;
          usbHostMouse.Available = true;
       }

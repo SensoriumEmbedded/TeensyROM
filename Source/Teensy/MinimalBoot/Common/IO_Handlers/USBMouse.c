@@ -7,13 +7,20 @@
 //
 //    +0     X movement since the last read of +0, signed, right is positive
 //    +1     Y movement since the last read of +1, signed, down is positive
-//    +2     buttons, 1 = pressed: bit 0 left, bit 1 right, bit 2 middle
+//    +2     buttons, 1 = pressed: bit 0 left, bit 1 right, bit 2 middle; bit 7 always 1, which
+//            tells a driver that +6 and +7 answer (older firmware leaves them open, and bit 7 is button 8)
 //    +3..5  "TRM", for a driver to tell that the registers are there
-//  X and Y count steps of the Settings menu's USB mouse divider.
+//    +6     wheel notches since the last read of +6, signed, away from the user is positive
+//    +7     feature bits, all 0: each is kept for a later addition that a driver needs to detect
+//  X and Y count steps of the Settings menu's USB mouse divider; the wheel counts notches.
 
 #define USBMouse_RegButtons  2
 #define USBMouse_RegID       3
-#define USBMouse_Axes        2
+#define USBMouse_RegWheel    6
+#define USBMouse_RegFeatures 7
+#define USBMouse_Wheel       2     // the wheel's index in the per-axis arrays
+#define USBMouse_Axes        3
+#define USBMouse_NewRegsFlag 0x80  // in the buttons byte
 #define USBMouse_MaxStep     127
 #define USBMouse_ReadyByte   0xff
 #define USBMouse_ReadyNext   0x100
@@ -25,7 +32,7 @@ static uint8_t USBMouse_Divider = rpud3MouseDividerDefault;  // set by InitUSBMo
 static int32_t USBMouse_Counts[USBMouse_Axes];   // USB counts, main loop only
 static volatile int32_t USBMouse_Steps[USBMouse_Axes];  // Counts over the divider, written only by the main loop
 static volatile int32_t USBMouse_StepsRead[USBMouse_Axes];  // written only by the IO ISR, after InitUSBMouse
-static volatile uint8_t USBMouse_Buttons;
+static volatile uint8_t USBMouse_Buttons = USBMouse_NewRegsFlag;
 // The next read's byte, kept ready so a read drives the bus before any arithmetic. The bits
 //  above it count reads, so the main loop can tell that a read slipped in while it computed.
 static volatile uint32_t USBMouse_Ready[USBMouse_Axes];
@@ -35,9 +42,10 @@ FLASHMEM static void USBMouse_UpdateSteps()
 {
    for (uint8_t Axis = 0; Axis < USBMouse_Axes; Axis++)
    {
-      int32_t Steps = USBMouse_Counts[Axis] / USBMouse_Divider;
+      int32_t Divider = Axis == USBMouse_Wheel ? 1 : USBMouse_Divider;
+      int32_t Steps = USBMouse_Counts[Axis] / Divider;
       // floored: C's / rounds toward zero, which would widen the dead zone at 0
-      if (USBMouse_Counts[Axis] % USBMouse_Divider < 0) Steps--;
+      if (USBMouse_Counts[Axis] % Divider < 0) Steps--;
       USBMouse_Steps[Axis] = Steps;
    }
 }
@@ -68,7 +76,7 @@ FLASHMEM void PollUSBMouse()
    {
       // unplugging leaves the library's last report in place, for a replug to deliver
       usbHostMouse.mouseDataClear();
-      USBMouse_Buttons = 0;
+      USBMouse_Buttons = USBMouse_NewRegsFlag;
       return;
    }
    if (!usbHostMouse.available()) return;
@@ -79,21 +87,24 @@ FLASHMEM void PollUSBMouse()
    asm volatile("dsb\n\tisb" ::: "memory");
    int32_t X = usbHostMouse.getMouseX();
    int32_t Y = usbHostMouse.getMouseY();
+   int32_t Wheel = usbHostMouse.getWheel();
    uint8_t Buttons = usbHostMouse.getButtons();
    usbHostMouse.mouseDataClear();
    asm volatile("" ::: "memory");
    NVIC_ENABLE_IRQ(IRQ_USBHS);
    USBMouse_Counts[0] += X;
    USBMouse_Counts[1] += Y;
-   USBMouse_Buttons = Buttons;
+   USBMouse_Counts[USBMouse_Wheel] += Wheel;
+   USBMouse_Buttons = Buttons | USBMouse_NewRegsFlag;
    USBMouse_UpdateSteps();
    USBMouse_UpdateReady();
 }
 
-// Movement from before the handler started (at the TR menu) is not the C64's to see
+// Movement and buttons from before the handler started (at the TR menu) are not the C64's to see
 FLASHMEM void InitUSBMouse()
 {
    usbHostMouse.mouseDataClear();
+   USBMouse_Buttons = USBMouse_NewRegsFlag;
    USBMouse_Divider = IO1[rwRegPwrUpDefaults3] & rpud3MouseDividerMask;
    if (!USBMouse_Divider) USBMouse_Divider = rpud3MouseDividerDefault;
    USBMouse_UpdateSteps();
@@ -104,16 +115,20 @@ FLASHMEM void InitUSBMouse()
    }
 }
 
+__attribute__((always_inline)) static inline void USBMouse_ReadAxis(uint8_t Axis)
+{
+   uint32_t Ready = USBMouse_Ready[Axis];
+   DataPortWriteWaitLog((uint8_t)Ready);
+   USBMouse_StepsRead[Axis] += (int8_t)Ready;
+   USBMouse_Ready[Axis] = (Ready & ~USBMouse_ReadyByte) + USBMouse_ReadyNext + USBMouse_NextStep(Axis);
+}
+
 void USBMouseIORead(uint8_t Address)
 {
-   if (Address < 2)
-   {
-      uint32_t Ready = USBMouse_Ready[Address];
-      DataPortWriteWaitLog((uint8_t)Ready);
-      USBMouse_StepsRead[Address] += (int8_t)Ready;
-      USBMouse_Ready[Address] = (Ready & ~USBMouse_ReadyByte) + USBMouse_ReadyNext + USBMouse_NextStep(Address);
-   }
+   if (Address < 2) USBMouse_ReadAxis(Address);
    else if (Address == USBMouse_RegButtons) DataPortWriteWaitLog(USBMouse_Buttons);
+   else if (Address == USBMouse_RegWheel) USBMouse_ReadAxis(USBMouse_Wheel);   // ahead of the ID, which is read only to probe
    else if (Address < USBMouse_RegID + sizeof(USBMouse_ID) - 1)
       DataPortWriteWaitLog(USBMouse_ID[Address - USBMouse_RegID]);
+   else if (Address == USBMouse_RegFeatures) DataPortWriteWaitLog(0);
 }

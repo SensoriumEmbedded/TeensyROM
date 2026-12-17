@@ -16,7 +16,7 @@ const NOT_CI = ['', '0', 'false'];
 const inCi = !NOT_CI.includes(process.env.CI ?? '');
 const skip = !commandExists('c++') && !inCi && 'c++ is not on PATH';
 
-const X = 0, Y = 1, BUTTONS = 2;
+const X = 0, Y = 1, BUTTONS = 2, WHEEL = 6, FEATURES = 7;
 const COUNTS_PER_STEP = 4;   // the divider with the setting never changed
 const MAX_STEP = 127;
 
@@ -37,21 +37,21 @@ function run(lines) {
   return ran.stdout.split(/\r?\n/).filter(Boolean);
 }
 
-const report = (dx, dy, buttons = 0) => [`report ${dx} ${dy} ${buttons.toString(16)}`, 'poll'];
+const report = (dx, dy, buttons = 0, wheel = 0) => [`report ${dx} ${dy} ${buttons.toString(16)} ${wheel}`, 'poll'];
 const read = (offset) => `r ${offset}`;
 const signed = (byte) => (parseInt(byte, 16) << 24) >> 24;
 const floorSteps = (counts, divider) => Math.floor(counts / divider) + 0;   // + 0 turns -0 into 0
 
-test('the id is TRM at +3, and nothing answers after it', { skip }, () => {
-  assert.deepEqual(run([3, 4, 5, 6, 7].map(read)), ['54', '52', '4d', 'open', 'open']);
+test('the id is TRM at +3, the feature byte at +7 reads 0, and nothing answers from +8', { skip }, () => {
+  assert.deepEqual(run([3, 4, 5, FEATURES, 8, 0x0f].map(read)), ['54', '52', '4d', '00', 'open', 'open']);
 });
 
 test('IOH_USBMouse answers IO1 reads of its registers and never drives a write', { skip }, () => {
   // a write the C64 makes must not be driven against it, and must not take movement either
-  const writes = [0, 1, 2, 3, 4, 5].map((offset) => `io1 w ${offset}`);
-  const reads = [0, 1, 2, 3, 4, 5, 6].map((offset) => `io1 r ${offset}`);
-  const got = run([...report(3 * COUNTS_PER_STEP, 0, 1), ...writes, ...reads]);
-  assert.deepEqual(got, [...Array(6).fill('open'), '03', '00', '01', '54', '52', '4d', 'open']);
+  const writes = [0, 1, 2, 3, 4, 5, 6, 7].map((offset) => `io1 w ${offset}`);
+  const reads = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((offset) => `io1 r ${offset}`);
+  const got = run([...report(3 * COUNTS_PER_STEP, 0, 1, 2), ...writes, ...reads]);
+  assert.deepEqual(got, [...Array(8).fill('open'), '03', '00', '81', '54', '52', '4d', '02', '00', 'open']);
 });
 
 // Today's shift floored; any divider must too, or the dead zone at 0 would be wider than a step.
@@ -80,6 +80,20 @@ test('a changed divider takes effect when the handler next starts', { skip }, ()
   assert.deepEqual(got, [2, 8]);
 });
 
+test('the wheel at +6 counts notches since its last read, signed, with no divider', { skip }, () => {
+  const got = run(['settings 1f', 'init', ...report(0, 0, 0, 3), read(WHEEL), ...report(0, 0, 0, -2), ...report(0, 0, 0, -1), read(WHEEL), read(WHEEL), read(X)]).map(signed);
+  assert.deepEqual(got, [3, -3, 0, 0]);
+});
+
+test('a large wheel movement arrives over several reads, 127 at most each', { skip }, () => {
+  const got = run([...report(0, 0, 0, 100), ...report(0, 0, 0, 100), ...report(0, 0, 0, 100), ...Array(5).fill(read(WHEEL))]).map(signed);
+  assert.deepEqual(got, [MAX_STEP, MAX_STEP, 300 - 2 * MAX_STEP, 0, 0]);
+});
+
+test('bit 7 of the buttons register is set from the start, so a driver can tell +6 and +7 answer', { skip }, () => {
+  assert.deepEqual(run([read(BUTTONS), read(WHEEL), read(FEATURES)]), ['80', '00', '00']);
+});
+
 test('a large movement arrives over several reads, 127 at most each, then the remainder', { skip }, () => {
   const steps = 300;
   const got = run([...report(steps * COUNTS_PER_STEP, 0), ...Array(5).fill(read(X))]).map(signed);
@@ -95,21 +109,24 @@ test('counts below a step carry over to the next report, rounding toward negativ
   assert.deepEqual(run([...report(3, -1), read(X), read(Y), ...report(1, 0), read(X), read(Y)]).map(signed), [0, -1, 1, 0]);
 });
 
-// A driver reads +0 and +1 from its interrupt, so any read can land while PollUSBMouse
+// A driver reads +0, +1 and +6 from its interrupt, so any read can land while PollUSBMouse
 // is part way through updating the byte the next read will drive.
-for (const axis of [X, Y]) {
-  test(`axis ${axis}: a read landing during the poll's update neither repeats nor loses movement`, { skip }, () => {
+const axes = [
+  { name: 'X', axis: 0, offset: X, move: (steps) => report(steps * COUNTS_PER_STEP, 0) },
+  { name: 'Y', axis: 1, offset: Y, move: (steps) => report(0, steps * COUNTS_PER_STEP) },
+  { name: 'the wheel', axis: 2, offset: WHEEL, move: (notches) => report(0, 0, 0, notches) },
+];
+for (const { name, axis, offset, move } of axes) {
+  test(`${name}: a read landing during the poll's update neither repeats nor loses movement`, { skip }, () => {
     const unread = 100, more = 20;
-    const move = (steps) => report(axis === X ? steps * COUNTS_PER_STEP : 0, axis === Y ? steps * COUNTS_PER_STEP : 0);
-    const lines = run([...move(unread), `race ${axis}`, ...move(more), ...Array(5).fill(read(axis))]);
+    const lines = run([...move(unread), `race ${axis}`, ...move(more), ...Array(5).fill(read(offset))]);
     assert.equal(lines[0], `race ${unread.toString(16)}`);
     assert.deepEqual(lines.slice(1).map(signed), [more, 0, 0, 0, 0]);
   });
 
-  test(`axis ${axis}: a read landing during the poll's update that leaves the same byte ready does not repeat movement`, { skip }, () => {
+  test(`${name}: a read landing during the poll's update that leaves the same byte ready does not repeat movement`, { skip }, () => {
     const steps = 10;
-    const move = (n) => report(axis === X ? n * COUNTS_PER_STEP : 0, axis === Y ? n * COUNTS_PER_STEP : 0);
-    const lines = run([...move(steps), `race ${axis}`, ...move(steps), ...Array(3).fill(read(axis))]);
+    const lines = run([...move(steps), `race ${axis}`, ...move(steps), ...Array(3).fill(read(offset))]);
     assert.equal(lines[0], `race ${steps.toString(16).padStart(2, '0')}`);
     assert.deepEqual(lines.slice(1).map(signed), [steps, 0, 0]);
   });
@@ -120,18 +137,22 @@ test('a weak compare-exchange failing for no reason still leaves the new movemen
 });
 
 test('the handler starting discards movement from before it, both polled and still in the controller', { skip }, () => {
-  const polled = report(40 * COUNTS_PER_STEP, 40 * COUNTS_PER_STEP);
-  const pending = `report ${30 * COUNTS_PER_STEP} ${30 * COUNTS_PER_STEP} 0`;
-  const got = run([...polled, pending, 'init', 'poll', read(X), read(Y), ...report(COUNTS_PER_STEP, -COUNTS_PER_STEP), read(X), read(Y)]).map(signed);
-  assert.deepEqual(got, [0, 0, 1, -1]);
+  const polled = report(40 * COUNTS_PER_STEP, 40 * COUNTS_PER_STEP, 0, 40);
+  const pending = `report ${30 * COUNTS_PER_STEP} ${30 * COUNTS_PER_STEP} 0 30`;
+  const got = run([...polled, pending, 'init', 'poll', read(X), read(Y), read(WHEEL), ...report(COUNTS_PER_STEP, -COUNTS_PER_STEP, 0, -1), read(X), read(Y), read(WHEEL)]).map(signed);
+  assert.deepEqual(got, [0, 0, 0, 1, -1, -1]);
 });
 
-test('the buttons register follows the latest report, and clears when the mouse is unplugged', { skip }, () => {
-  const got = run([...report(0, 0, 0b101), read(BUTTONS), ...report(0, 0, 0b010), read(BUTTONS), 'unplug', 'poll', read(BUTTONS)]);
-  assert.deepEqual(got, ['05', '02', '00']);
+test('the handler starting clears buttons held before it', { skip }, () => {
+  assert.deepEqual(run([...report(0, 0, 0b11), read(BUTTONS), 'init', read(BUTTONS)]), ['83', '80']);
+});
+
+test('the buttons register follows the latest report with bit 7 set, and keeps only bit 7 when the mouse is unplugged', { skip }, () => {
+  const got = run([...report(0, 0, 0b101), read(BUTTONS), ...report(0, 0, 0b010), read(BUTTONS), 'unplug', 'poll', read(BUTTONS), read(WHEEL)]);
+  assert.deepEqual(got, ['85', '82', '80', '00']);
 });
 
 test('a report the controller held when the mouse was unplugged is not delivered on replug', { skip }, () => {
-  const got = run(['unplug', `report ${10 * COUNTS_PER_STEP} 0 1`, 'poll', 'plug', 'poll', read(X), read(BUTTONS)]);
-  assert.deepEqual(got, ['00', '00']);
+  const got = run(['unplug', `report ${10 * COUNTS_PER_STEP} 0 1 5`, 'poll', 'plug', 'poll', read(X), read(BUTTONS), read(WHEEL)]);
+  assert.deepEqual(got, ['00', '80', '00']);
 });

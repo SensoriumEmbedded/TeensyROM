@@ -298,7 +298,7 @@
 | GeoRAM | Whole range | Whole range: USB mouse and block device `$DF00`-`$DF7F`, registers `$DF80`-`$DFFF` |
 | 512KB REU **(TR+ only)** | - | Whole range (the registers repeat every 32 bytes) |
 | REU+USB Mouse/Disk **(TR+ only)** | `$DE00`-`$DE7F` | Whole range |
-| USB Mouse | `$DE00`-`$DE05` | - |
+| USB Mouse | `$DE00`-`$DE07` | - |
 | USB Keyboard | `$DE00`-`$DE06` | - |
 | None, Kernal Replace | - | - |
 
