@@ -208,7 +208,7 @@ FLASHMEM void MountDxxFile()
    }
    
    //change to cache dir on ML SD card
-   USBHostSerial.print(PSTR("cd /sd/\n"));
+   USBHostSerial.print(PSTR("cd ^sd/.cache\n"));
    MLWaitFor(PSTR(MLPrompt), MLWakeTimeoutmS);
    
    //open file
