@@ -5,6 +5,17 @@
 #define ChunkSize              64   //bytes to send in chunk before ack
 #define ChunkAckChar          '+'   //char sent to ack chunk
 
+// Meatloaf's console rx (lib/console/Commands/XFERCommands.cpp): "rx <file>", then
+// "<size> <crc32 hex>\n" and the data; the board sends one ChunkAckChar per ChunkSize bytes
+// (one more for a final partial chunk) as it takes them out of its RX ring, then "0 OK" or
+// "<n> Error: ...". Each ack is a credit, so up to MLWindow bytes may be in flight.
+#define MLPrompt           "]# "
+#define MLWindow             192   // under the board's console RX ring: 256 without PSRAM
+#define MLAckTimeoutmS      2500   // over the board's own 2 s receive timeout; a 16 KB SD write has taken 0.8 s
+#define MLEchoTimeoutmS     3000
+#define MLResultTimeoutmS   5000
+#define MLWakeTimeoutmS     1500
+
 FLASHMEM bool HostSerialAvailabeTimeout(uint32_t TimeoutmS)
 {
    uint32_t StartTOMillis = millis();
@@ -14,31 +25,106 @@ FLASHMEM bool HostSerialAvailabeTimeout(uint32_t TimeoutmS)
    return (USBHostSerial.available());
 }
 
-FLASHMEM void FlushUSBHostRx()
+FLASHMEM bool MLWaitFor(const char *Pattern, uint32_t TimeoutmS)
 {
-   //make this debug print only?
-   
-   Printf_dbg("\n*/--");
-   while(HostSerialAvailabeTimeout(50)) //50mS timeout for flush
+   const size_t Len = strlen(Pattern);
+   size_t Matched = 0;
+   while (Matched < Len)
    {
-      char inval = USBHostSerial.read();
-      Printf_dbg("%c", inval);
+      if (!HostSerialAvailabeTimeout(TimeoutmS)) return false;
+      char c = USBHostSerial.read();
+      if (c == Pattern[Matched]) Matched++;
+      else Matched = (c == Pattern[0]) ? 1 : 0;
    }
-   Printf_dbg("--/*\n");
-}  
+   return true;
+}
 
-FLASHMEM bool WaitCheckresponse(const char *Name, const char CheckChar)
+FLASHMEM bool MLReadLine(char *Line, size_t Size, uint32_t TimeoutmS)
 {
-   //wait for response.
-   if (!HostSerialAvailabeTimeout(1000)) //Wait up to 1 sec
+   size_t Len = 0;
+   while (HostSerialAvailabeTimeout(TimeoutmS))
    {
-      SendMsgPrintfln("%s not received\r", Name);
+      char c = USBHostSerial.read();
+      if (c == '\r') continue;
+      if (c == '\n')
+      {
+         if (Len == 0) continue;
+         break;
+      }
+      if (Len < Size - 1) Line[Len++] = c;
+   }
+   Line[Len] = 0;
+   return Len > 0;
+}
+
+FLASHMEM bool MLWake()
+{
+   for (uint8_t Try = 0; Try < 5; Try++)
+   {
+      USBHostSerial.printf("\n");
+      if (MLWaitFor(MLPrompt, MLWakeTimeoutmS)) return true;
+   }
+   return false;
+}
+
+FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uint32_t FileCRC32)
+{
+   char Line[80];
+   
+   USBHostSerial.printf("rx \"%s\"\n", Name);
+   if (!MLReadLine(Line, sizeof Line, MLEchoTimeoutmS))
+   {
+      SendMsgPrintfln("rx not echoed\r");
       return false;
    }
-   char Respchar = USBHostSerial.read();
-   if (Respchar != CheckChar)
+   USBHostSerial.printf("%lu %08lx\n", FileSize, FileCRC32);
+
+   const uint32_t TotalAcks = (FileSize + ChunkSize - 1) / ChunkSize;
+   uint32_t Sent = 0, Acks = 0;
+   uint32_t LastAckmS = millis();
+   uint8_t buffer[ChunkSize];
+   while (Acks < TotalAcks)
    {
-      SendMsgPrintfln("Unexpected %s: `%c`\r", Name, Respchar);
+      if (Sent < FileSize && Sent - Acks * ChunkSize + ChunkSize <= MLWindow)
+      {
+         int bytesRead = DxxFile.read(buffer, ChunkSize);
+         if (bytesRead <= 0)
+         {
+            SendMsgPrintfln("File read failed at %lu bytes\r", Sent);
+            return false;
+         }
+         USBHostSerial.write(buffer, bytesRead);
+         Sent += bytesRead;
+         continue;
+      }
+      if (USBHostSerial.available())
+      {
+         char c = USBHostSerial.read();
+         if (c != ChunkAckChar)
+         {
+            Line[0] = c;
+            MLReadLine(Line + 1, sizeof Line - 1, 1000);
+            SendMsgPrintfln("%s\r", Line);
+            return false;
+         }
+         Acks++;
+         LastAckmS = millis();
+      }
+      else if (millis() - LastAckmS > MLAckTimeoutmS)
+      {
+         SendMsgPrintfln("Ack timeout at %lu bytes\r", Acks * ChunkSize);
+         return false;
+      }
+   }
+
+   if (!MLReadLine(Line, sizeof Line, MLResultTimeoutmS))
+   {
+      SendMsgPrintfln("No result from Meatloaf\r");
+      return false;
+   }
+   if (strncmp(Line, "0 OK", 4) != 0)
+   {
+      SendMsgPrintfln("%s\r", Line);
       return false;
    }
    return true;
@@ -79,17 +165,15 @@ FLASHMEM void MountDxxFile()
    //connect/ping meatloaf:
    SendMsgPrintfln("Connecting to Meatloaf");
    USBHostSerial.begin(MeatloafBaud, USBHOST_SERIAL_8N1);
-   FlushUSBHostRx();
-   USBHostSerial.printf("Z\r\n");  // Should echo it back (then unrecognized command)
-   if (!WaitCheckresponse("Ping", 'Z')) 
+   if (!MLWake())
    {   
       SendMsgPrintfln(" Reset ML and retry");
       return;      
    }
    
    //change to cache dir on ML SD card
-   USBHostSerial.printf("cd /sd/\r\n"); 
-   FlushUSBHostRx();
+   USBHostSerial.printf("cd /sd/\n"); 
+   MLWaitFor(MLPrompt, MLWakeTimeoutmS);
    
    //open file
    SendMsgPrintfln("File check");
@@ -120,36 +204,14 @@ FLASHMEM void MountDxxFile()
    
    Printf_dbg("\nSending Dxx: %s (%lu bytes, %08x crc32)\n", MenuSource[SelItemFullIdx].Name, FileSize, FileCRC32);
    SendMsgPrintfln("Transferring %lu Bytes", FileSize);
-   USBHostSerial.printf("rx \"%s\"\r\n", MenuSource[SelItemFullIdx].Name);
-   FlushUSBHostRx(); //required for some reason(?), min delay length?
-   USBHostSerial.printf("%lu %08x\n", FileSize, FileCRC32);  //crc expects \n immediately following
-   //FlushUSBHostRx();  //size/crc is not echoed...
-
-   // Send in chunks, wait for ack between them
-   while ((bytesRead = DxxFile.read(buffer, ChunkSize)) > 0)
-   {
-      for (uint16_t bytenum = 0; bytenum < bytesRead; bytenum++) USBHostSerial.print((char)buffer[bytenum]);  
-      //wait for ack char after every chunk
-      Printf_dbg("bytes sent: %d\n",bytesRead);
-      if (!WaitCheckresponse("Ack", ChunkAckChar))
-      {
-         DxxFile.close();
-         return;      
-      }      
-      //Printf_dbg("Ack\n");
-   }
+   const bool Sent = MLSendFile(DxxFile, MenuSource[SelItemFullIdx].Name, FileSize, FileCRC32);
    DxxFile.close();
-   USBHostSerial.printf("\r\n");
-   //wait for pass/fail response.
-   if (!WaitCheckresponse("Conf", '0'))
-   {
-      return;
-   }
+   if (!Sent) return;
    SendMsgPrintfln("Complete in %lu mS", millis()-StartmS );
    
    SendMsgPrintfln("Mounting as dev #8...");
-   USBHostSerial.printf("mount 8 \"%s\"\r\n", MenuSource[SelItemFullIdx].Name);
-   FlushUSBHostRx();   
+   USBHostSerial.printf("mount 8 \"%s\"\n", MenuSource[SelItemFullIdx].Name);
+   MLWaitFor(MLPrompt, MLWakeTimeoutmS);   
    SendMsgPrintfln(" Finished\r\rLOAD\"*\",8,1 and RUN? (y/n) ");
    IO1[rwRegScratch] = 1; //Success indicator, prompt for load/run
 }
