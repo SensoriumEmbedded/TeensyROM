@@ -15,6 +15,7 @@
 #define MLEchoTimeoutmS     3000
 #define MLResultTimeoutmS   5000
 #define MLWakeTimeoutmS     1500
+#define MLQuietmS             50
 
 FLASHMEM bool HostSerialAvailabeTimeout(uint32_t TimeoutmS)
 {
@@ -57,12 +58,21 @@ FLASHMEM bool MLReadLine(char *Line, size_t Size, uint32_t TimeoutmS)
    return Len > 0;
 }
 
+// USBHostSerial keeps what the board sent after an earlier attempt ended, such as the prompt
+// it prints once a failed rx has drained; matched as this attempt's prompt, every reply after it
+// would be read one command late.
+FLASHMEM void MLDrain()
+{
+   while (HostSerialAvailabeTimeout(MLQuietmS)) USBHostSerial.read();
+}
+
 FLASHMEM bool MLWake()
 {
+   MLDrain();
    for (uint8_t Try = 0; Try < 5; Try++)
    {
-      USBHostSerial.printf("\n");
-      if (MLWaitFor(MLPrompt, MLWakeTimeoutmS)) return true;
+      USBHostSerial.write('\n');
+      if (MLWaitFor(PSTR(MLPrompt), MLWakeTimeoutmS)) return true;
    }
    return false;
 }
@@ -71,13 +81,13 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
 {
    char Line[80];
    
-   USBHostSerial.printf("rx \"%s\"\n", Name);
+   USBHostSerial.printf(PSTR("rx \"%s\"\n"), Name);
    if (!MLReadLine(Line, sizeof Line, MLEchoTimeoutmS))
    {
-      SendMsgPrintfln("rx not echoed\r");
+      SendMsgPrintfln(PSTR("rx not echoed\r"));
       return false;
    }
-   USBHostSerial.printf("%lu %08lx\n", FileSize, FileCRC32);
+   USBHostSerial.printf(PSTR("%lu %08lx\n"), FileSize, FileCRC32);
 
    const uint32_t TotalAcks = (FileSize + ChunkSize - 1) / ChunkSize;
    uint32_t Sent = 0, Acks = 0;
@@ -90,7 +100,7 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
          int bytesRead = DxxFile.read(buffer, ChunkSize);
          if (bytesRead <= 0)
          {
-            SendMsgPrintfln("File read failed at %lu bytes\r", Sent);
+            SendMsgPrintfln(PSTR("File read failed at %lu bytes\r"), Sent);
             return false;
          }
          USBHostSerial.write(buffer, bytesRead);
@@ -104,7 +114,7 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
          {
             Line[0] = c;
             MLReadLine(Line + 1, sizeof Line - 1, 1000);
-            SendMsgPrintfln("%s\r", Line);
+            SendMsgPrintfln(PSTR("%s\r"), Line);
             return false;
          }
          Acks++;
@@ -112,19 +122,19 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
       }
       else if (millis() - LastAckmS > MLAckTimeoutmS)
       {
-         SendMsgPrintfln("Ack timeout at %lu bytes\r", Acks * ChunkSize);
+         SendMsgPrintfln(PSTR("Ack timeout at %lu bytes\r"), Acks * ChunkSize);
          return false;
       }
    }
 
    if (!MLReadLine(Line, sizeof Line, MLResultTimeoutmS))
    {
-      SendMsgPrintfln("No result from Meatloaf\r");
+      SendMsgPrintfln(PSTR("No result from Meatloaf\r"));
       return false;
    }
-   if (strncmp(Line, "0 OK", 4) != 0)
+   if (strncmp(Line, PSTR("0 OK"), 4) != 0)
    {
-      SendMsgPrintfln("%s\r", Line);
+      SendMsgPrintfln(PSTR("%s\r"), Line);
       return false;
    }
    return true;
@@ -172,8 +182,8 @@ FLASHMEM void MountDxxFile()
    }
    
    //change to cache dir on ML SD card
-   USBHostSerial.printf("cd /sd/\n"); 
-   MLWaitFor(MLPrompt, MLWakeTimeoutmS);
+   USBHostSerial.print(PSTR("cd /sd/\n"));
+   MLWaitFor(PSTR(MLPrompt), MLWakeTimeoutmS);
    
    //open file
    SendMsgPrintfln("File check");
@@ -210,8 +220,8 @@ FLASHMEM void MountDxxFile()
    SendMsgPrintfln("Complete in %lu mS", millis()-StartmS );
    
    SendMsgPrintfln("Mounting as dev #8...");
-   USBHostSerial.printf("mount 8 \"%s\"\n", MenuSource[SelItemFullIdx].Name);
-   MLWaitFor(MLPrompt, MLWakeTimeoutmS);   
+   USBHostSerial.printf(PSTR("mount 8 \"%s\"\n"), MenuSource[SelItemFullIdx].Name);
+   MLWaitFor(PSTR(MLPrompt), MLWakeTimeoutmS);
    SendMsgPrintfln(" Finished\r\rLOAD\"*\",8,1 and RUN? (y/n) ");
    IO1[rwRegScratch] = 1; //Success indicator, prompt for load/run
 }
