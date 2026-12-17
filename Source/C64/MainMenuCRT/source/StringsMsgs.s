@@ -178,3 +178,4 @@ TblItemType: ;must match regItemTypes (rtNone, rtBin16k, etc) order!
    !tx 0, "REU"  ; rtFileREU     = 19 
    !tx 0, "TRH"  ; rtFileTRH     = 20
    !tx 0, "GEO"  ; rtGEOS        = 21
+   !tx 0, "Zip"  ; rtFileZip     = 22
