@@ -95,6 +95,9 @@ FLASHMEM bool MLDeviceActive(uint8_t Id)
    return Active;
 }
 
+// Once the board has answered, its prompt is read here: with TR Control enabled, loop() hands
+// whatever USBHostSerial still holds to ServiceSerial(), where the 'e' in "meatloaf[...]# "
+// resets the EEPROM settings.
 FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uint32_t FileCRC32)
 {
    char Line[80];
@@ -119,6 +122,7 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
          if (bytesRead <= 0)
          {
             SendMsgPrintfln(PSTR("File read failed at %lu bytes\r"), Sent);
+            MLWaitFor(PSTR(MLPrompt), MLAckTimeoutmS);
             return false;
          }
          USBHostSerial.write(buffer, bytesRead);
@@ -133,6 +137,7 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
             Line[0] = c;
             MLReadLine(Line + 1, sizeof Line - 1, 1000);
             SendMsgPrintfln(PSTR("%s\r"), Line);
+            MLWaitFor(PSTR(MLPrompt), MLAckTimeoutmS);
             return false;
          }
          Acks++;
@@ -150,6 +155,7 @@ FLASHMEM bool MLSendFile(File &DxxFile, const char *Name, uint32_t FileSize, uin
       SendMsgPrintfln(PSTR("No result from Meatloaf\r"));
       return false;
    }
+   MLWaitFor(PSTR(MLPrompt), MLAckTimeoutmS);
    if (strncmp(Line, PSTR("0 OK"), 4) != 0)
    {
       SendMsgPrintfln(PSTR("%s\r"), Line);
