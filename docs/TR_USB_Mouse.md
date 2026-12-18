@@ -1,6 +1,6 @@
 # TeensyROM USB mouse registers
 
-A USB mouse plugged into the TeensyROM's USB host port is read by the C64 or C128 through eight registers. It is not a 1351: the SID's POT lines are not on the cartridge port, so a program sees the mouse only through a driver that reads these registers. Two drivers do, and either is a working example: Minesweeper's `FindMouse` and `ReadMouse` ([`Minesweeper.asm`](../Source/C64/Minesweeper/source/Minesweeper.asm)) and the GEOS input driver ([`trmouse128.asm`](../tools/geos/trmouse128.asm)).
+A USB mouse plugged into the TeensyROM's USB host port is read by the C64 or C128 through eight registers. It is not a 1351: the SID's POT lines are not on the cartridge port, so a program sees the mouse only through a driver that reads these registers. Three programs do, and each is a working example: Minesweeper's `FindMouse` and `ReadMouse` ([`Minesweeper.asm`](../Source/C64/Minesweeper/source/Minesweeper.asm)), the GEOS input driver ([`trmouse128.asm`](../tools/geos/trmouse128.asm)), and the TR menu's USB Mouse Test in Test+Diags ([`MouseTest.asm`](../Source/C64/MouseTest/source/MouseTest.asm)), which shows what each register reports and is the one of the three that finds them at `$DF30`.
 
 The firmware side is [`USBMouse.c`](../Source/Teensy/MinimalBoot/Common/IO_Handlers/USBMouse.c).
 
