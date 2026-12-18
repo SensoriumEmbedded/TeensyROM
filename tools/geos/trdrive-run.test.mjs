@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Mos6502 } from '../lib/mos6502.mjs';
+import { FLAG, Mos6502 } from '../lib/mos6502.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const GEOS_DIR = path.join(root, 'Source/Teensy/GEOS');
@@ -32,6 +32,10 @@ function readDriver(header, prefix) {
 const DRIVERS = [
   ['GEOS 64', readDriver('TRDriver.h', 'TRDriver')],
   ['GEOS 128', readDriver('TRDriver128.h', 'TRDriver128')],
+];
+const WHEELS_DRIVERS = [
+  ['Wheels 64', readDriver('TRDriverWheels64.h', 'TRDriverWheels64')],
+  ['Wheels 128', readDriver('TRDriverWheels128.h', 'TRDriverWheels128')],
 ];
 
 // The TR block device (docs/TR_Block_Device.md) answering READ and WRITE at once, its blocks keyed by ADDR1:ADDR0.
@@ -101,21 +105,22 @@ function machine(driver, pages) {
   return { ram, ioWrites, pages, driver, bus };
 }
 
-function call(m, entry, track, sector) {
+function call(m, entry, track, sector, buffer = BUFFER) {
   const cpu = new Mos6502(m.bus);
   const at = m.driver.base + m.driver.entries[entry];
   m.ram.set([0x20, at & 0xff, at >> 8], CALLER);
   m.ram.set([track, sector], R1);
-  m.ram.set([BUFFER & 0xff, BUFFER >> 8], R4);
+  m.ram.set([buffer & 0xff, buffer >> 8], R4);
   cpu.pc = CALLER;
   cpu.run((c) => c.pc === CALLER + 3);
+  m.zero = Boolean(cpu.p & FLAG.Z);
   return cpu.x;
 }
 
 const sectorOf = (seed) => Uint8Array.from({ length: PAGE }, (_, i) => (i * 13 + seed) & 0xff);
 const key = (track, sector) => (sector << 8) | track;
 
-for (const [name, driver] of DRIVERS) {
+for (const [name, driver] of [...DRIVERS, ...WHEELS_DRIVERS]) {
   test(`${name}: the driver reads through the registers beside GeoRAM, not the GeoRAM window that shows "TRB" too`, () => {
     const window = new Uint8Array(PAGE);
     window.set([...'TRB'].map((c) => c.charCodeAt(0)), 0x10);
@@ -163,5 +168,46 @@ for (const [name, driver] of DRIVERS) {
 
     m.pages[BESIDE_REU] = reuRegisters(new Array(REU_REGISTERS).fill(0));
     assert.equal(call(m, ENTRY.ReadBlock, 1, 0), ERR_DEV_NOT_FOUND);
+  });
+}
+
+const HEADER_BUFFER = 0x8200;
+const NAME_1581 = 0x04;
+const NAME_1541 = 0x90;
+const SWAPPED = 0x1a;
+
+for (const [name, driver] of WHEELS_DRIVERS) {
+  const ready = (blocks) => {
+    const m = machine(driver, {});
+    m.pages[BESIDE_GEORAM] = blockDevice(blocks);
+    return m;
+  };
+
+  test(`${name}: the Z flag tells the caller whether the call worked, as Wheels tests it`, () => {
+    const m = ready(new Map());
+    for (const entry of [ENTRY.ReadBlock, ENTRY.WriteBlock]) {
+      assert.equal(call(m, entry, 1, 0), 0);
+      assert.equal(m.zero, true);
+    }
+    m.pages[BESIDE_GEORAM] = reuRegisters(new Array(REU_REGISTERS).fill(0));
+    for (const entry of [ENTRY.ReadBlock, ENTRY.WriteBlock]) {
+      assert.equal(call(m, entry, 1, 0), ERR_DEV_NOT_FOUND);
+      assert.equal(m.zero, false);
+    }
+  });
+
+  test(`${name}: a header read to $8200 has its name where the 1541 keeps it, and goes back as it was`, () => {
+    const header = sectorOf(7);
+    const blocks = new Map([[key(40, 0), header]]);
+    const m = ready(blocks);
+    assert.equal(call(m, ENTRY.ReadBlock, 40, 0, HEADER_BUFFER), 0);
+    const held = m.ram.slice(HEADER_BUFFER, HEADER_BUFFER + PAGE);
+    assert.deepEqual(held.subarray(NAME_1541, NAME_1541 + SWAPPED), header.subarray(NAME_1581, NAME_1581 + SWAPPED));
+    assert.deepEqual(held.subarray(NAME_1581, NAME_1581 + SWAPPED), header.subarray(NAME_1541, NAME_1541 + SWAPPED));
+    assert.equal(call(m, ENTRY.WriteBlock, 40, 0, HEADER_BUFFER), 0);
+    assert.deepEqual(blocks.get(key(40, 0)), header);
+
+    assert.equal(call(m, ENTRY.ReadBlock, 40, 0), 0);
+    assert.deepEqual(m.ram.subarray(BUFFER, BUFFER + PAGE), header, 'any other buffer gets the sector as it is');
   });
 }

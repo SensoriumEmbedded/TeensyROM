@@ -1,6 +1,8 @@
 ; SPDX-License-Identifier: MIT
 ; The transport of a GEOS disk driver served by the TR block device (docs/TR_Block_Device.md). The firmware
 ; puts this over the stock driver's turbo code and points the driver's vectors here; build with acme.
+; With -DWHEELS=1 it follows Wheels' own 1581 driver where that differs from GEOS's: callers test the Z flag on
+; return, and the header sector is kept the 1541's way only in the buffer at $8200.
 
 !ifndef ORG { ORG = $9000 }
 
@@ -15,7 +17,13 @@ TYPE_1581   = 3
 DIR_1581_TRACK = 40
 HEADER_SWAP = $8c
 HEADER_FIRST = 4
+!ifdef WHEELS {
+HEADER_END = $1e
+HEADER_BUFFER = $82
+SetDevice = $c2b0
+} else {
 HEADER_END = $1d
+}
 
 ; offsets from the registers' page
 REG_CMD = $08
@@ -55,6 +63,15 @@ CLOCK_1MHZ = 0
 PAGE_BESIDE_GEORAM = $df
 PAGE_BESIDE_REU = $de
 REG_ID = $10
+
+; returns the error in X, which Wheels' callers also expect in the Z flag
+!macro returnError {
+        ldy #0
+!ifdef WHEELS {
+        txa
+}
+        rts
+}
 
 * = ORG
 
@@ -109,6 +126,10 @@ DoneWithIO
         rts
 
 EnterTurbo
+!ifdef WHEELS {
+        lda curDrive
+        jsr SetDevice
+}
         ldx #0
         txa
 ExitTurbo
@@ -135,8 +156,7 @@ ReadBlock
         bne finished
         jsr swapHeader
 finished
-        ldy #0
-        rts
+        +returnError
 
 WriteBlock
         jsr swapHeader
@@ -146,8 +166,7 @@ WriteBlock
         jsr swapHeader
         pla
         tax
-        ldy #0
-        rts
+        +returnError
 
 ReadLink
         jsr findDevice
@@ -173,8 +192,7 @@ ReadLink
 
 missing
         ldx #ERR_DEV_NOT_FOUND
-        ldy #0
-        rts
+        +returnError
 
 readSector
         jsr findDevice
@@ -309,6 +327,11 @@ badTrack
 
 ; the 1581 header sector keeps its fields where the 1541's are
 swapHeader
+!ifdef WHEELS {
+        lda r4 + 1
+        cmp #HEADER_BUFFER
+        bne swapped
+} else {
         lda driveType
         cmp #TYPE_1581
         bne swapped
@@ -317,6 +340,7 @@ swapHeader
         bne swapped
         lda r1H
         bne swapped
+}
         ldy #HEADER_FIRST
 swapField
         lda (r4),y
