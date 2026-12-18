@@ -94,6 +94,7 @@ Compatible with C64 and C128 machines/variants, NTSC and PAL supported.
     * **[TeensyROM Web Browser](docs/Browser_Usage.md)**
     * **[GEOS 64](docs/GEOS64_Usage.md)**
     * **[GEOS 128](docs/GEOS128_Usage.md)**
+    * **[Wheels](docs/Wheels_Usage.md)**
     * **[Custom BASIC Commands](docs/Custom_BASIC_Commands.md)**
     * **[TR Host Extensions (TR+ only)](docs/TR_Host_Extensions.md)**
     * **[USB/Ethernet Remote Command Protocol](docs/ControlComms.md)**
