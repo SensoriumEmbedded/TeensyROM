@@ -182,6 +182,8 @@ StructMenuItem dirDesktops[] =
      rtDirectory, IOH_None         , (char*)UpDirString                        , NULL, 0 , //one dir level max, up Dir is always root
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 64"                        , (uint8_t*)&Wheels64Launcher          , sizeof(Wheels64Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 128                 +C128" , (uint8_t*)&Wheels128Launcher         , sizeof(Wheels128Launcher) ,
 };
 
 StructMenuItem dirUtilities[] = 
