@@ -19,6 +19,8 @@ const missingTool = ['acme', 'python3'].find((tool) => !commandExists(tool));
 const variants = [
   { name: 'TRDriver.h', args: [] },
   { name: 'TRDriver128.h', args: ['--c128'] },
+  { name: 'TRDriverWheels64.h', args: ['--wheels'] },
+  { name: 'TRDriverWheels128.h', args: ['--wheels', '--c128'] },
 ];
 
 for (const { name, args } of variants) {
