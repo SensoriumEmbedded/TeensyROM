@@ -439,6 +439,7 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
 #ifndef MinimumBuild
    // only supported in full build:
       IOH_Swiftlink,
+      IOH_SwiftlinkLite,
       IOH_MIDI_Datel,      
       IOH_MIDI_Sequential, 
       IOH_MIDI_Passport,   

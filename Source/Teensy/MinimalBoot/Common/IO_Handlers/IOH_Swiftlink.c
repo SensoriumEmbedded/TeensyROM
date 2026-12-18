@@ -25,12 +25,26 @@
 void IO1Hndlr_SwiftLink(uint8_t Address, bool R_Wn);  
 void PollingHndlr_SwiftLink();                           
 void InitHndlr_SwiftLink();                           
+void InitHndlr_SwiftLinkLite();
 void CycleHndlr_SwiftLink(bool R_Wn);                           
 
 stcIOHandlers IOHndlr_SwiftLink =
 {
   "Swift-Turbo/Modem",      //Name of handler (IOHNameLength max)
   &InitHndlr_SwiftLink,     //Called once at handler startup
+  &IO1Hndlr_SwiftLink,      //IO1 R/W handler
+  NULL,                     //IO2 R/W handler
+  NULL,                     //ROML Read handler, in addition to any ROM data sent
+  NULL,                     //ROMH Read handler, in addition to any ROM data sent
+  &PollingHndlr_SwiftLink,  //Polled in main routine
+  &CycleHndlr_SwiftLink,    //called at the end of EVERY c64 cycle
+};
+
+//The same modem with no browser and a one-block Rx queue, for the RAM2 that leaves free
+stcIOHandlers IOHndlr_SwiftLinkLite =
+{
+  "Swift-Turbo Lite",       //Name of handler (IOHNameLength max)
+  &InitHndlr_SwiftLinkLite, //Called once at handler startup
   &IO1Hndlr_SwiftLink,      //IO1 R/W handler
   NULL,                     //IO2 R/W handler
   NULL,                     //ROML Read handler, in addition to any ROM data sent
@@ -52,9 +66,9 @@ stcIOHandlers IOHndlr_SwiftLink =
 #define eepAdBMTitle(BMNum) (eepAdBookmarks+(BMNum)*(eepBMTitleSize+eepBMURLSize)) //EEPROM addr of bookmark title, BMNum zero based
 #define eepAdBMURL(BMNum)   (eepAdBMTitle(BMNum)+eepBMTitleSize)                    //EEPROM addr of bookmark URL
 #define BytesPerDot        (25*1024) //dot every 25k when downloading
-#define RxQueueNumBlocks    40 
+#define RxQueueNumBlocks    40      //Swift-Turbo/Modem: holds a web page while the user reads it
+#define RxQueueLiteBlocks    1      //Swift-Turbo Lite
 #define RxQueueBlockSize   (1024*8) // 40*8k=320k
-#define RxQueueSize        (RxQueueNumBlocks*RxQueueBlockSize) 
 #define NMITimeoutuS      7000    //DbgMsgs_SW only: if Rx data reg not read within this time from NMI assert, deassert NMI anyway.  7000uS is just under 1200 baud to read status reg
 #define Drive_USB            1
 #define Drive_SD             2
@@ -175,6 +189,8 @@ char CurrPageTitle[eepBMTitleSize]; //keep current page title, could move to RAM
 uint8_t  PrevURLQueueNum;   //current/latest in the link history queue
 uint8_t  UsedPageLinkBuffs;   //how many PageLinkBuff elements have been Used
 uint32_t  RxQueueHead, RxQueueTail, TxMsgOffset;
+uint32_t  RxQueueSize;       //bytes of RxQueue allocated by this start
+bool SwiftLite;              //started as Swift-Turbo Lite: no browser buffers are allocated
 bool Verbose, EchoOn, ConnectedToHost, BrowserMode, PagePaused, PrintingHyperlink;
 uint32_t PageCharsReceived;
 uint32_t NMIassertMicros;
@@ -408,8 +424,12 @@ void ResetSwiftLink()
 
 //_____________________________________Handlers_____________________________________________________
 
-void InitHndlr_SwiftLink()
+FLASHMEM void InitSwiftLink(bool Lite)
 {
+   uint8_t QueueBlocks = Lite ? RxQueueLiteBlocks : RxQueueNumBlocks;
+
+   SwiftLite = Lite;
+   RxQueueSize = QueueBlocks * RxQueueBlockSize;
    ResetSwiftLink();
    
    if(client.connected()) ClearClientStop();  //clear receive buffer and drop any current client connection   
@@ -430,10 +450,11 @@ void InitHndlr_SwiftLink()
    //    Queues/link buffs (below): 320k+128+29k+5.5k= ~355k total
    //    RAM2 free w/ ethernet loaded & drive menu cleared: 392k (though will show less if fragmented)
    //    RAM2 free w/ ethernet loaded & drive menu cleared:  396K  44k after buff malloc
+   //    Swift-Turbo Lite: 8k queue, TxMsg and SwiftTxOut only
 
    Printf_dbg_sw("RAM2 Bytes Free: %lu (%luK)\n", RAM2BytesFree(), RAM2BytesFree()/1024);
  
-   for(uint8_t cnt=0; cnt<RxQueueNumBlocks; cnt++) 
+   for(uint8_t cnt=0; cnt<QueueBlocks; cnt++)
    {
       RxQueue[cnt] = (uint8_t*)malloc(RxQueueBlockSize);
       if(RxQueue[cnt] == NULL) Serial.println("OOM RxQ");
@@ -443,27 +464,43 @@ void InitHndlr_SwiftLink()
    SwiftTxOut = (uint8_t*)malloc(SwiftTxOutSize);
    if(SwiftTxOut == NULL) Serial.println("OOM SwiftTxOut");
    
-   for(uint8_t cnt=0; cnt<NumPageLinkBuffs; cnt++)
+   if (!Lite)
    {
-      PageLinkBuff[cnt] = (char*)malloc(MaxTagSize);
-      if(PageLinkBuff[cnt] == NULL) Serial.println("OOM PageLinkBuff");
+      for(uint8_t cnt=0; cnt<NumPageLinkBuffs; cnt++)
+      {
+         PageLinkBuff[cnt] = (char*)malloc(MaxTagSize);
+         if(PageLinkBuff[cnt] == NULL) Serial.println("OOM PageLinkBuff");
+      }
    }
    
    Printf_dbg_sw("RAM2 post-SW malloc: %lu (%luK)\n", RAM2BytesFree(), RAM2BytesFree()/1024);
 
-   for(uint8_t cnt=0; cnt<NumPrevURLQueues; cnt++) 
+   if (!Lite)
    {
-      PrevURLQueue[cnt] = (stcURLParse*)malloc(sizeof(stcURLParse));
-      if(PrevURLQueue[cnt] == NULL) Serial.println("OOM PrevURLQueue");
-      PrevURLQueue[cnt]->path[0] = 0;
-      PrevURLQueue[cnt]->postpath[0] = 0;
-      PrevURLQueue[cnt]->host[0] = 0;
-      PrevURLQueue[cnt]->port = 80;
+      for(uint8_t cnt=0; cnt<NumPrevURLQueues; cnt++)
+      {
+         PrevURLQueue[cnt] = (stcURLParse*)malloc(sizeof(stcURLParse));
+         if(PrevURLQueue[cnt] == NULL) Serial.println("OOM PrevURLQueue");
+         PrevURLQueue[cnt]->path[0] = 0;
+         PrevURLQueue[cnt]->postpath[0] = 0;
+         PrevURLQueue[cnt]->host[0] = 0;
+         PrevURLQueue[cnt]->port = 80;
+      }
+      strcpy(CurrPageTitle, "None");
+      MigrateFrogFindBookmarks();
    }
-   strcpy(CurrPageTitle, "None");
-   MigrateFrogFindBookmarks();
    SetRandomSeed();
    nfcState |= nfcStateBitPaused; //Pause NFC for time critical routine
+}
+
+FLASHMEM void InitHndlr_SwiftLink()
+{
+   InitSwiftLink(false);
+}
+
+FLASHMEM void InitHndlr_SwiftLinkLite()
+{
+   InitSwiftLink(true);
 }
 
 void IO1Hndlr_SwiftLink(uint8_t Address, bool R_Wn)

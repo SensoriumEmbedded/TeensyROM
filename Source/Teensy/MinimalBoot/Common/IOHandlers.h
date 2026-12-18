@@ -156,6 +156,7 @@ stcIOHandlers* IOHandler[] =  //Synch order/qty with enum enumIOHandlers
 #ifndef MinimumBuild
    // only supported in full build:
       &IOHndlr_SwiftLink,          //IOH_Swiftlink,
+      &IOHndlr_SwiftLinkLite,      //IOH_SwiftlinkLite,
       &IOHndlr_MIDI_Datel,         //IOH_MIDI_Datel,      
       &IOHndlr_MIDI_Sequential,    //IOH_MIDI_Sequential, 
       &IOHndlr_MIDI_Passport,      //IOH_MIDI_Passport,   

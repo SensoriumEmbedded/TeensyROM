@@ -21,6 +21,7 @@
 * These commands are available in **FW version 0.5.8 and higher**.
   * See [these instructions](General_Usage.md#firmware-updates) if you need to update
 * Connect to the internet using a terminal program (such as the built-in CCGMS) as described in the [Ethernet Usage Document](Ethernet_Usage.md)
+  * The browser needs the "Swift-Turbo/Modem" Special IO, which the built-in CCGMS selects on its own. "Swift-Turbo Lite" has no browser.
 * TeensyROM will attempt to initialize Ethernet when Swiftlink starts, but you can retry/verify using **"ATC"**
 * Enter **"atbrowse"** and hit return to enter browser mode
   * You should see a short list of Browser mode commands.

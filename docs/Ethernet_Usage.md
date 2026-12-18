@@ -13,6 +13,7 @@
   ### TeensyROM Setup
   * Select "Swift-Turbo/Modem" Special IO HW from the settings menu prior to running a terminal program.
     * Note: if you use the included CCGMS Terminal program, this association is automatic and this step can be skipped.
+    * "Swift-Turbo Lite" is the same modem without the [web browser](Browser_Usage.md). It uses much less of the TeensyROM's memory.
   * The default TeensyROM Ethernet settings are as follows:
     * DHCP enabled
     * MAC Address: BE:0C:64:C0:FF:EE
@@ -56,7 +57,7 @@
 |ATI | TeensyROM ID & Firmware Version |
 |AT? | Quick help list of AT commands |
 |ATC | Connect Ethernet using saved parameters and/or display connection info|
-|ATBROWSE | Start the TeensyROM Web Browser ([Documented here](Browser_Usage.md))|
+|ATBROWSE | Start the TeensyROM Web Browser ([Documented here](Browser_Usage.md)). Not in Swift-Turbo Lite.|
 |ATE=\<0:1> | Echo On(1)/Off(0)
 |ATV=\<0:1> | Verbose On(1)/Off(0)
 |ATZ |Soft reset: restores echo and verbose mode, regardless of argument|
