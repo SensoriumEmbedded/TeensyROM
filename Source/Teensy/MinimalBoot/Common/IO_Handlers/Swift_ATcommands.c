@@ -274,7 +274,7 @@ FLASHMEM ATRespCode AT_DHCP(char* CmdArg)
 {
    if(!VerifySingleBinArg(CmdArg)) return ATRC_ERROR;
 
-   EEPROM.write(eepAdDHCPEnabled, CmdArg[0]-'0');
+   SettingSet(stgDHCP, CmdArg[0]-'0');
    AddUpdatedToRxQueueLN();
    AddDHCPEnDisToRxQueueLN();
    return ATRC_OK;
@@ -283,12 +283,11 @@ FLASHMEM ATRespCode AT_DHCP(char* CmdArg)
 FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 {
    uint16_t NewTime = atol(CmdArg);
-   if(NewTime==0)
+   if(!SettingSet(stgDHCPTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();
       return ATRC_ERROR;
    }   
-   EEPROM.put(eepAdDHCPTimeout, NewTime);
    AddUpdatedToRxQueueLN();
    AddDHCPTimeoutToRxQueueLN();
    return ATRC_OK;
@@ -297,12 +296,11 @@ FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 FLASHMEM ATRespCode AT_DHCPRESP(char* CmdArg)
 {
    uint16_t NewTime = atol(CmdArg);
-   if(NewTime==0)
+   if(!SettingSet(stgDHCPResponseTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();
       return ATRC_ERROR;
    }
-   EEPROM.put(eepAdDHCPRespTO, NewTime);
    AddUpdatedToRxQueueLN();
    AddDHCPRespTOToRxQueueLN();
    return ATRC_OK;

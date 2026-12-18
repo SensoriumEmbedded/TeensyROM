@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// settings_harness: the settings catalog over an in-memory EEPROM. settings.test.js writes
+// settings_firmware_defs.h from the firmware's own EEPROM map and colors. Arguments:
+//   catalog            one JSON object per setting
+//   defaults           "address value" for every byte SettingsWriteDefaults writes, with IO1 not allocated yet
+//   network-defaults   the same, for the network group alone
+//   run                reads commands from stdin, over an EEPROM of defaults with the IO1 registers loaded:
+//                        get <key>, set <key> <value>, eeprom <address>, poke <address> <byte>,
+//                        reg <register>, c64 <register> <byte> (what the IO1 handler and main loop do), load
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+#define FLASHMEM
+#define PROGMEM
+#include "settings_firmware_defs.h"
+#include "../MinimalBoot/Common/Menu_Regs.h"
+#include "../Settings/Settings.h"
+
+static constexpr int EEPROMSize = 4284;
+static uint8_t Bytes[EEPROMSize];
+static bool Written[EEPROMSize];
+
+static struct
+{
+   uint8_t read(int Addr) { return Bytes[Addr]; }
+   void write(int Addr, uint8_t Byte) { Bytes[Addr] = Byte; Written[Addr] = true; }
+   template <typename T> T &get(int Addr, T &Value) { std::memcpy(&Value, Bytes + Addr, sizeof Value); return Value; }
+   template <typename T> void put(int Addr, const T &Value)
+   {
+      uint8_t Raw[sizeof Value];
+      std::memcpy(Raw, &Value, sizeof Value);
+      for (size_t Num = 0; Num < sizeof Value; Num++) write(Addr + Num, Raw[Num]);
+   }
+} EEPROM;
+
+static volatile uint8_t *IO1;
+
+void EEPwriteStr(uint16_t addr, const char *buf)
+{
+   do EEPROM.write(addr++, *buf); while (*buf++);
+}
+
+#include "../Settings/Settings.c"
+
+static void PrintCatalog()
+{
+   static const char *Groups[] = {"General", "Startup", "Hot keys", "Colors", "MIDI", "Time", "Network"};
+   static const char *Types[] = {"bool", "enum", "int", "word", "path", "drive_path", "drive_file", "ipv4", "mac"};
+   for (int Id = 0; Id < NumSettings; Id++)
+   {
+      const SettingDef &Def = SettingDefs[Id];
+      const char *Text = "";
+      for (const SettingTextDefault &Default : SettingTextDefaults)
+         if (Default.Id == Id) Text = Default.Text;
+      std::printf("{\"key\":\"%s\",\"label\":\"%s\",\"group\":\"%s\",\"type\":\"%s\",\"flags\":%d,\"mask\":%d,\"mirror\":%d,"
+         "\"address\":%d,\"min\":%d,\"max\":%d,\"default\":%d,\"text\":\"%s\",\"choices\":[",
+         Def.Key, Def.Label, Groups[Def.Group], Types[Def.Type], Def.Flags, Def.Mask, Def.MirrorReg,
+         Def.EepAddr, (int)Def.Min, (int)Def.Max, (int)Def.Default, Text);
+      for (int Num = 0; Num < Def.NumChoices; Num++)
+         std::printf("%s{\"value\":%d,\"key\":\"%s\",\"label\":\"%s\"}", Num ? "," : "",
+            Def.Choices[Num].Value, Def.Choices[Num].Key, Def.Choices[Num].Label);
+      std::printf("]}\n");
+   }
+}
+
+static int IdOf(const std::string &Key)
+{
+   for (int Id = 0; Id < NumSettings; Id++)
+      if (Key == SettingDefs[Id].Key) return Id;
+   std::fprintf(stderr, "no setting %s\n", Key.c_str());
+   std::exit(2);
+}
+
+static void Run()
+{
+   std::string Command, Key;
+   int Where, Value;
+   while (std::cin >> Command)
+   {
+      if (Command == "get" && std::cin >> Key) std::printf("%d\n", (int)SettingGet(IdOf(Key)));
+      else if (Command == "set" && std::cin >> Key >> Value) std::printf("%s\n", SettingSet(IdOf(Key), Value) ? "ok" : "refused");
+      else if (Command == "eeprom" && std::cin >> Where) std::printf("%d\n", Bytes[Where]);
+      else if (Command == "poke" && std::cin >> Where >> Value) Bytes[Where] = Value;
+      else if (Command == "reg" && std::cin >> Where) std::printf("%d\n", IO1[Where]);
+      else if (Command == "c64" && std::cin >> Where >> Value) { IO1[Where] = Value; SettingsSaveMirror(Where); }
+      else if (Command == "load") SettingsLoadMirrors();
+      else std::exit(2);
+   }
+}
+
+int main(int argc, char **argv)
+{
+   const std::string Mode = argc > 1 ? argv[1] : "";
+   std::memset(Bytes, 0xff, sizeof Bytes);
+   if (Mode == "catalog") { PrintCatalog(); return 0; }
+
+   const bool NetworkOnly = Mode == "network-defaults";
+   SettingsWriteDefaults(NetworkOnly ? sgNetwork : sgGeneral, sgNetwork);
+   if (NetworkOnly || Mode == "defaults")
+   {
+      for (int Addr = 0; Addr < EEPROMSize; Addr++)
+         if (Written[Addr]) std::printf("%d %d\n", Addr, Bytes[Addr]);
+      return 0;
+   }
+
+   static uint8_t Registers[256];
+   IO1 = Registers;
+   SettingsLoadMirrors();
+   Run();
+   return 0;
+}
