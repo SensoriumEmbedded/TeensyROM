@@ -158,3 +158,37 @@ test('a report the controller held when the mouse was unplugged is not delivered
   const got = run(['unplug', `report ${10 * COUNTS_PER_STEP} 0 1 5`, 'poll', 'plug', 'poll', read(X), read(BUTTONS), read(WHEEL)]);
   assert.deepEqual(got, ['00', '80', '00']);
 });
+
+// The TR menu's counts: MainMenu.asm steps the cursor once per wheel step and selects once
+// for any number of clicks since it last looked.
+const menuReport = (buttons, wheel = 0, dx = 0) => [`report ${dx} 0 ${buttons.toString(16)} ${wheel}`, 'menupoll'];
+
+test('at the menu, wheel steps add to a running count, up positive, wrapping at 256', { skip }, () => {
+  const got = run(['menuinit', ...menuReport(0, 1), ...menuReport(0, 2), ...menuReport(0, -4), ...menuReport(0, -127), ...menuReport(0, 127)]);
+  assert.deepEqual(got, ['01 00', '03 00', 'ff 00', '80 00', 'ff 00']);
+});
+
+test('at the menu, a click counts on the left button going down, not while it is held or on release', { skip }, () => {
+  const got = run(['menuinit', ...menuReport(1), ...menuReport(1, 0, 5), ...menuReport(0), ...menuReport(0b011), ...menuReport(0b010), ...menuReport(0b011)]);
+  assert.deepEqual(got, ['00 01', '00 01', '00 01', '00 02', '00 02', '00 03']);
+});
+
+test('at the menu, the right and middle buttons and movement alone count nothing', { skip }, () => {
+  const got = run(['menuinit', ...menuReport(0b110, 0, 40), ...menuReport(0, 0, -40)]);
+  assert.deepEqual(got, ['00 00', '00 00']);
+});
+
+test('at the menu, a poll with no new report changes neither count, and a held button stays held', { skip }, () => {
+  const got = run(['menuinit', ...menuReport(1, 1), 'menupoll', 'menupoll', ...menuReport(1)]);
+  assert.deepEqual(got, ['01 01', '01 01', '01 01', '01 01']);
+});
+
+test('at the menu, unplugging with the button down lets the next press after replug count', { skip }, () => {
+  const got = run(['menuinit', ...menuReport(1), 'unplug', 'menupoll', 'plug', ...menuReport(1)]);
+  assert.deepEqual(got, ['00 01', '00 01', '00 02']);
+});
+
+test('the menu starting drops a wheel turn or press the controller still held from before', { skip }, () => {
+  const got = run(['report 0 0 1 3', 'menuinit', 'menupoll', ...menuReport(0, 1)]);
+  assert.deepEqual(got, ['00 00', '01 00']);
+});

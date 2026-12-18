@@ -72,33 +72,44 @@ static void USBMouse_UpdateReady()
    }
 }
 
-FLASHMEM void PollUSBMouse()
+// Takes the controller's last report, false when there is none; *Buttons is left as it was
+//  until a report comes, or the mouse is unplugged
+FLASHMEM static bool USBMouse_TakeReport(int32_t *X, int32_t *Y, int32_t *Wheel, uint8_t *Buttons)
 {
    // MouseController is also a BTHIDInput, so its own bool conversion is ambiguous
    if (!static_cast<USBHIDInput &>(usbHostMouse))
    {
       // unplugging leaves the library's last report in place, for a replug to deliver
       usbHostMouse.mouseDataClear();
-      USBMouse_Buttons = USBMouse_NewRegsFlag;
-      return;
+      *Buttons = 0;
+      return false;
    }
-   if (!usbHostMouse.available()) return;
+   if (!usbHostMouse.available()) return false;
    // the USB ISR writes each report straight into the controller, and mouseDataClear()
    //  would drop one that lands between these reads and the clear
    NVIC_DISABLE_IRQ(IRQ_USBHS);
    // the Cortex-M7 can still take the IRQ after the NVIC write until a DSB and ISB
    asm volatile("dsb\n\tisb" ::: "memory");
-   int32_t X = usbHostMouse.getMouseX();
-   int32_t Y = usbHostMouse.getMouseY();
-   int32_t Wheel = usbHostMouse.getWheel();
-   uint8_t Buttons = usbHostMouse.getButtons();
+   *X = usbHostMouse.getMouseX();
+   *Y = usbHostMouse.getMouseY();
+   *Wheel = usbHostMouse.getWheel();
+   *Buttons = usbHostMouse.getButtons();
    usbHostMouse.mouseDataClear();
    asm volatile("" ::: "memory");
    NVIC_ENABLE_IRQ(IRQ_USBHS);
+   return true;
+}
+
+FLASHMEM void PollUSBMouse()
+{
+   int32_t X, Y, Wheel;
+   uint8_t Buttons = USBMouse_Buttons;
+   bool Report = USBMouse_TakeReport(&X, &Y, &Wheel, &Buttons);
+   USBMouse_Buttons = Buttons | USBMouse_NewRegsFlag;
+   if (!Report) return;
    USBMouse_Counts[0] += X;
    USBMouse_Counts[1] += Y;
    USBMouse_Counts[USBMouse_Wheel] += Wheel;
-   USBMouse_Buttons = Buttons | USBMouse_NewRegsFlag;
    USBMouse_UpdateSteps();
    USBMouse_UpdateReady();
 }
@@ -142,4 +153,27 @@ __attribute__((always_inline)) static inline bool USBMouse_IO2Read(uint8_t Addre
    if (Offset >= USBMouse_NumRegs) return false;
    USBMouseIORead(Offset);
    return true;
+}
+
+// The TR menu (IOH_TeensyROM) reads two running counts, which MainMenu.asm compares with what
+//  it saw last: wheel notches, away from the user positive, and presses of the left button.
+static uint8_t USBMouse_MenuButtons;
+
+FLASHMEM void InitUSBMouseMenu()
+{
+   usbHostMouse.mouseDataClear();
+   USBMouse_MenuButtons = 0;
+}
+
+FLASHMEM void PollUSBMouseMenu(volatile uint8_t *Wheel, volatile uint8_t *Clicks)
+{
+   int32_t X, Y, Turn;
+   uint8_t Buttons = USBMouse_MenuButtons;
+   bool Report = USBMouse_TakeReport(&X, &Y, &Turn, &Buttons);
+   if (Report)
+   {
+      *Wheel += (uint8_t)Turn;
+      if (Buttons & ~USBMouse_MenuButtons & 1) (*Clicks)++;
+   }
+   USBMouse_MenuButtons = Buttons;
 }
