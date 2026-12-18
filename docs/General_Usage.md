@@ -128,7 +128,7 @@
       * See viewer usage/navigation doc via TR on your C64
     * **.D64/.D71/.D81 files:**
       * Single File load/exec only (no multi-file/writebacks)
-      * Exception (FW 0.9.1 and later): GEOS 64 and GEOS 128 boot from a .D81 boot disk in `/GEOS64` and `/GEOS128` with full disk read/write. See [GEOS 64 on the TeensyROM](GEOS64_Usage.md) and [GEOS 128 on the TeensyROM](GEOS128_Usage.md).
+      * Exception (FW 0.9.1 and later): GEOS 64 and GEOS 128 boot from a .D81 boot disk in `/GEOS64` and `/GEOS128` with full disk read/write. See [GEOS 64 on the TeensyROM](GEOS64_Usage.md) and [GEOS 128 on the TeensyROM](GEOS128_Usage.md). Wheels 64 and 128 do the same, with firmware later than 0.9.1, from `/WHEELS64` and `/WHEELS128`: see [Wheels on the TeensyROM](Wheels_Usage.md).
     * **.HEX files:**
       * Used for TeensyROM firmware updates (see below)
     * **.ZIP files (SD or USB):**
