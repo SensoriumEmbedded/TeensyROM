@@ -143,6 +143,7 @@ enum enBaudRates
 #define PETSCIIupGfxChrSet 0x8e
 
 #define RxQueueUsed ((RxQueueHead>=RxQueueTail)?(RxQueueHead-RxQueueTail):(RxQueueHead+RxQueueSize-RxQueueTail))
+#define RxQueueClientRoom (RxQueueUsed < RxQueueSize-16) //client data stops short of full: the browser's <eoftag> has to fit behind it
 
 struct stcURLParse
 {
@@ -566,9 +567,16 @@ void PollingHndlr_SwiftLink()
    {
       ConnectedToHost = client.connected();
       SwiftTxOutLen = 0; //Tx bytes for the old connection must not reach a new one
+      //After a reset the client can still hold data the receive loop below left waiting for room (a normal close reads as
+      //  connected until it is all taken). It goes ahead of the end of the connection.
       if (BrowserMode)
       {
-         if (!ConnectedToHost) AddRawStrToRxQueue("<eoftag>");  //add special tag to catch when complete
+         if (!ConnectedToHost)
+         {
+            while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
+            while (client.available()) client.read(); //no room for the rest, and it can't follow the end of the page
+            AddRawStrToRxQueue("<eoftag>");  //add special tag to catch when complete
+         }
       }
       else
       {
@@ -580,7 +588,11 @@ void PollingHndlr_SwiftLink()
          }
          else 
          {  //connection lost
-            FlushRxQueue();
+            do
+            {
+               while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
+               FlushRxQueue();
+            } while (client.available());
             SwiftRegStatus |= SwiftStatusDCD; //indicate disconnected before sending message
             //AddToPETSCIIStrToRxQueueLN("not connected");
             SendATresponse(ATRC_NO_CARRIER); 
@@ -588,14 +600,15 @@ void PollingHndlr_SwiftLink()
       }
    }
    
-   //if client data available, add to Rx Queue
+   //if client data available, add to Rx Queue while it has room. The rest waits in the stack, whose closing window slows the sender;
+   //  a byte taken with no room would be dropped.
    #ifdef DbgMsgs_SW
-      if(client.available())
+      if(RxQueueClientRoom && client.available())
       {
          uint32_t StartMicros = micros();
          uint16_t Cnt = 0;
          //Serial.printf("RxIn %d+", RxQueueUsed);
-         while (client.available())
+         while (RxQueueClientRoom && client.available())
          {
             AddRawCharToRxQueue(client.read());
             Cnt++;
@@ -611,7 +624,7 @@ void PollingHndlr_SwiftLink()
          if (RxQueueUsed>3000) Serial.printf("Lrg RxQueue add: %d  total: %d\n", Cnt, RxQueueUsed);
       }
    #else
-      while (client.available()) AddRawCharToRxQueue(client.read());
+      while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
    #endif
    
    //send collected Tx data to host when full, when the C64 pauses, when the oldest byte has waited long enough,
