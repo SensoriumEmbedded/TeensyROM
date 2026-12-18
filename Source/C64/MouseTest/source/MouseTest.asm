@@ -2,7 +2,7 @@
 ;
 ; USB Mouse Test for the TeensyROM: a pointer driven by a USB mouse on the TR's USB host port, its three
 ;  buttons, its wheel, and step totals for checking the Settings menu's divider (USBMouse.c has the
-;  registers, docs/TR_USB_Mouse.md how to find them). The TR menu's entry brings the USB Mouse Special
+;  registers, docs/TR_USB_Mouse.md how to find them). The TR menu's entry brings the USB Mouse In Special
 ;  IO with it; a copy loaded from a card also runs under GeoRAM or REU+USB Mouse/Disk.
 ;
 ; tools/c64/mousetest-run.test.mjs runs this code from its committed header and reads the
@@ -21,7 +21,7 @@ scr         = $fd
 
 ; ------------------------------------------------------------------ variables, in the tape buffer
 found       = $033c     ; 1 when TRM answers at $DF33
-carrier     = $033d     ; 0 USB Mouse, 1 GeoRAM, 2 REU+USB Mouse/Disk
+carrier     = $033d     ; 0 USB Mouse In, 1 GeoRAM, 2 REU+USB Mouse/Disk
 features    = $033e     ; +7, read once at the start
 buttons     = $033f     ; +2, read each frame
 seen        = $0340     ; 1 once the mouse has moved, clicked or turned its wheel
@@ -675,7 +675,7 @@ NoMouseTexts
         !byte 2, 1, LTRED
         !scr "No TeensyROM mouse at $DF30.", 0
         !byte 3, 1, LTGREY
-        !scr "Special IO: USB Mouse, GeoRAM or", 0
+        !scr "Special IO: USB Mouse In, GeoRAM or", 0
         !byte 4, 1, LTGREY
         !scr "REU+USB Mouse/Disk, on firmware", 0
         !byte 5, 1, LTGREY
@@ -739,7 +739,7 @@ MouseTexts
 
 CarrierUsb
         !byte 2, 19, WHITE
-        !scr "USB Mouse", 0
+        !scr "USB Mouse In", 0
         !byte $ff
 CarrierGeoRAM
         !byte 2, 19, WHITE

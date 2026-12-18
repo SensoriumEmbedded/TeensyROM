@@ -52,7 +52,7 @@ const inRange = (offset, start, length) => offset >= start && offset < start + l
 
 // The IO pages each Special IO answers, as the handlers in USBMouse.c, TRBlockIO.c and IOH_REU.c do
 const CARRIERS = {
-  'USB Mouse': (m) => ({
+  'USB Mouse In': (m) => ({
     0xde: (o) => (o < 8 ? m.read(o) : OPEN_BUS),
     0xdf: (o) => (inRange(o, 0x30, 8) ? m.read(o - 0x30) : OPEN_BUS),
   }),
@@ -67,7 +67,7 @@ const CARRIERS = {
 };
 
 class Machine {
-  constructor({ carrier = 'USB Mouse', pages, mouse = new Mouse(), keys = [] } = {}) {
+  constructor({ carrier = 'USB Mouse In', pages, mouse = new Mouse(), keys = [] } = {}) {
     this.ram = new Uint8Array(0x10000);
     this.ram.set(prg.slice(2), LOAD);
     this.mouse = mouse;

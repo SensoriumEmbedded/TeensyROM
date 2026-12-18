@@ -9,7 +9,7 @@ void IO2Hndlr_USBMouse(uint8_t Address, bool R_Wn);
 
 stcIOHandlers IOHndlr_USBMouse =
 {
-  "USB Mouse",          //Name of handler
+  "USB Mouse In",       //Name of handler
   &InitUSBMouse,        //Called once at handler startup
   &IO1Hndlr_USBMouse,   //IO1 R/W handler
   &IO2Hndlr_USBMouse,   //IO2 R/W handler
