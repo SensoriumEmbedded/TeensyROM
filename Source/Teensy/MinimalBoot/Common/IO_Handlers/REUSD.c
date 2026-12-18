@@ -399,9 +399,30 @@ static MASKEDRUN void REUSDRunHeld()
    __enable_irq();
 }
 
+// Writes back at most one dirty page every REUSD_IdlePagemS, so a power-off loses a second or two of
+//  writes, and a miss that arrives meanwhile waits for one page at most. A sync ends each pass.
+#define REUSD_IdlePagemS 20
+FLASHMEM static void REUSDIdleWriteBack()
+{
+   static uint32_t LastmS;
+   static uint8_t Slot;
+   if (millis() - LastmS < REUSD_IdlePagemS) return;
+   LastmS = millis();
+   if (++Slot > REUSD_Slots)
+   {
+      Slot = 0;
+      if (REUSD_Unsynced && REUSD_File.isOpen() && REUSD_File.sync()) REUSD_Unsynced = false;
+   }
+   else if (REUSD_SlotPage[Slot] != REUSD_NoPage) REUSDWriteBack(REUSD_SlotPage[Slot], REU_Bank[Slot]);
+}
+
 FLASHMEM static void REUSDPoll()
 {
-   if (!REUSD_MissPending) return;
+   if (!REUSD_MissPending)
+   {
+      REUSDIdleWriteBack();
+      return;
+   }
    if (DMA_State != DMA_S_ActiveReady)
    {  // a host DMA job took the hold over and released it: the C64 has gone on without the transfer
       REUSD_MissPending = false;
