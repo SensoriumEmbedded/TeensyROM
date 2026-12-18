@@ -28,6 +28,15 @@ python3 tools/geos/wheelsdisk.py WHEELS128.D81 master.d71
 * If the folder holds more than one Wheels disk, the first one found is used. Only the first 8 `.D81` files in the folder are checked.
 * The first launch makes a copy with `-TR` added to the name, sets it up for the TeensyROM, and starts from it. Wheels saves to that copy and your original is not changed. To start over, delete the `-TR` copy.
 
+### A CMD native partition
+With an output name ending in `.dnp`, `wheelsdisk.py` puts the same files in a CMD native partition of 16 MB:
+
+```
+python3 tools/geos/wheelsdisk.py WHEELS128.DNP master.d71
+```
+
+The TeensyROM does not start Wheels from one: it is for drives and programs that mount `.dnp` images.
+
 ### If you don't have Wheels
 Wheels is no longer sold, and [Click Here Software's site](https://cbmfiles.com) lists it as coming soon. These pages are not the TeensyROM project's, which has no part in the files there:
 * [Wheels 64 v4.4](https://commodore.software/downloads/download/436-geos-upgrades/11894-wheels-64-v4-4-fixed-dmackey)

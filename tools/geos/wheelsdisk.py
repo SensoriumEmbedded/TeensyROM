@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Put the files of your Wheels master disks on one D81, for /WHEELS64 or /WHEELS128 on the SD card.
 
+An output name ending in .dnp makes a CMD native partition instead, for a device that mounts one.
+
     python3 tools/geos/wheelsdisk.py wheels64.d81 side1.d64 side2.d64
     python3 tools/geos/wheelsdisk.py wheels128.d81 master.d71
 
@@ -58,6 +60,60 @@ def blank_d81(name):
     return disk
 
 
+class NativePartition:
+    """A freshly formatted CMD native partition of the largest size, with GEOS's border sector and signature."""
+
+    TRACKS, SECTORS = 255, 256
+    HEADER, BAM, ROOT = (1, 1), (1, 2), (1, 34)
+    SYSTEM_SECTORS = ROOT[1] + 1
+
+    def __init__(self, name):
+        self.image = bytearray(self.TRACKS * self.SECTORS * SECTOR_SIZE)
+        self.chain = [self.ROOT]
+        self.next_free = (1, self.SYSTEM_SECTORS)
+        bitmap = self.offset(*self.BAM) + 0x20
+        self.image[bitmap:bitmap + self.TRACKS * 32] = b'\xff' * (self.TRACKS * 32)
+        for number in range(self.SYSTEM_SECTORS):
+            self.take(1, number)
+        self.put(self.BAM, 0, bytes((0, 0, ord('H'), ord('H') ^ 0xff)) + DISK_ID + bytes((0xc0, 0, self.TRACKS)))
+        self.put(self.ROOT, 0, b'\x00\xff')
+        self.put(self.HEADER, 0, bytes((*self.ROOT, ord('H'), 0)) + name.ljust(16, b'\xa0') + b'\xa0\xa0' + DISK_ID + b'\xa01H\xa0\xa0')
+        self.put(self.HEADER, 0x20, bytes(self.HEADER))
+        border = self.allocate()
+        self.put(border, 0, b'\x00\xff')
+        self.put(self.HEADER, BORDER_AT, bytes(border) + b'GEOS format V1.1')
+
+    def offset(self, track, number):
+        return ((track - 1) * self.SECTORS + number) * SECTOR_SIZE
+
+    def put(self, place, at, data):
+        o = self.offset(*place) + at
+        self.image[o:o + len(data)] = data
+
+    def take(self, track, number):
+        # a native partition's BAM keeps sector 0 in the top bit, the other way around from a 1581's
+        self.image[self.offset(*self.BAM) + track * 32 + number // 8] &= ~(0x80 >> number % 8)
+
+    def allocate(self, after=None):
+        track, number = place = self.next_free
+        if track > self.TRACKS:
+            sys.exit('the partition is full')
+        self.take(track, number)
+        self.next_free = (track, number + 1) if number + 1 < self.SECTORS else (track + 1, 0)
+        return place
+
+    def dir_slots(self):
+        for place in self.chain:
+            yield from range(self.offset(*place), self.offset(*place) + SECTOR_SIZE, DIR_ENTRY_SIZE)
+
+    def grow_directory(self):
+        place = self.allocate()
+        self.put(self.chain[-1], 0, bytes(place))
+        self.put(place, 0, b'\x00\xff')
+        self.chain.append(place)
+        return list(range(self.offset(*place), self.offset(*place) + SECTOR_SIZE, DIR_ENTRY_SIZE))
+
+
 def sector(disk, track, number):
     o = disk.offset(track, number)
     return bytes(disk.image[o:o + SECTOR_SIZE])
@@ -110,8 +166,8 @@ def copy_file(source, target, slot):
     return bytes(entry)
 
 
-def build(masters, name=b'WHEELS'):
-    target = blank_d81(name)
+def build(masters, blank=blank_d81, name=b'WHEELS'):
+    target = blank(name)
     seen = set()
     slots = target.dir_slots()
     for source in masters:
@@ -129,14 +185,20 @@ def build(masters, name=b'WHEELS'):
     return bytes(target.image)
 
 
+BLANKS = {'.d81': blank_d81, '.dnp': NativePartition}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('out', type=pathlib.Path, help='the D81 to write')
+    parser.add_argument('out', type=pathlib.Path, help='the .d81 or .dnp to write')
     parser.add_argument('master', type=pathlib.Path, nargs='+', help='your Wheels master disk images')
     args = parser.parse_args()
     if args.out.exists():
         sys.exit(f'{args.out} already exists')
-    args.out.write_bytes(build([Disk(m.read_bytes()) for m in args.master]))
+    blank = BLANKS.get(args.out.suffix.lower())
+    if blank is None:
+        sys.exit(f'{args.out} is neither a .d81 nor a .dnp')
+    args.out.write_bytes(build([Disk(m.read_bytes()) for m in args.master], blank))
 
 
 if __name__ == '__main__':
