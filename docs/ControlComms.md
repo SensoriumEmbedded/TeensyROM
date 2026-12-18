@@ -578,13 +578,15 @@ Writes host data into REU emulation's memory. The C64 bus is not touched and the
 | Receive | Data bytes (per data length) — send these only after the `AckToken` |
 | Send | `AckToken 0x64CC` once every byte has landed; `FailToken 0x9B7F` and a line of text otherwise |
 
-The REU size is 128 KiB to 512 KiB, a power of two: REU emulation takes as much of the heap as it can get when it starts. A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
+The REU size is a power of two from 128 KiB to 16 MiB. Without `/reu.cfg` on the SD card it is 128 KiB to 512 KiB: REU emulation takes as much of the heap as it can get when it starts. `/reu.cfg` can set any of those sizes, and a size larger than RAM holds keeps the REU in a file on the SD card ([REU size, and REUs larger than RAM](REU_SD.md)). A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
 
 A write with length `0` sends no data and gets its final `AckToken` at once. Sent at offset `0`, it is a probe: it tells a sender that the command exists and that REU emulation is running, and gives the REU size, without changing anything.
 
+To an REU kept on the SD card, the data goes into the pages REU emulation holds in RAM, each read in from the card first if it is not there. If a page cannot be read, the board answers `FailToken` and a line of text when the data reaches that page, and discards the rest as below; the bytes before that page are already in REU memory.
+
 If the data stops arriving part way, the board answers `FailToken` and a line of text, never `AckToken`, and goes on discarding what the sender still owes until a second passes with nothing arriving. The bytes that arrived before the stop are already in REU memory. Wait for that second of quiet before sending the next command, or the board may discard it too.
 
-The C64 can start an REU transfer at any time, including part way through a write: its transfer runs at once and sees some of the old bytes and some of the new. A sender whose C64 program fetches from the range being written must keep the program off that range until the final `AckToken`.
+The C64 can start an REU transfer at any time, including part way through a write: its transfer runs at once and sees some of the old bytes and some of the new. To an REU kept on the SD card, a transfer that needs a page not in RAM instead holds the C64 until the write has ended, and then runs. A sender whose C64 program fetches from the range being written must keep the program off that range until the final `AckToken`.
 
 Firmware that predates this command answers the token with `Unk cmd: 0x64fa`, or with `FailToken` and `Busy!`, rather than an `AckToken`. So does the minimal image, and a TeensyROM without the REU (Fab 0.2/0.3) answers `FailToken` and `No REU on this board`. A sender that waits for the first `AckToken` stops there.
 

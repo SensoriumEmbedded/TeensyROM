@@ -21,17 +21,15 @@
 //#define DbgMsgs_REU        //enable REU debug msgs 
 #define Direct_REU         //use DirectREU Method instead of buffer
 
-//choose one for REU swap buffer;  direct: PSRAM/RAM12 only, Indirect: SD/PSRAM only
-#define USE_RAM12          //use RAM1/2 space
+//choose one for REU memory;  direct: PSRAM/RAM12 only, Indirect: PSRAM only
+#define USE_RAM12          //use RAM1/2 space, and the SD card for an REU larger than that (REUSD.c)
 //#define USE_PSRAM          //use external PSRAM chip(s)
-//#define USE_SD             //use SD card
 
 
 #ifdef USE_RAM12
-   
-   #define REU_Size            (NumREU_Banks * RAM_Bank_Size)   //Dynamically allocated based on NumREU_Banks, each bank is 8k (0x2000)
-   #define REU_RAM_READ(a,d)   d=REU_Bank[a>>13][a&0x1fff]  
-   #define REU_RAM_WRITE(a,d)  REU_Bank[a>>13][a&0x1fff]=d  
+   // PageTbl is DirectREU's copy of REU_PageTbl
+   #define REU_RAM_READ(a,d)   d=PageTbl[a>>13][a&0x1fff]  
+   #define REU_RAM_WRITE(a,d)  PageTbl[a>>13][a&0x1fff]=d  
    #define MIN_REU_BANKS 16   // 128K, smallest real REU (1700)
 #elif defined(USE_PSRAM)
    #define REU_Size           0x01000000   // 16M   Range: 128k (0x00020000) to 16M (0x01000000) on 2^X boundaries
@@ -39,9 +37,6 @@
    extern "C" uint8_t external_psram_size;
    #define REU_RAM_READ(a,d)   d=pPSRAM[a]
    #define REU_RAM_WRITE(a,d)  pPSRAM[a]=d
-#elif defined(USE_SD)
-   #define REU_Size           0x01000000   // 16M   Range: 128k (0x00020000) to 16M (0x01000000) on 2^X boundaries
-   #define REU_Temp_FileName  "/temp.reu"
 #endif
 
 #define REU_Size_Mask      (REU_Size-1)  // 17 to 24 bit addr bus size
@@ -134,6 +129,10 @@ uint8_t NumREU_Banks=0;
 uint8_t *REU_Bank[MAX_REU_BANKS]; // Max 64 banks of 8k each, for 512k total. 
 uint8_t REURegs[REUReg_NumRegs];
 
+#ifdef USE_RAM12
+   #include "REUSD.c"
+#endif
+
 // A host write is refused rather than wrapped by REU_Size_Mask: wrapped, it would land on top of
 // whatever the sender keeps at the bottom of the REU.
 FLASHMEM bool REUHostWriteFits(uint32_t Offset, uint32_t Len)
@@ -142,6 +141,7 @@ FLASHMEM bool REUHostWriteFits(uint32_t Offset, uint32_t Len)
 }
 
 // Where a host write's next bytes go, and *Run, how many of them fit before that bank ends.
+//  NULL when the REU is SD-backed and that page cannot be read in from the card.
 FLASHMEM uint8_t *REUBankRun(uint32_t Offset, uint32_t Len, uint32_t *Run)
 {
 #ifndef USE_RAM12
@@ -149,7 +149,8 @@ FLASHMEM uint8_t *REUBankRun(uint32_t Offset, uint32_t Len, uint32_t *Run)
 #endif
    const uint32_t At = Offset & (RAM_Bank_Size - 1);
    *Run = Len < RAM_Bank_Size - At ? Len : RAM_Bank_Size - At;
-   return REU_Bank[Offset / RAM_Bank_Size] + At;
+   uint8_t *Page = REUSD_Dirty ? REUSDHostPage(Offset / RAM_Bank_Size) : REU_Bank[Offset / RAM_Bank_Size];
+   return Page ? Page + At : NULL;
 }
 
 #ifdef Direct_REU
@@ -160,9 +161,16 @@ extern bool DMAByte(uint8_t *Data);
 
 extern StructMenuItem *DriveDirMenu;
 
-void FreeREU()
+FLASHMEM void FreeREU()
 {
-   FreeRAMBanks(REU_Bank, &NumREU_Banks);
+   // the IO2 registers stop answering before the SD-backed REU writes its banks back and they are freed
+   uint8_t Count = NumREU_Banks;
+   NumREU_Banks = 0;
+   asm volatile("" ::: "memory");
+#ifdef USE_RAM12
+   REUSDStop();
+#endif
+   FreeRAMBanks(REU_Bank, &Count);
 }
 
 void DMAByte_BASkip(uint8_t *Data1)
@@ -177,9 +185,24 @@ void DMAByte_BASkip(uint8_t *Data1)
    }
 }
 
+void REUReleaseDMA()
+{
+   while(!GP6_Phi2(ReadGPIO6)); //Find phi2 rising (start transfer phase)
+   LastCycCnt = ARM_DWT_CYCCNT; //   Ready for next active cycle
+   while(GP6_Phi2(ReadGPIO6)); //Find phi2 falling (start VIC phase)
+   //StartCycCnt = ARM_DWT_CYCCNT; //back to IRQ control
+   SetDMADeassert;
+   //Phi2 edges during the transfer left the interrupt pending: clear it so the next isrPHI2
+   //is the CPU's first cycle, not a stale entry in this VIC phase that makes it late.
+   //Matters when the CPU resumes in cart ROM (e.g. Super Snapshot's REU probe at $F783)
+   GPIO6_ISR = CORE_PIN1_BITMASK;  //PHI2_PIN, write-1-to-clear
+   NVIC_CLEAR_PENDING(IRQ_GPIO6789);
+}
+
 void DirectREU()
 {  //sent here directly from *within the ISR* to incorporate DMA and (PS)RAM REU transfers
-   // Either from REU_FF00_W_Check or REUReg_Command_Execute
+   // Either from REU_FF00_W_Check or REUReg_Command_Execute; or, with interrupts masked, from
+   // REUSDRunHeld once the pages of a transfer that missed the cache are in
 
    uint32_t StartTime = micros();
 
@@ -211,7 +234,32 @@ void DirectREU()
       REURegs[REUReg_Status], REURegs[REUReg_Command], REURegs[REUReg_C64StartAddrHi], REURegs[REUReg_C64StartAddrLo], 
       REURegs[REUReg_REUStartAddrHi], REURegs[REUReg_REUStartAddrMed], REURegs[REUReg_REUStartAddrLo], 
       REURegs[REUReg_TransLengthHi], REURegs[REUReg_TransLengthLo], REURegs[REUReg_InterruptMask], REURegs[REUReg_AddressControl]);
-   
+
+#ifdef USE_RAM12
+   uint8_t ** const PageTbl = REU_PageTbl;
+   const uint8_t Type = REURegs[REUReg_Command] & REUReg_Command_TypeMask;
+   if (!REUSDPagesCached(REU_StartAddr, DMA_Length, FixREUAddr, Type == REUReg_Command_TypeC2R || Type == REUReg_Command_TypeSwp))
+   {  //SD-backed and a page is not in RAM: the C64 stays held while PollingHndlr_REU reads it in
+      DMA_RnW = JobRnW;
+      DMA_FixC64Addr = JobFixC64Addr;
+      DMA_Length = JobLength;
+      DMA_Count = JobCount;
+      DMA_StartAddr = JobStartAddr;
+      if (DMA_State == DMA_S_DisableReady)
+      {
+         REUSD_MissPending = true;
+         DMA_State = DMA_S_ActiveReady;
+         return;
+      }
+      //a host job is mid-handshake on /DMA, which the hold would take from it; or this is REUSDRunHeld,
+      //   and the page could not be read
+      REURegs[REUReg_Command] &= ~REUReg_Command_Execute;
+      REURegs[REUReg_Status] |= REUReg_Status_Fault;
+      REUReleaseDMA();
+      return;
+   }
+#endif
+
    //wait for 6510 to give up the bus
    while(!GP6_Phi2(ReadGPIO6)); //Find phi2 rising (start transfer phase)
    while(GP6_Phi2(ReadGPIO6)); //Find phi2 falling (start VIC phase)
@@ -368,16 +416,7 @@ void DirectREU()
    Serial.flush();  //debug only: this runs inside isrPHI2, and can collide with a print already in progress in the main loop
 #endif
 
-   while(!GP6_Phi2(ReadGPIO6)); //Find phi2 rising (start transfer phase)
-   LastCycCnt = ARM_DWT_CYCCNT; //   Ready for next active cycle
-   while(GP6_Phi2(ReadGPIO6)); //Find phi2 falling (start VIC phase)
-   //StartCycCnt = ARM_DWT_CYCCNT; //back to IRQ control
-   SetDMADeassert;
-   //Phi2 edges during the transfer left the interrupt pending: clear it so the next isrPHI2
-   //is the CPU's first cycle, not a stale entry in this VIC phase that makes it late.
-   //Matters when the CPU resumes in cart ROM (e.g. Super Snapshot's REU probe at $F783)
-   GPIO6_ISR = CORE_PIN1_BITMASK;  //PHI2_PIN, write-1-to-clear
-   NVIC_CLEAR_PENDING(IRQ_GPIO6789);
+   REUReleaseDMA();
 
    DMA_RnW = JobRnW;
    DMA_FixC64Addr = JobFixC64Addr;
@@ -427,46 +466,6 @@ FLASHMEM void ReadWriteREU(bool RnW, uint32_t REUAddr, uint8_t *REUBuf, uint16_t
    
    Printf_dbg_reu(" %luuS PSRAM R/W\n", micros()-StartuS);
 }
-#elif defined(USE_SD)
-
-File REUFile = NULL;
-
-FLASHMEM void ReadWriteREU(bool RnW, uint32_t REUAddr, uint8_t *REUBuf, uint16_t REULength, bool FixREUAddr)
-{
-   uint32_t StartuS = micros();
-
-   //REUFile = SD.open(REU_Temp_FileName, FILE_WRITE);  //already open
-   if (!REUFile)
-   {
-      Printf_dbg_reu("Couldn't access REU temp file\n");
-      return;
-   }
-   REUFile.flush();  //flush through any writes from previous access
-
-   Printf_dbg_reu(" %luuS Check/Flush,", micros()-StartuS);
-   
-   REUFile.seek(REUAddr);
-   
-   if (RnW)
-   {  //read file
-      if (FixREUAddr) 
-      {
-         REUFile.read(REUBuf, 1);  //just read from first location
-         for (uint16_t count = 1; count < REULength; count++) REUBuf[count]=REUBuf[0]; //and copy to the rest
-      }
-      else REUFile.read(REUBuf, REULength);
-   }
-   else
-   {  //write file
-      if (FixREUAddr) REUFile.write(REUBuf+REULength-1, 1);  //just write last byte to first buffer location
-      else REUFile.write(REUBuf, REULength);
-   }
-   
-   //REUFile.flush();  //flush through any writes.  Don't wait here for this, flush at start of next cycle
-   //REUFile.close();  //leave open 
-   //check was removed from SetUpMainMenuROM(), add it back if using this
-   Printf_dbg_reu(" %luuS Check+R/W\n", micros()-StartuS);
-}
 #endif
 #endif  // !Direct_REU
 
@@ -476,6 +475,11 @@ FLASHMEM void Save_REU()
 #ifndef USE_RAM12
    #error Save_REU saves RAM1/2 banks only
 #endif
+   if (REUSD_Dirty)
+   {  // the SD card already holds the REU: the cached pages are what to save
+      Serial.printf(REUSDFlush() ? PSTR("REU saved to %s\n") : PSTR("REU: not all of it reached %s\n"), REUSD_Path);
+      return;
+   }
    char Filename[MaxPathLength];
    EEPreadStr(eepAdREUFilename, Filename);
    SaveRAMBanks(REU_Bank, NumREU_Banks, Filename);
@@ -506,22 +510,44 @@ FLASHMEM void InitHndlr_REU()
 #endif   
 
 #ifdef USE_RAM12
-   NumREU_Banks = AllocRAMBanks(REU_Bank, MAX_REU_BANKS, MIN_REU_BANKS);
-   if (NumREU_Banks == 0)
+   // /reu.cfg sets the size; more than RAM holds puts the REU on the SD card (REUSD.c)
+   uint32_t CfgSize = 0;
+   const bool Cfg = ReadREUConfig(&CfgSize);
+   const uint32_t MaxRAM = MAX_REU_BANKS * RAM_Bank_Size;
+   char Filename[MaxPathLength];  //the pre-load/save image chosen in the TR menu
+   EEPreadStr(eepAdREUFilename, Filename);
+   void *SDState = Cfg && CfgSize > MIN_REU_BANKS * RAM_Bank_Size ? REUSDAllocState(CfgSize, Filename) : NULL;
+   uint8_t Count = AllocRAMBanks(REU_Bank, Cfg && CfgSize < MaxRAM ? CfgSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, false);
+   if (Count == 0)
    {
+      free(SDState);
       Serial.printf("REU is disabled\n");
       return;
    }
+
+   if (Cfg && CfgSize > (uint32_t)Count * RAM_Bank_Size && REUSDStart(CfgSize, Count, SDState))
+   {
+      Serial.printf(PSTR("REU Size: %luK bytes, kept in %s on the SD card, %luK of it in RAM\n"),
+         REU_Size / 1024, REUSD_Path, (uint32_t)REUSD_Slots * RAM_Bank_Size / 1024);
+   }
+   else
+   {  //all of it in RAM, as many banks as there are, a power of 2
+      if (Cfg && CfgSize > (uint32_t)Count * RAM_Bank_Size) Serial.printf(PSTR("REU: %luK of the %luK asked for\n"), (uint32_t)Count * RAM_Bank_Size / 1024, CfgSize / 1024);
+      else free(SDState);  //REUSDStart frees it when it is tried
+      TrimRAMBanksToPowerOf2(REU_Bank, &Count);
+      REU_PageTbl = REU_Bank;
+      REU_Size = (uint32_t)Count * RAM_Bank_Size;
+   }
+   NumREU_Banks = Count;  //IO2 answers from here on
 
    //Status bit 4 reflects final size: 1700 (128K or less) used 64Kbit chips, 1764/1750 used 256Kbit
    if (REU_Size > 0x20000) REURegs[REUReg_Status] |=  REUReg_Status_256kChips;
    else                    REURegs[REUReg_Status] &= ~REUReg_Status_256kChips;
 
    fSpecialBtnChange = &SpecialBtn_REU;  //REU RAM is ready; enable button now so a failed/missing preload below doesn't skip it
+   if (REUSD_Dirty) return;
    Serial.printf("REU Size: %luK bytes\n", (uint32_t)REU_Size / 1024);
 
-   char Filename[MaxPathLength];
-   EEPreadStr(eepAdREUFilename, Filename);
    LoadRAMBanks(REU_Bank, NumREU_Banks, Filename);
    
 #elif defined(USE_PSRAM)
@@ -552,28 +578,6 @@ FLASHMEM void InitHndlr_REU()
    Serial.printf(" PSRAM loc: $%08x\n", pPSRAM);
    fSpecialBtnChange = &SpecialBtn_REU;
 
-#elif defined(USE_SD)
-   uint32_t StartmS = millis();
-   REUFile = SD.open(REU_Temp_FileName, FILE_WRITE);
-   if (!REUFile)
-   {
-      Printf_dbg_reu("Couldn't open/create REU temp file\n");
-   }
-   else
-   {
-      //check for temp file size, make it REU_Size if less
-      uint32_t REUFileSize = REUFile.size();
-      Printf_dbg_reu("REU file size: $%08x", REUFileSize);
-      while (REUFileSize < REU_Size) 
-      {
-         REUFile.write(0); //fill with zeros to REU size
-         REUFileSize++;
-      }
-      REUFile.flush();  //flush through writes
-      //REUFile.close();  //leave open 
-      Printf_dbg_reu("  increased to $%08x in %lumS\n", REUFileSize, millis()-StartmS);
-   }
-   fSpecialBtnChange = &SpecialBtn_REU;
 #endif
 
 }  //InitHndlr_REU
@@ -641,6 +645,9 @@ void IO2Hndlr_REU(uint8_t Address, bool R_Wn)
 
 FLASHMEM void PollingHndlr_REU()
 {
+#ifdef USE_RAM12
+   if (REUSD_Dirty) REUSDPoll();
+#endif
 #ifndef Direct_REU
    //buffer/indirect implementation:
    if (DMA_State != DMA_S_ActiveReady) return;
