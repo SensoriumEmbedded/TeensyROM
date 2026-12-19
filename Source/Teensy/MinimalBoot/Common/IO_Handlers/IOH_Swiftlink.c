@@ -66,9 +66,9 @@ stcIOHandlers IOHndlr_SwiftLinkLite =
 #define eepAdBMTitle(BMNum) (eepAdBookmarks+(BMNum)*(eepBMTitleSize+eepBMURLSize)) //EEPROM addr of bookmark title, BMNum zero based
 #define eepAdBMURL(BMNum)   (eepAdBMTitle(BMNum)+eepBMTitleSize)                    //EEPROM addr of bookmark URL
 #define BytesPerDot        (25*1024) //dot every 25k when downloading
-#define RxQueueNumBlocks    40      //Swift-Turbo/Modem: holds a web page while the user reads it
+#define RxQueueNumBlocks    40      //Swift-Turbo/Modem: 40*8k=320k, holds a web page while the user reads it
 #define RxQueueLiteBlocks    1      //Swift-Turbo Lite
-#define RxQueueBlockSize   (1024*8) // 40*8k=320k
+#define RxQueueBlockSize   (1024*8)
 #define NMITimeoutuS      7000    //DbgMsgs_SW only: if Rx data reg not read within this time from NMI assert, deassert NMI anyway.  7000uS is just under 1200 baud to read status reg
 #define Drive_USB            1
 #define Drive_SD             2
@@ -205,7 +205,7 @@ uint32_t C64CycBetweenRx, LastTxMillis = millis();
 #define SwiftTxOutSize       256
 #define SwiftTxOutIdleMicros 2000   //send once the C64 has sent nothing for this long,
 #define SwiftTxOutMaxMicros  20000  //  or this long after the oldest byte waiting
-uint8_t* SwiftTxOut = NULL; //allocated in InitHndlr_SwiftLink()
+uint8_t* SwiftTxOut = NULL; //allocated in InitSwiftLink()
 uint16_t SwiftTxOutLen = 0;
 uint32_t SwiftTxOutFirstMicros, SwiftTxOutLastMicros;
 
@@ -444,7 +444,7 @@ FLASHMEM void InitSwiftLink(bool Lite)
    PlusCount=0;
    SwiftTxOutLen = 0;
    
-   FreeDriveDirMenu(); //clear out drive menu to make space in RAM2
+   if (!Lite) FreeDriveDirMenu(); //clear out drive menu to make space in RAM2
    // RAM2 usage as of 11/7/23:
    //    Queues/link buffs (below): 320k+128+29k+5.5k= ~355k total
    //    RAM2 free w/ ethernet loaded & drive menu cleared: 392k (though will show less if fragmented)
