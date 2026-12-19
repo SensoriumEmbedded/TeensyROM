@@ -60,7 +60,7 @@ With an `(SD)` REU size, the REU's file is the REU itself if it is on the SD car
 * Toolbox looks for 1541, 1571 and CMD drives at the other devices as it always did. It reports a real 1581 as no drive, because the TeensyROM's driver has the place of Wheels' own 1581 driver.
 
 ## Date and time
-Wheels starts with the date and time of the TeensyROM's real-time clock, to within a minute. See [Date and time in the GEOS 64 guide](GEOS64_Usage.md#date-and-time).
+Wheels starts with the date and time of the TeensyROM's real-time clock. See [Date and time in the GEOS 64 guide](GEOS64_Usage.md#date-and-time).
 
 ## Messages
 The messages are those of [GEOS 64](GEOS64_Usage.md#messages), with the Wheels folder and files in place of GEOS's, and these:
