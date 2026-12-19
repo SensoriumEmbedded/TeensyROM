@@ -94,6 +94,7 @@ import { definesMacro } from './lib/source-text.mjs';
 import { patchUsbIrqMasking } from './lib/usb-irq-mask.mjs';
 import { USB_KEYBOARD_PATCHES, USB_KEYBOARD_TYPE } from './lib/usb-keyboard.mjs';
 import { patchUsbRegisterWindow, USB_REGISTER_WINDOW_FILES } from './lib/usb-register-window.mjs';
+import { patchUsbRxCache, USB_RX_CACHE_FILES } from './lib/usb-rx-cache.mjs';
 import { heavyLibcLinked } from './lib/heavy-libc.mjs';
 import { masksInFlash, FLASH_START, FLASH_END } from './lib/flash-masks.mjs';
 import { combineHex, FLASH_BASE, MAIN_BASE, VM_BASE } from './lib/hex.mjs';
@@ -447,6 +448,10 @@ const privateCore = path.join(privateData, 'packages/teensy/hardware/avr', TEENS
   for (const file of USB_REGISTER_WINDOW_FILES) {
     const source = path.join(privateCore, file);
     write(source, patchUsbRegisterWindow(read(source), file));
+  }
+  for (const file of USB_RX_CACHE_FILES) {
+    const source = path.join(privateCore, file);
+    write(source, patchUsbRxCache(read(source), file));
   }
 }
 const linkers = path.join(root, 'tools/BootLinkerFiles');
