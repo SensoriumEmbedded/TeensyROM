@@ -49,9 +49,9 @@ function firmwareDefs() {
   ].join('\n');
 }
 
-function timeoutCommands() {
+function numericCommands() {
   const source = readSource(path.join(COMMON, 'IO_Handlers/Swift_ATcommands.c'));
-  return ['AT_DHCPTIME', 'AT_DHCPRESP'].map((name) => {
+  return ['AT_DHCPTIME', 'AT_DHCPRESP', 'AT_MAC'].map((name) => {
     const body = source.match(new RegExp(String.raw`^FLASHMEM ATRespCode ${name}\(char\* CmdArg\)\n\{[\s\S]*?^\}`, 'm'));
     assert.ok(body, `no ${name}`);
     return body[0];
@@ -63,7 +63,7 @@ function harness(board) {
   if (harnesses[board]) return harnesses[board];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-'));
   fs.writeFileSync(path.join(dir, 'settings_firmware_defs.h'), firmwareDefs());
-  fs.writeFileSync(path.join(dir, 'settings_at_commands.h'), timeoutCommands());
+  fs.writeFileSync(path.join(dir, 'settings_at_commands.h'), numericCommands());
   const exe = path.join(dir, 'harness');
   const built = spawnSync('c++', [
     '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-c99-designator', ...BOARDS[board], '-I', dir, '-o', exe, HARNESS_SOURCE,
@@ -206,6 +206,25 @@ test('the AT timeout commands refuse what the 16-bit setting cannot hold', { ski
       ['ok', '65535', 'refused', 'refused', 'refused', '65535'],
       command,
     );
+  }
+});
+
+test('AT+MAC refuses a part over FF or a missing part, and stores nothing then', { skip }, () => {
+  const { address } = catalog('TR+').find(({ key }) => key === 'mac');
+  const stored = Array.from({ length: 6 }, (_, i) => `eeprom ${address + i}`);
+  const bytes = [0xbe, 0x0c, 0x64, 0xc0, 0xff, 0xee].map(String);
+  assert.deepEqual(
+    run('TR+', 'mac BE:0C:64:C0:FF:EE', ...stored, 'mac 1BE:0C:64:C0:FF:EE', 'mac BE:0C:64:C0:FF:1EE', 'mac BE:0C:64:C0:FF', ...stored),
+    ['ok', ...bytes, 'refused', 'refused', 'refused', ...bytes],
+  );
+});
+
+test('AT+MAC refuses a part that is not hex, an empty part or a seventh part, and stores nothing then', { skip }, () => {
+  const { address } = catalog('TR+').find(({ key }) => key === 'mac');
+  const stored = Array.from({ length: 6 }, (_, i) => `eeprom ${address + i}`);
+  const bytes = [0xbe, 0x0c, 0x64, 0xc0, 0xff, 0xee].map(String);
+  for (const bad of ['BE:OC:64:C0:FF:01', 'BE:0C:64:C0:FF:0G', 'BE::64:C0:FF:01', 'BE:0C:64:C0:FF:', 'BE:0C:64:C0:FF:01:02']) {
+    assert.deepEqual(run('TR+', 'mac BE:0C:64:C0:FF:EE', `mac ${bad}`, ...stored), ['ok', 'refused', ...bytes], bad);
   }
 });
 
