@@ -903,7 +903,7 @@ FLASHMEM bool ModWebConnect(stcURLParse *DestURL, char cMod)
          if(!isURLFiltered(DestURL)) WebConnect(DestURL); //go now if already raw
          else
          {  //strip off frogfind
-            char * ptrURL = strstr(DestURL->postpath, "http");  // "?lg=en-us&a=http%3a//"
+            char * ptrURL = strstr(DestURL->postpath, "http");  // "?a=http%3a//"
             if (ptrURL == NULL)
             {
                SendASCIIErrorStrImmediate("Could not remove filter");
@@ -912,6 +912,8 @@ FLASHMEM bool ModWebConnect(stcURLParse *DestURL, char cMod)
             else
             {
                stcURLParse URL;
+               char * ptrKey = strchr(ptrURL, '&'); //FrogFind's own links end "&amp;k=<key>"; a '&' of the target's own is encoded
+               if (ptrKey != NULL) *ptrKey = 0;
                CopyDecode(ptrURL, ptrURL); //target is encoded, by 'f' and in FrogFind's own links
                ParseURL(ptrURL, URL);
                

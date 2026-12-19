@@ -74,12 +74,11 @@ stcIOHandlers IOHndlr_SwiftLinkLite =
 #define Drive_SD             2
 
 //FrogFind filter/search server (http only), used by the browser and the default bookmarks
-#define FrogFindHost        "frogfind.de"
-#define FrogFindReadPath    "/read.php"
-#define FrogFindLang        "lg=en-us"          //frogfind.de defaults to German without it
-#define FrogFindReadQuery   "?" FrogFindLang "&a="  //+ target URL
-#define FrogFindSearchQuery "?" FrogFindLang "&q="  //+ encoded search term
-#define BrowserUserAgent    "TeensyROM/" TRVersion  //frogfind.de answers 403 to requests without a User-Agent
+#define FrogFindHost        "frogfind.com"
+#define FrogFindReadPath    "/read"
+#define FrogFindReadQuery   "?a="  //+ target URL
+#define FrogFindSearchQuery "?q="  //+ encoded search term
+#define BrowserUserAgent    "TeensyROM/" TRVersion  //added for frogfind.de, which answers 403 to requests without a User-Agent
 
 // 6551 ACIA interface emulation
 //register locations (IO1, DExx)
