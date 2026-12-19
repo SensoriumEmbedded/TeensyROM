@@ -394,7 +394,7 @@ FLASHMEM void SetEthEEPDefaults()
    {
       "TinyWeb64 @ Sensorium",              "http://sensoriumembedded.com/tinyweb64/",
       "Digitalman TeensyROM Demo",          "http://digitalman.azurewebsites.net/",
-      "CBC Lite News (filtered)",           "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://www.cbc.ca/lite/news",
+      "CNN Lite News (filtered)",           "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://lite.cnn.com/",
       "textfiles.com",                      "http://textfiles.com/directory.html",
       "legiblenews.com (filtered)",         "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://legiblenews.com/",
    };
