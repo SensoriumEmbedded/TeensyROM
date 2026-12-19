@@ -75,7 +75,6 @@ stcIOHandlers IOHndlr_SwiftLinkLite =
 
 //FrogFind filter/search server (http only), used by the browser and the default bookmarks
 #define FrogFindHost        "frogfind.de"
-#define FrogFindOldHost     "frogfind.com"      //retired, still in older EEPROM bookmarks; MigrateFrogFindBookmarks rewrites them
 #define FrogFindReadPath    "/read.php"
 #define FrogFindLang        "lg=en-us"          //frogfind.de defaults to German without it
 #define FrogFindReadQuery   "?" FrogFindLang "&a="  //+ target URL
@@ -487,7 +486,6 @@ FLASHMEM void InitSwiftLink(bool Lite)
          PrevURLQueue[cnt]->port = 80;
       }
       strcpy(CurrPageTitle, "None");
-      MigrateFrogFindBookmarks();
    }
    SetRandomSeed();
    nfcState |= nfcStateBitPaused; //Pause NFC for time critical routine
