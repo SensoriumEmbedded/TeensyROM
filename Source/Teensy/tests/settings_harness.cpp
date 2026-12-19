@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // settings_harness: the settings catalog over an in-memory EEPROM. settings.test.js writes
-// settings_firmware_defs.h from the firmware's own EEPROM map and colors. Arguments:
+// settings_firmware_defs.h from the firmware's own EEPROM map and colors, and settings_at_commands.h
+// from its AT timeout commands. Arguments:
 //   catalog            one JSON object per setting
 //   defaults           "address value" for every byte SettingsWriteDefaults writes, with IO1 not allocated yet
 //   network-defaults   the same, for the network group alone
 //   run                reads commands from stdin, over an EEPROM of defaults with the IO1 registers loaded:
 //                        get <key>, set <key> <value>, eeprom <address>, poke <address> <byte>,
-//                        reg <register>, c64 <register> <byte> (what the IO1 handler and main loop do), load
+//                        reg <register>, c64 <register> <byte> (what the IO1 handler and main loop do), load,
+//                        dhcptime <text>, dhcpresp <text> (the AT commands' argument)
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +47,13 @@ void EEPwriteStr(uint16_t addr, const char *buf)
 }
 
 #include "../Settings/Settings.c"
+
+enum ATRespCode { ATRC_OK, ATRC_ERROR };
+static void AddInvalidFormatToRxQueueLN() {}
+static void AddUpdatedToRxQueueLN() {}
+static void AddDHCPTimeoutToRxQueueLN() {}
+static void AddDHCPRespTOToRxQueueLN() {}
+#include "settings_at_commands.h"
 
 static void PrintCatalog()
 {
@@ -87,6 +96,8 @@ static void Run()
       else if (Command == "poke" && std::cin >> Where >> Value) Bytes[Where] = Value;
       else if (Command == "reg" && std::cin >> Where) std::printf("%d\n", IO1[Where]);
       else if (Command == "c64" && std::cin >> Where >> Value) { IO1[Where] = Value; SettingsSaveMirror(Where); }
+      else if (Command == "dhcptime" && std::cin >> Key) std::printf("%s\n", AT_DHCPTIME(&Key[0]) == ATRC_OK ? "ok" : "refused");
+      else if (Command == "dhcpresp" && std::cin >> Key) std::printf("%s\n", AT_DHCPRESP(&Key[0]) == ATRC_OK ? "ok" : "refused");
       else if (Command == "load") SettingsLoadMirrors();
       else std::exit(2);
    }

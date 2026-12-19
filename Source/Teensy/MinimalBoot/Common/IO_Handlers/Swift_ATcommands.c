@@ -282,7 +282,7 @@ FLASHMEM ATRespCode AT_DHCP(char* CmdArg)
 
 FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 {
-   uint16_t NewTime = atol(CmdArg);
+   int32_t NewTime = atol(CmdArg);
    if(!SettingSet(stgDHCPTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();
@@ -295,7 +295,7 @@ FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 
 FLASHMEM ATRespCode AT_DHCPRESP(char* CmdArg)
 {
-   uint16_t NewTime = atol(CmdArg);
+   int32_t NewTime = atol(CmdArg);
    if(!SettingSet(stgDHCPResponseTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();

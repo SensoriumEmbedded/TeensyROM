@@ -49,11 +49,21 @@ function firmwareDefs() {
   ].join('\n');
 }
 
+function timeoutCommands() {
+  const source = readSource(path.join(COMMON, 'IO_Handlers/Swift_ATcommands.c'));
+  return ['AT_DHCPTIME', 'AT_DHCPRESP'].map((name) => {
+    const body = source.match(new RegExp(String.raw`^FLASHMEM ATRespCode ${name}\(char\* CmdArg\)\n\{[\s\S]*?^\}`, 'm'));
+    assert.ok(body, `no ${name}`);
+    return body[0];
+  }).join('\n');
+}
+
 const harnesses = {};
 function harness(board) {
   if (harnesses[board]) return harnesses[board];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-'));
   fs.writeFileSync(path.join(dir, 'settings_firmware_defs.h'), firmwareDefs());
+  fs.writeFileSync(path.join(dir, 'settings_at_commands.h'), timeoutCommands());
   const exe = path.join(dir, 'harness');
   const built = spawnSync('c++', [
     '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-c99-designator', ...BOARDS[board], '-I', dir, '-o', exe, HARNESS_SOURCE,
@@ -187,6 +197,16 @@ test('setting a value changes only its own bits of the register, which reads fol
     run('TR+', `poke ${address} ${0xc2}`, 'load', `poke ${address} 0`, 'get autolaunch', 'set alt_button 3', `reg ${mirror}`, `eeprom ${address}`),
     ['1', 'ok', String(0xda), String(0x18)],
   );
+});
+
+test('the AT timeout commands refuse what the 16-bit setting cannot hold', { skip }, () => {
+  for (const [command, key] of [['dhcptime', 'dhcp_timeout'], ['dhcpresp', 'dhcp_response_timeout']]) {
+    assert.deepEqual(
+      run('TR+', `${command} 65535`, `get ${key}`, `${command} 70000`, `${command} -1`, `${command} 0`, `get ${key}`),
+      ['ok', '65535', 'refused', 'refused', 'refused', '65535'],
+      command,
+    );
+  }
 });
 
 test('restoring the network defaults leaves every other setting alone', { skip }, () => {
