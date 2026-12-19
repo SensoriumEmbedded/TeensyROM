@@ -90,3 +90,18 @@ test('the Settings page takes its AM/PM flag from the read the date came from', 
   const body = handlers.slice(handlers.indexOf('void MakeRTCDateStr()')).split('\n}')[0];
   assert.match(body, /C64TODfromRTC\(\);[\s\S]*Teensy3Clock\.get\(\)/);
 });
+
+test('every C64 program clears the tenths before it loads the RTC hour into the TOD', () => {
+  // Over xx:59:59.9 the CIA still carries after the hour is written, so 12am read 1am.
+  const root = path.join(import.meta.dirname, '../../C64');
+  let loads = 0;
+  for (const file of fs.readdirSync(root, { recursive: true }).filter((name) => name.endsWith('.asm'))) {
+    const code = fs.readFileSync(path.join(root, file), 'latin1').split(/\r?\n/).map((line) => line.split(';')[0].trim()).filter(Boolean);
+    code.forEach((line, at) => {
+      if (line !== 'sta TODHoursBCD' || code[at - 1] !== 'lda rRegLastHourBCD+IO1Port') return;
+      loads += 1;
+      assert.match(code.slice(Math.max(0, at - 3), at).join('\n'), /lda #0\nsta TODTenthSecBCD/, `${file}: sta TODHoursBCD`);
+    });
+  }
+  assert.ok(loads >= 5, `found ${loads} TOD loads`);
+});
