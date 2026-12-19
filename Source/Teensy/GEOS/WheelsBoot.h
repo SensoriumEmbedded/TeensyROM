@@ -224,13 +224,23 @@ FLASHMEM static bool WheelsPlaceDriver(struct GeosDisk *Disk, uint8_t *Image, ui
    return true;
 }
 
-// Wheels sets CIA 1's clock and the date with the same code on both machines, and keeps the date twice
-static const uint8_t WheelsStartClock[] PROGMEM =
+// Wheels starts the clock with GEOS's code. Wheels 64 tells PAL from NTSC between clearing the alarm bit and setting the
+// hour, to run the clock from the right mains frequency.
+#define WHEELS64_MAINS_CHECK                                                           \
+   0x2c, 0x12, 0xd0, 0x10, 0xfb, 0xad, 0x12, 0xd0, 0xc9, 0x18, 0x90, 0xf9, 0xad, 0x11, 0xd0, 0x30, 0x03, \
+   0xa2, 0x00, 0x2c, 0xa2, 0x01, 0x8e, 0xa6, 0x02, 0x29, 0x80, 0x8d, 0x0e, 0xdc, 0x8d, 0x0e, 0xdd
+static const uint8_t Wheels64MainsCheck[] PROGMEM = { WHEELS64_MAINS_CHECK };
+static const uint8_t Wheels64StartClock[] PROGMEM =
 {
-   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   // hour 1 PM
-   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   // minute 0
-   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,             // second and tenths
+   0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc,
+   WHEELS64_MAINS_CHECK,
+   0xa9, 0x81, 0x8d, 0x0b, 0xdc,
+   0xa9, 0x00, 0x8d, 0x0a, 0xdc,
+   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,
 };
+static const uint8_t Wheels128StartClock[] PROGMEM = { GEOS_START_CLOCK };
+
+// Wheels keeps the date twice
 static const uint8_t Wheels64StartDate[] PROGMEM =
 {
    0xa9, 0x01, 0x8d, 0x18, 0x85, 0x8d, 0x1a, 0xc0, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0x8d, 0x19, 0xc0,
@@ -242,12 +252,11 @@ static const uint8_t Wheels128StartDate[] PROGMEM =
    0xa9, 0x62, 0x8d, 0x16, 0x85, 0x8d, 0x18, 0xc0,
 };
 
-// No register is known to be zero there and the run has no byte to spare, so the minute's BCD is also what the
-// seconds and tenths get: within a minute of the time
-FLASHMEM static void WheelsSetTime(uint8_t *Run, const struct GeosDate *Now)
+// The check moves ahead of the alarm bit, so that the clock's code is in one piece
+FLASHMEM static void Wheels64SetTime(uint8_t *Run, const struct GeosDate *Now)
 {
-   Run[1] = GeosTodHour(Now->Hour);
-   Run[6] = GeosBcd(Now->Minute);
+   memcpy(Run, Wheels64MainsCheck, sizeof Wheels64MainsCheck);
+   GeosSetTime(Run + sizeof Wheels64MainsCheck, Now);
 }
 
 FLASHMEM static void WheelsSetDate(uint8_t *Run, const struct GeosDate *Now)
@@ -259,11 +268,11 @@ FLASHMEM static void WheelsSetDate(uint8_t *Run, const struct GeosDate *Now)
 
 static const struct GeosClockRun Wheels64ClockRuns[] PROGMEM =
 {
-   { WheelsStartClock, sizeof WheelsStartClock, WheelsSetTime },
+   { Wheels64StartClock, sizeof Wheels64StartClock, Wheels64SetTime },
    { Wheels64StartDate, sizeof Wheels64StartDate, WheelsSetDate },
 };
 static const struct GeosClockRun Wheels128ClockRuns[] PROGMEM =
 {
-   { WheelsStartClock, sizeof WheelsStartClock, WheelsSetTime },
+   { Wheels128StartClock, sizeof Wheels128StartClock, GeosSetTime },
    { Wheels128StartDate, sizeof Wheels128StartDate, WheelsSetDate },
 };

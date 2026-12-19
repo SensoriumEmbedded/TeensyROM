@@ -743,16 +743,22 @@ const WHEELS_DETECT = {
 };
 const UNLISTEN = 0xffae;
 const le = (address) => [address & 0xff, address >> 8];
-const WHEELS_CLOCK = [0xa9, 0x81, 0x8d, 0x0b, 0xdc, 0xa9, 0x00, 0x8d, 0x0a, 0xdc, 0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc];
+const CLEAR_ALARM_LENGTH = 8;
+const WHEELS64_MAINS_CHECK = [
+  0x2c, 0x12, 0xd0, 0x10, 0xfb, 0xad, 0x12, 0xd0, 0xc9, 0x18, 0x90, 0xf9, 0xad, 0x11, 0xd0, 0x30, 0x03,
+  0xa2, 0x00, 0x2c, 0xa2, 0x01, 0x8e, 0xa6, 0x02, 0x29, 0x80, 0x8d, 0x0e, 0xdc, 0x8d, 0x0e, 0xdd,
+];
 const wheelsDate = (day, month, year) => [[day, 0x18, 0x1a], [month, 0x17, 0x19], [year, 0x16, 0x18]]
   .flatMap(([value, low, copy]) => [0xa9, value, 0x8d, low, 0x85, 0x8d, copy, 0xc0]);
 const WHEELS = {
   wheels64: {
     toolbox: 'Toolbox 64', boot: 'SYSTEM1', load: 0x0b00, size: 21760, driverAt: 0x5000 - 0x0b00, shippedType: 1,
+    clock: [...START_CLOCK.slice(0, CLEAR_ALARM_LENGTH), ...WHEELS64_MAINS_CHECK, ...START_CLOCK.slice(CLEAR_ALARM_LENGTH)], beforeClock: WHEELS64_MAINS_CHECK,
     date: wheelsDate(1, 1, 99), driver: path.join(FIRMWARE_ROOT, 'GEOS/TRDriverWheels64.h'), prefix: 'TRDriverWheels64',
   },
   wheels128: {
     toolbox: 'Toolbox 128', boot: '128SYSTEM1', load: 0x2800, size: 38912, driverAt: 0x7000 - 0x2800, shippedType: 2,
+    clock: START_CLOCK, beforeClock: [],
     date: wheelsDate(5, 12, 98), driver: path.join(FIRMWARE_ROOT, 'GEOS/TRDriverWheels128.h'), prefix: 'TRDriverWheels128',
     resetKey: { at: 0x6ff5 - 0x2800, bytes: RESET_KEY },
   },
@@ -785,7 +791,7 @@ function wheelsDisk(target, { records = [wheelsDetection(), Buffer.alloc(300, 1)
   const disk = new Disk();
   const shipped = stockDriver();
   shipped[TYPE_BYTE] = target.shippedType;
-  const { file, body } = bootFile(shipped, [...WHEELS_CLOCK, ...target.date], { ...target, startUpAt: START_AT_IN_BODY });
+  const { file, body } = bootFile(shipped, [...target.clock, ...target.date], { ...target, startUpAt: START_AT_IN_BODY });
   const toolbox = disk.addVlir(target.toolbox, records);
   disk.addFile(target.boot, file);
   return { disk, toolbox, records, body };
@@ -845,8 +851,14 @@ for (const [version, target] of Object.entries(WHEELS)) {
       boot.fill(0, target.driverAt, target.driverAt + DRIVER_SIZE);
       expected.copy(boot, target.driverAt);
       if (target.resetKey) boot[target.resetKey.at] = 0;
-      boot.set([PM | 0x03, ...WHEELS_CLOCK.slice(2, 6), 0x07], START_AT_IN_BODY + 1);
-      boot.set(wheelsDate(21, 10, 26), START_AT_IN_BODY + WHEELS_CLOCK.length);
+      const clockAt = START_AT_IN_BODY + target.beforeClock.length;
+      const dateAt = START_AT_IN_BODY + target.clock.length;
+      const memory = {};
+      assert.deepEqual(runClock(body(r).subarray(clockAt, dateAt), memory), [0x02, 0x42, 0x07, PM | 0x03], '3:07:42 PM');
+      assert.deepEqual(memory, { [CRB]: 0 });
+      boot.set(target.beforeClock, START_AT_IN_BODY);
+      body(r).copy(boot, clockAt, clockAt, dateAt);
+      boot.set(wheelsDate(21, 10, 26), dateAt);
       assert.equal(body(r).equals(boot), true, 'the boot file');
 
       const again = launch({ image: r.image }, [], version);
