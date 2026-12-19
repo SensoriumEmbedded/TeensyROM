@@ -579,13 +579,23 @@ FLASHMEM void InitHndlr_REU()
 }  //InitHndlr_REU
 
 
+// Out of line: inlined, it costs every REU register access a push and pop on entry
+__attribute__((noinline)) static void IO2Read_NoREU(uint8_t Address)
+{
+   if (CurrentIOHandler == IOH_REU_TRPage) USBMouse_IO2Read(Address);
+}
+
 void IO2Hndlr_REU(uint8_t Address, bool R_Wn)
 {
    #ifdef DbgIOTraceLog
       BigBuf[BigBufCount] = Address | IOTLIO2; //initialize w/ address
    #endif
 
-   if (NumREU_Banks == 0) return;   // no REU: don't respond, looks like open bus
+   if (NumREU_Banks == 0)
+   {  // no REU: its registers don't respond, looks like open bus
+      if (R_Wn) IO2Read_NoREU(Address);
+      return;
+   }
 
    uint8_t PageAddress = Address;
    Address &= 0x1f; //only 5 register address lines, regs are ghosted over $DFxx 8x

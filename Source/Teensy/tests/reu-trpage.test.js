@@ -51,7 +51,7 @@ test('beside an REU, $DF30-$DF37 are the USB mouse\'s, on a repeat of the unused
     ['ff', 'a0', 'a3', 'a7', 'ff', 'ff', 'ff', 'ff']);
 });
 
-test('with no RAM for the REU, nothing in IO2 answers, so software finds no REU there', { skip }, () => {
+test('with no RAM for the REU, its registers don\'t answer, so software finds no REU there', { skip }, () => {
   assert.deepEqual(run(['init 0', 'banks 0', ...[0x00, 0x0a, BLOCK_ID].map(read)]), ['open', 'open', 'open']);
 });
 
@@ -59,8 +59,9 @@ test('under the stock REU, the unused registers stay open bus, $DF30 included', 
   assert.deepEqual(run(['init 0', `banks ${BANKS.toString(16)}`, 'stock 0', ...[0x0a, BLOCK_ID, 0x1f, 0x30].map(read)]), ['3f', 'open', 'open', 'open']);
 });
 
-test('with no RAM for the REU, $DF30 does not answer either', { skip }, () => {
-  assert.deepEqual(run(['init 0', 'banks 0', read(0x30)]), ['open']);
+test('with no RAM for the REU, the USB mouse still answers at $DF30-$DF37, but not under the stock REU', { skip }, () => {
+  assert.deepEqual(run(['init 0', 'banks 0', ...[0x2f, 0x30, 0x33, 0x37, 0x38].map(read)]), ['open', 'a0', 'a3', 'a7', 'open']);
+  assert.deepEqual(run(['init 0', 'banks 0', 'stock 0', read(0x30)]), ['open']);
 });
 
 // The C64 can start a transfer between a host job's setup and its slice, or between two slices.
