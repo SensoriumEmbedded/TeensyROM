@@ -249,20 +249,22 @@ FLASHMEM ATRespCode AT_RNDMAC(char* CmdArg)
 
 FLASHMEM ATRespCode AT_MAC(char* CmdArg)
 {
-   uint8_t octnum =1;
+   uint8_t octnum =0;
    uint8_t mac[6];   
    
    AddToPETSCIIStrToRxQueueLN("MAC Addr");
-   mac[0]=strtoul(CmdArg, NULL, 16);
    while(octnum<6)
    {
-      CmdArg=strchr(CmdArg, ':');
-      if(CmdArg==NULL)
+      char* End;
+      const unsigned long Octet = strtoul(CmdArg, &End, 16);
+      mac[octnum++]=Octet;
+      const bool Separated = octnum<6 ? *End==':' : (*End==0 || *End==' ');
+      if(End==CmdArg || Octet>0xFF || !Separated)
       {
          AddInvalidFormatToRxQueueLN();
          return ATRC_ERROR;
       }
-      mac[octnum++]=strtoul(++CmdArg, NULL, 16);     
+      CmdArg=End+1;
    }
    EEPwriteNBuf(eepAdMyMAC, mac, 6);
    AddUpdatedToRxQueueLN();
@@ -274,7 +276,7 @@ FLASHMEM ATRespCode AT_DHCP(char* CmdArg)
 {
    if(!VerifySingleBinArg(CmdArg)) return ATRC_ERROR;
 
-   EEPROM.write(eepAdDHCPEnabled, CmdArg[0]-'0');
+   SettingSet(stgDHCP, CmdArg[0]-'0');
    AddUpdatedToRxQueueLN();
    AddDHCPEnDisToRxQueueLN();
    return ATRC_OK;
@@ -282,13 +284,12 @@ FLASHMEM ATRespCode AT_DHCP(char* CmdArg)
 
 FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 {
-   uint16_t NewTime = atol(CmdArg);
-   if(NewTime==0)
+   int32_t NewTime = atol(CmdArg);
+   if(!SettingSet(stgDHCPTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();
       return ATRC_ERROR;
    }   
-   EEPROM.put(eepAdDHCPTimeout, NewTime);
    AddUpdatedToRxQueueLN();
    AddDHCPTimeoutToRxQueueLN();
    return ATRC_OK;
@@ -296,13 +297,12 @@ FLASHMEM ATRespCode AT_DHCPTIME(char* CmdArg)
 
 FLASHMEM ATRespCode AT_DHCPRESP(char* CmdArg)
 {
-   uint16_t NewTime = atol(CmdArg);
-   if(NewTime==0)
+   int32_t NewTime = atol(CmdArg);
+   if(!SettingSet(stgDHCPResponseTimeout, NewTime))
    {
       AddInvalidFormatToRxQueueLN();
       return ATRC_ERROR;
    }
-   EEPROM.put(eepAdDHCPRespTO, NewTime);
    AddUpdatedToRxQueueLN();
    AddDHCPRespTOToRxQueueLN();
    return ATRC_OK;

@@ -52,8 +52,7 @@ char SerialStringBuf[MaxPathLength+6] = "err"; // used for message passing to C6
 volatile uint8_t doReset = true;
 const unsigned char *HIROM_Image = NULL;
 const unsigned char *LOROM_Image = NULL;
-volatile uint8_t eepDataToWrite;
-volatile uint16_t eepAddrToWrite;
+volatile uint8_t MirrorRegToSave; //the IO1 register whose byte rsWriteEEPROM stores
 StructMenuItem *MenuSource;
 uint16_t SelItemFullIdx = 0;  //logical full index into menu for selected item
 uint16_t NumItemsFull;  //Num Items in Current Menu
@@ -546,7 +545,7 @@ FLASHMEM void InitHndlr_TeensyROM()
 {
    IO1[rwRegNextIOHndlr] = EEPROM.read(eepAdNextIOHndlr);  //in case it was over-ridden by .crt
    //MIDI handlers for MIDI2SID:
-   if(IO1[rwRegMIDISettings] & rMIDISetNoteOffOnEn)
+   if(SettingGet(stgMIDINoteOnOff))
    {
       usbHostMIDI.setHandleNoteOff      (M2SOnNoteOff);             // 8x
       usbDevMIDI.setHandleNoteOff       (M2SOnNoteOff);             // 8x
@@ -555,12 +554,12 @@ FLASHMEM void InitHndlr_TeensyROM()
    }
 
    //These are for debug only, only note on/off is actually used
-   if(IO1[rwRegMIDISettings] & rMIDISetControlChangeEn)
+   if(SettingGet(stgMIDIControlChange))
    {
       usbHostMIDI.setHandleControlChange(M2SOnControlChange);       // Bx
       usbDevMIDI.setHandleControlChange (M2SOnControlChange);       // Bx
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetPitchChangeEn)
+   if(SettingGet(stgMIDIPitchBend))
    {
       usbHostMIDI.setHandlePitchChange  (M2SOnPitchChange);         // Ex
       usbDevMIDI.setHandlePitchChange   (M2SOnPitchChange);         // Ex
@@ -722,56 +721,21 @@ void IO1Hndlr_TeensyROM(uint8_t Address, bool R_Wn)
          case rwRegNextIOHndlr:
             if (Data & 0x80) Data = LastSelectableIOH; //wrap around to last item if negative
             else if (Data > LastSelectableIOH) Data = 0; //wrap around to first item if above max
-            IO1[rwRegNextIOHndlr]= Data;
-            eepAddrToWrite = eepAdNextIOHndlr;
-            eepDataToWrite = Data;
+            //fall through
+         case rwRegMIDISettings:
+         case rwRegMIDISettings2:
+         case rwRegPwrUpDefaults:
+         case rwRegPwrUpDefaults2:
+         case rwRegPwrUpDefaults3:
+         case rwRegTimezone:
+         case rwRegColorRefStart ... (rwRegColorRefStart+NumColorRefs-1):
+            IO1[Address]= Data;
+            MirrorRegToSave = Address;
             IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
             break;
          case rWRegCurrMenuWAIT:
             IO1[rWRegCurrMenuWAIT]=Data;
             IO1[rwRegStatus] = rsChangeMenu; //work this in the main code
-            break;
-         case rwRegMIDISettings:
-            IO1[rwRegMIDISettings]= Data;
-            eepAddrToWrite = eepAdMIDISettings;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegMIDISettings2:
-            IO1[rwRegMIDISettings2]= Data;
-            eepAddrToWrite = eepAdMIDISettings2;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegPwrUpDefaults:
-            IO1[rwRegPwrUpDefaults]= Data;
-            eepAddrToWrite = eepAdPwrUpDefaults;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegPwrUpDefaults2:
-            IO1[rwRegPwrUpDefaults2]= Data;
-            eepAddrToWrite = eepAdPwrUpDefaults2;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegPwrUpDefaults3:
-            IO1[rwRegPwrUpDefaults3]= Data;
-            eepAddrToWrite = eepAdPwrUpDefaults3;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegTimezone:
-            IO1[rwRegTimezone]= Data;
-            eepAddrToWrite = eepAdTimezone;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
-            break;
-         case rwRegColorRefStart ... (rwRegColorRefStart+NumColorRefs-1):
-            IO1[Address]= Data;
-            eepAddrToWrite = Address-rwRegColorRefStart +eepAdColorRefStart;
-            eepDataToWrite = Data;
-            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
             break;
          case wRegSearchLetterWAIT:
             IO1[wRegSearchLetterWAIT] = Data;
