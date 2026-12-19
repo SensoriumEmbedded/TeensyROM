@@ -53,7 +53,7 @@ struct GeosFormat
    bool TwoSided;
 };
 
-struct GeosDate { uint8_t Year, Month, Day, Hour, Minute; };
+struct GeosDate { uint8_t Year, Month, Day, Hour, Minute, Second; };
 
 // A GEOS version the TR sets up: its boot disk's DeskTop and the input driver the TR adds
 struct GeosTarget

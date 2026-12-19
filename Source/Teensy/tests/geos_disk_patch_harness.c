@@ -40,7 +40,7 @@ static int Inspect(struct GeosDisk *Disk)
 
 int main(int argc, char **argv)
 {
-   const struct GeosDate Date = { 26, 10, 16, 12, 0 };
+   const struct GeosDate Date = { 26, 10, 16, 12, 0, 0 };
    struct GeosDisk Disk = { 0 };
    FILE *In, *Out;
    size_t Size;

@@ -128,7 +128,7 @@ FLASHMEM static struct GeosDate GeosToday()
    tmElements_t Now;
 
    breakTime(Teensy3Clock.get() + (int16_t)Timezone * 30 * 60, Now);
-   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute };
+   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second };
 }
 
 FLASHMEM static bool GeosPatchFile(const struct GeosLauncher *Launcher, const char *Path, char *Error, size_t ErrorSize)
