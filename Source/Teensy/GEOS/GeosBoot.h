@@ -324,18 +324,33 @@ struct GeosClockRun
    void (*Set)(uint8_t *Run, const struct GeosDate *Now);
 };
 
-// GEOS 64 sets the date with three immediate stores and the clock in CIA 1 with another run. The clock's run
-// follows a loop that leaves X zero, which the patched run uses for the seconds and tenths.
-static const uint8_t Geos64StartDate[] = { 0xa9, 0x17, 0x8d, 0x18, 0x85, 0xa9, 0x03, 0x8d, 0x17, 0x85, 0xa9, 0x5c, 0x8d, 0x16, 0x85 };
-static const uint8_t Geos64StartClock[] =
+// Both GEOS versions start CIA 1's clock with the same code. Its alarm-bit clear keeps CRB's other bits, which leaves
+// no room for the seconds, so the patched code stores the value GEOS's FirstInit gives CRB. GEOS 128 has run FirstInit
+// by then and GEOS 64 runs it right after.
+#define GEOS_START_CLOCK                                                              \
+   0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc, /* clear the alarm-set bit */      \
+   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   /* hour 1 PM */                    \
+   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   /* minute 0 */                     \
+   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc              /* second and tenths 0; the tenths start the clock */
+#define GEOS_FIRST_INIT_CRB 0x00
+
+FLASHMEM static void GeosSetTime(uint8_t *Run, const struct GeosDate *Now)
 {
-   0xca, 0xd0, 0xe4,                               // dex : bne, the loop before it
-   0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc, // clear the alarm-set bit
-   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   // hour 1 PM
-   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   // minute 0
-   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,             // second and tenths 0; the tenths start the clock
-};
-#define GEOS64_CLOCK_TIME 11
+   const uint8_t Time[] =
+   {
+      0xa9, GEOS_FIRST_INIT_CRB, 0x8d, 0x0f, 0xdc,
+      0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
+      0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
+      0xa9, GeosBcd(Now->Second), 0x8d, 0x09, 0xdc,
+      0x8d, 0x08, 0xdc,                            // the tenths take the second's last digit
+      0xea,
+   };
+
+   memcpy(Run, Time, sizeof Time);
+}
+
+static const uint8_t Geos64StartDate[] = { 0xa9, 0x17, 0x8d, 0x18, 0x85, 0xa9, 0x03, 0x8d, 0x17, 0x85, 0xa9, 0x5c, 0x8d, 0x16, 0x85 };
+static const uint8_t Geos64StartClock[] = { GEOS_START_CLOCK };
 
 FLASHMEM static void Geos64SetDate(uint8_t *Run, const struct GeosDate *Now)
 {
@@ -344,33 +359,16 @@ FLASHMEM static void Geos64SetDate(uint8_t *Run, const struct GeosDate *Now)
    Run[11] = Now->Year;
 }
 
-FLASHMEM static void Geos64SetTime(uint8_t *Run, const struct GeosDate *Now)
-{
-   const uint8_t Time[] =
-   {
-      0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
-      0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
-      0x8e, 0x09, 0xdc, 0x8e, 0x08, 0xdc,
-   };
-
-   memcpy(Run + GEOS64_CLOCK_TIME, Time, sizeof Time);
-}
-
 static const struct GeosClockRun Geos64ClockRuns[] PROGMEM =
 {
    { Geos64StartDate, sizeof Geos64StartDate, Geos64SetDate },
-   { Geos64StartClock, sizeof Geos64StartClock, Geos64SetTime },
+   { Geos64StartClock, sizeof Geos64StartClock, GeosSetTime },
 };
 
-// GEOS 128 sets the clock and then the date in one run, behind a store of zero. No register is known to be zero
-// there and the run has no byte to spare for clearing one, so the patched run makes that store load X instead.
+// GEOS 128 sets the clock and then the date in one run
 static const uint8_t Geos128StartUp[] =
 {
-   0xa9, 0x00, 0x8d, 0xc5, 0x88,                   // lda #0 : sta $88c5
-   0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc, // clear the alarm-set bit
-   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   // hour 1 PM
-   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   // minute 0
-   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,             // second and tenths 0; the tenths start the clock
+   GEOS_START_CLOCK,
    0xa9, 0x5c, 0x8d, 0x16, 0x85,                   // year 92
    0xa9, 0x03, 0x8d, 0x17, 0x85,                   // month 3
    0xa9, 0x17, 0x8d, 0x18, 0x85,                   // day 23
@@ -378,19 +376,12 @@ static const uint8_t Geos128StartUp[] =
 
 FLASHMEM static void Geos128SetClock(uint8_t *Run, const struct GeosDate *Now)
 {
-   const uint8_t StartUp[sizeof Geos128StartUp] =
-   {
-      0xa2, 0x00, 0x8e, 0xc5, 0x88,
-      0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc,
-      0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
-      0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
-      0x8e, 0x09, 0xdc, 0x8e, 0x08, 0xdc,
-      0xa9, Now->Year, 0x8d, 0x16, 0x85,
-      0xa9, Now->Month, 0x8d, 0x17, 0x85,
-      0xa9, Now->Day, 0x8d, 0x18, 0x85,
-   };
+   uint8_t *Date = Run + sizeof Geos64StartClock;
 
-   memcpy(Run, StartUp, sizeof StartUp);
+   GeosSetTime(Run, Now);
+   Date[1] = Now->Year;
+   Date[6] = Now->Month;
+   Date[11] = Now->Day;
 }
 
 static const struct GeosClockRun Geos128ClockRuns[] PROGMEM = { { Geos128StartUp, sizeof Geos128StartUp, Geos128SetClock } };
