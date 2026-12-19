@@ -115,6 +115,14 @@ ShowTRSettings:
    eor #rpud3FreezerREUDisable  ;invert to show enabled (not disabled)
    jsr PrintOnOff
 
+   ldx #20 ;row USB Mouse Divider
+   ldy #SetValColumn ;col
+   clc
+   jsr SetCursor
+   jsr GetMouseDivider
+   jsr PrintIntByte
+   lda #' '  ;clear residual digits
+   jsr SendChar
 
 WaitTRSettingsKey:
    jsr DisplayTime   
@@ -235,6 +243,33 @@ smcNewAltBtnActionVal
    jsr WaitForTRWaitMsg
    jmp ShowTRSettings
 
++  cmp #'h'  ;USB Mouse Divider Increment
+   bne +
+   jsr GetMouseDivider
+   cmp #rpud3MouseDividerMask  ;the largest, wraps to 1
+   bne ++
+   lda #0
+++ clc
+   adc #1
+   jmp UpdMouseDivider
+
++  cmp #'H'  ;USB Mouse Divider Decrement
+   bne +
+   jsr GetMouseDivider
+   sec
+   sbc #1
+   bne UpdMouseDivider
+   lda #rpud3MouseDividerMask  ;1 wraps to the largest
+UpdMouseDivider
+   sta smcNewMouseDivider+1
+   lda rwRegPwrUpDefaults3+IO1Port
+   and #rpud3MouseDividerMaskInv  ;preserve the other bits
+smcNewMouseDivider
+   ora #0
+   sta rwRegPwrUpDefaults3+IO1Port
+   jsr WaitForTRWaitMsg
+   jmp ShowTRSettings
+
 ;+  cmp #'f'  ;Reboot TeensyROM
 ;   bne +
 ;   lda #139  ; 155 default minus bit 4
@@ -248,6 +283,14 @@ smcNewAltBtnActionVal
    jmp WaitTRSettingsKey   
    
    
+GetMouseDivider:  ;A = the USB mouse divider setting, 1-31
+   lda rwRegPwrUpDefaults3+IO1Port
+   and #rpud3MouseDividerMask
+   bne +
+   lda #rpud3MouseDividerDefault  ;stored 0 means the default
++  rts
+
+
 MsgTRSettings:
    !tx EscC,EscSourcesColor, ChrRvsOn, " Config: TeensyROM General ", ChrReturn, ChrReturn
    
@@ -265,6 +308,7 @@ MsgTRSettings:
    !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "e",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Show File Extensions:", ChrReturn
    !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "TR+ Ext Reset Detect:", ChrReturn   
    !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "g",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RR/FC3-101/SS TR+REU:", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "h/H", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "   USB Mouse Divider:", ChrReturn
    ;!tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Reboot TeensyROM" , ChrReturn
    !tx 0 
 

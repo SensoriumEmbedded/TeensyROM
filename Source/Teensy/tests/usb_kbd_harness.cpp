@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// usb_kbd_harness: the USB Keyboard Special IO (IOH_UsbKbd.c), driven from stdin one command
+// usb_kbd_harness: the USB Keyboard Out Special IO (IOH_UsbKbd.c), driven from stdin one command
 // a line, as the C64, the main loop and the USB core would drive it:
 //   w REG VAL      an IO1 write of VAL (hex) at $DE00+REG (hex)
 //   r REG          an IO1 read, printing "read XX" or "open"

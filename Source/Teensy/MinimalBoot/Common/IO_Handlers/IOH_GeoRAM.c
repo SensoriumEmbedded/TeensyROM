@@ -105,7 +105,7 @@ void IO2Hndlr_GeoRAM(uint8_t Address, bool R_Wn)
 {
    if (Address < GeoRAM_RegsBase)
    {
-      TRPageIO(Address, R_Wn);
+      TRPageIO(Address, R_Wn, true);
       return;
    }
    if (R_Wn) return;   // write-only registers

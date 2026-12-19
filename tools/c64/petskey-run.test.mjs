@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Runs the menu's PETSKEY from its committed header (build-c64.test.mjs keeps that header in step
-// with the source) on a model of the USB Keyboard Special IO (docs/USB_Keyboard.md): from its SYS
+// with the source) on a model of the USB Keyboard Out Special IO (docs/USB_Keyboard.md): from its SYS
 // line to the main loop, a key typed on the C64's matrix, RESTORE (an NMI, with no release of its
 // own) typed as a held TAB, and RUN/STOP + RESTORE back to BASIC.
 // The KERNAL is stubbed: only CHROUT (which does nothing) and the NMI entry; the program calls no other.
@@ -196,7 +196,7 @@ test('PETSKEY on a C128 drives the extended keyboard lines at $D02F', () => {
   assert.ok(m.vicKbdWrites > 0);
 });
 
-test('PETSKEY with no USB Keyboard at $DE00 writes nothing there and returns', () => {
+test('PETSKEY with no USB Keyboard Out at $DE00 writes nothing there and returns', () => {
   const m = new C64({ io: openBus });
   m.finish();
   assert.deepEqual(m.usb, []);
