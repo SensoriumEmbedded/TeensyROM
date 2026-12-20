@@ -11,7 +11,8 @@
 1. Put your GEOS 64 boot disk image in `/GEOS64` on the SD card. See [SD card setup](#sd-card-setup).
 2. Plug a USB mouse into the TeensyROM's USB host port.
 3. On a TR+, set Special IO to `512KB REU` or `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
-4. In the main menu, press `F1` (Teensy Memory), open **Utilities**, and select **GEOS 64**.
+4. In the main menu, press `F1` (Teensy Memory), open **GEOS**, and select **GEOS 64**.
+   * Firmware 0.9.1 and earlier have it under **Utilities**. Hot keys, autolaunch settings and NFC tags saved from there still start it.
 
 ## SD card setup
 * Make a folder named `/GEOS64` on the SD card.
