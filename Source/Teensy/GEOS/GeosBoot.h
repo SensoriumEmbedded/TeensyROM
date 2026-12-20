@@ -391,21 +391,68 @@ FLASHMEM static void Geos128SetClock(uint8_t *Run, const struct GeosDate *Now)
 
 static const struct GeosClockRun Geos128ClockRuns[] = { { Geos128StartUp, sizeof Geos128StartUp, Geos128SetClock } };
 
-// Sets the date and time GEOS starts with. Leaves the body as it is, and returns false, for a boot file whose
-// start-up code is not the one the target knows
-static bool GeosSetClock(uint8_t *Body, uint32_t Length, const struct GeosTarget *Target, const struct GeosDate *Now)
+// GDOS64 starts from GD.FBOOT, a PRG of its own. The run takes in the loop behind its clock code, whose lda #0 repeats
+// a value A already has: the two bytes that the seconds need.
+static const uint8_t Gdos64StartDate[] PROGMEM = { 0xa9, 0x16, 0x8d, 0x16, 0x85, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0xa9, 0x01, 0x8d, 0x18, 0x85 };
+static const uint8_t Gdos64StartClock[] PROGMEM =
 {
-   for (uint8_t i = 0; i < Target->ClockRunCount; i++)
+   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   // hour 1 PM
+   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   // minute 0
+   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,             // second and tenths 0; the tenths start the clock
+   0xa9, 0x30, 0x85, 0x01,                         // IO out
+   0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
+   0xa9, 0x00, 0x8d, 0xc5, 0x88,
+};
+
+FLASHMEM static void Gdos64SetDate(uint8_t *Run, const struct GeosDate *Now)
+{
+   Run[1] = Now->Year;
+   Run[6] = Now->Month;
+   Run[11] = Now->Day;
+}
+
+FLASHMEM static void Gdos64SetTime(uint8_t *Run, const struct GeosDate *Now)
+{
+   const uint8_t StartClock[sizeof Gdos64StartClock] =
    {
-      const struct GeosClockRun *Run = &Target->ClockRuns[i];
-      if (!GeosFindOnce(Body, Length, Run->Pattern, Run->Size)) return false;
+      0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
+      0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
+      0xa9, GeosBcd(Now->Second), 0x8d, 0x09, 0xdc,
+      0x8d, 0x08, 0xdc,                            // the tenths take the second's last digit
+      0xa9, 0x30, 0x85, 0x01,
+      0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
+      0x8d, 0xc5, 0x88,
+   };
+
+   memcpy(Run, StartClock, sizeof StartClock);
+}
+
+static const struct GeosClockRun Gdos64ClockRuns[] PROGMEM =
+{
+   { Gdos64StartDate, sizeof Gdos64StartDate, Gdos64SetDate },
+   { Gdos64StartClock, sizeof Gdos64StartClock, Gdos64SetTime },
+};
+
+// Sets the date and time a GEOS starts with. Leaves the body as it is, and returns false, for a boot file whose
+// start-up code does not have each of the runs
+FLASHMEM static bool GeosSetClock(uint8_t *Body, uint32_t Length, const struct GeosClockRun *Runs, uint8_t RunCount,
+                                  const struct GeosDate *Now)
+{
+   for (uint8_t i = 0; i < RunCount; i++)
+   {
+      if (!GeosFindOnce(Body, Length, Runs[i].Pattern, Runs[i].Size)) return false;
    }
-   for (uint8_t i = 0; i < Target->ClockRunCount; i++)
+   for (uint8_t i = 0; i < RunCount; i++)
    {
-      const struct GeosClockRun *Run = &Target->ClockRuns[i];
-      Run->Set(GeosFindOnce(Body, Length, Run->Pattern, Run->Size), Now);
+      Runs[i].Set(GeosFindOnce(Body, Length, Runs[i].Pattern, Runs[i].Size), Now);
    }
    return true;
+}
+
+// Any other PRG does not have the runs, so its name does not matter
+FLASHMEM static inline bool Gdos64SetClock(uint8_t *Prg, uint32_t Length, const struct GeosDate *Now)
+{
+   return GeosSetClock(Prg, Length, Gdos64ClockRuns, sizeof Gdos64ClockRuns / sizeof Gdos64ClockRuns[0], Now);
 }
 
 // GEOS 128 leaves "CBM" and $03E4 in bank 1 at $FFF5, and the C128 kernal resumes there on every reset until the
@@ -443,7 +490,7 @@ FLASHMEM static inline bool GeosBuildBootImage(struct GeosDisk *Disk, const stru
       return GeosFail(Disk, PSTR("the boot file's disk driver is not one the TR can replace"));
    }
    if (!GeosBreakResetKey(Disk, Out, *Length)) return false;
-   *ClockSet = GeosSetClock(Out + 2, *Length - 2, Target, Now);
+   *ClockSet = GeosSetClock(Out + 2, *Length - 2, Target->ClockRuns, Target->ClockRunCount, Now);
    return true;
 }
 

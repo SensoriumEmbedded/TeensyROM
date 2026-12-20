@@ -131,6 +131,13 @@ FLASHMEM static struct GeosDate GeosToday()
    return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second };
 }
 
+FLASHMEM void GdosStartClock(uint8_t *Prg, uint32_t Size)
+{
+   struct GeosDate Now = GeosToday();
+
+   if (Gdos64SetClock(Prg, Size, &Now)) SendMsgPrintfln(PSTR("Set the GDOS64 clock"));
+}
+
 FLASHMEM static bool GeosPatchFile(const struct GeosLauncher *Launcher, const char *Path, char *Error, size_t ErrorSize)
 {
    File Image = SD.open(Path, FILE_WRITE_BEGIN);

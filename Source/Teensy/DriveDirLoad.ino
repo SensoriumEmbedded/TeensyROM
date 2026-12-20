@@ -440,6 +440,7 @@ FLASHMEM void HandleExecution()
             LaunchC128BasicPrg(MenuSelCpy.Code_Image, MenuSelCpy.Size);
             break;
          }
+         GdosStartClock(MenuSelCpy.Code_Image, MenuSelCpy.Size);
          //set up for transfer
          SendMsgPrintfln("PRG xfer %luK to $%04x:$%04x\n", 
             MenuSelCpy.Size/1024,
