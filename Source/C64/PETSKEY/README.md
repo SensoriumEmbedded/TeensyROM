@@ -1,7 +1,7 @@
 # PETSKEY
 
 The C64 or C128 keyboard as a USB keyboard for whatever the TeensyROM's micro-USB port is
-plugged into, through the USB Keyboard Special IO ([docs/USB_Keyboard.md](../../../docs/USB_Keyboard.md)).
+plugged into, through the USB Keyboard Out Special IO ([docs/USB_Keyboard.md](../../../docs/USB_Keyboard.md)).
 It is in the TR menu under Utilities, and the menu starts the Special IO for it.
 
 `source/PETSKEY.asm` is a USB-only build of
