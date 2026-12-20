@@ -43,7 +43,7 @@ FLASHMEM time_t NoEarlierThanBuild(time_t Clock, time_t BuildDate)
 FLASHMEM uint8_t DaysInMonth(uint8_t Month, uint16_t Year)
 {
    if (Month == 2) return Year % 4 ? 28 : 29; //2000 is a leap year, so every fourth one is in this range
-   return Month == 4 || Month == 6 || Month == 9 || Month == 11 ? 30 : 31;
+   return 30 + ((Month ^ (Month >> 3)) & 1); //odd months are the long ones, and from August the even ones
 }
 
 //Keeps the time of day, and the day unless the new month is too short for it.

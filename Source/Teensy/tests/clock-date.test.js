@@ -72,6 +72,12 @@ test('a day the new month does not have becomes its last day', { skip }, () => {
   assert.equal(shift('2027-07-31T08:00:00', 1), '2027-08-31T08:00:00');
 });
 
+test('every month ends on its own last day', { skip }, () => {
+  [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].forEach((lastDay, i) => {
+    assert.equal(shift('2026-12-31T08:00:00', i + 1), `2027-${String(i + 1).padStart(2, '0')}-${lastDay}T08:00:00`);
+  });
+});
+
 test('a step out of 2000-2099 changes nothing', { skip }, () => {
   assert.equal(shift('2099-06-15T08:00:00', 12), '2099-06-15T08:00:00');
   assert.equal(shift('2099-12-15T08:00:00', 1), '2099-12-15T08:00:00');
