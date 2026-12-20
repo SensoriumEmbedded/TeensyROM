@@ -2,7 +2,7 @@
 ;
 ; Minesweeper for the TeensyROM. It takes a 1351 mouse in port 1, a joystick in port 2, and a USB mouse
 ;  on the TR's USB host port (USBMouse.c has its registers), all at once. The TR menu's entry brings the
-;  USB mouse with it; a copy loaded from a disk or a card sees it while the Special IO is USB Mouse,
+;  USB mouse with it; a copy loaded from a disk or a card sees it while the Special IO is USB Mouse In,
 ;  GeoRAM or REU+USB Mouse/Disk.
 ;
 ; tools/c64/minesweeper-run.test.mjs runs this code from its committed header and reads the
