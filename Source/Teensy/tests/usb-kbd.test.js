@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The USB Keyboard Special IO (IOH_UsbKbd.c): HID usage presses and releases written at
+// The USB Keyboard Out Special IO (IOH_UsbKbd.c): HID usage presses and releases written at
 // $DE00, boot-protocol reports out of the device port.
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -142,6 +142,19 @@ set60NTSC
    bpl NotC128     ;  its $d03f then reads with bit 7 clear, where a VIC-IIe reads $ff
    txa
    ora #rvtcC128   ;firmware uses this to pick C128 DMA timing
+   pha
+   ;a reset into C64 mode leaves the VDC as the last program had it, where a GEOS 128 desktop blinks
+   ldx #VDCRegMode
+BlankVDC
+   stx VDCAddr
+-  bit VDCAddr
+   bpl -
+   lda #0
+   sta VDCData
+   inx
+   cpx #VDCRegColors+1
+   bne BlankVDC
+   pla
    tax
 NotC128
    stx wRegVid_TOD_Clks+IO1Port
