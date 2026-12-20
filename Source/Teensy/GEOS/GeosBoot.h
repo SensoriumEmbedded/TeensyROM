@@ -369,8 +369,8 @@ FLASHMEM static void Geos128SetClock(uint8_t *Run, const struct GeosDate *Now)
 
 static const struct GeosClockRun Geos128ClockRuns[] = { { Geos128StartUp, sizeof Geos128StartUp, Geos128SetClock } };
 
-// GDOS64 starts from GD.FBOOT, a PRG of its own. The run takes in the loop behind its clock code, whose lda #0 repeats
-// a value A already has: the two bytes that the seconds need.
+// GDOS64 starts from GD.FBOOT, a PRG of its own. The run takes in the loop behind its clock code, which loads
+// A with 0 twice more: the bytes that the seconds need.
 static const uint8_t Gdos64StartDate[] PROGMEM = { 0xa9, 0x16, 0x8d, 0x16, 0x85, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0xa9, 0x01, 0x8d, 0x18, 0x85 };
 static const uint8_t Gdos64StartClock[] PROGMEM =
 {
@@ -396,9 +396,9 @@ FLASHMEM static void Gdos64SetTime(uint8_t *Run, const struct GeosDate *Now)
       0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
       0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
       0xa9, GeosBcd(Now->Second), 0x8d, 0x09, 0xdc,
-      0x8d, 0x08, 0xdc,                            // the tenths take the second's last digit
-      0xa9, 0x30, 0x85, 0x01,
-      0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
+      0xa9, 0x00, 0x8d, 0x08, 0xdc,
+      0xa0, 0x30, 0x84, 0x01,                      // by way of Y, so that A stays 0
+      0xa2, 0x06, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
       0x8d, 0xc5, 0x88,
    };
 

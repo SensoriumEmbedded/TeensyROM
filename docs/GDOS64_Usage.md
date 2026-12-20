@@ -35,12 +35,14 @@ Some C64 software expects a smaller REU. Delete or rename `/reu.cfg` to go back 
 3. In the file browser, highlight `gdos64.reu` and press `<Shift-R>` to make it the REU's file.
 4. Select `gdos64.prg`.
 
-Steps 2 and 3 are kept, so after the first time only step 4 is left.
+Steps 2 and 3 are kept, so after the first time only step 4 is left, unless you chose [another REU file](#your-files) in between.
 
 ## Your files
 * **My Computer** opens the drives. Drive A is the REU disk, named `REUDISK`: 12 MB, with GDOS64 on it and the rest free.
 * `gdos64.reu` is the REU, not a copy of it: what you save is still there the next time.
 * The TR+ writes changes to the card in the background. Wait a few seconds after saving before turning the power off.
+* **Choose another REU file before you start anything else that uses the REU**, GEOS 64 and GEOS 128 included, or set Special IO to something without one. Whatever runs with `gdos64.reu` chosen writes over GDOS64 in it: GDOS64 then shows its title and a garbled desktop, and the file has to be replaced.
+  * Highlight another `.reu` file in the file browser and press `<Shift-R>`, and choose `gdos64.reu` again before the next GDOS64 start.
 * To back up, copy `gdos64.reu` to your computer. To start over, put a newly made one on the card.
 
 ## Mouse
@@ -69,6 +71,7 @@ On the C64:
 | What you see | Meaning |
 |--|--|
 | The GDOS64 text screen, then nothing, or a message and `READY.` | The REU is missing or has no GDOS64 in it. Check Special IO, that `/reu.cfg` is in the root of the card, and that `gdos64.reu` is the file chosen with `<Shift-R>`. |
+| The title screen, then a garbled desktop | Another program ran with `gdos64.reu` as its REU and wrote over it. Put a backup or a newly made one on the card. See [Your files](#your-files). |
 | The pointer does not move | Special IO is `512KB REU`, which has no mouse. Set it to `REU+USB Mouse/Disk`. |
 
  <br>

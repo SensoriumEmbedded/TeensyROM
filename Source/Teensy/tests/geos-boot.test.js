@@ -97,13 +97,14 @@ const ALARM_SELECT = 0x80;
 const TOD_TENTHS = 0xdc08;
 const TOD_HOURS = 0xdc0b;
 const PM = 0x80;
-const UNKNOWN_X = 0x5a;
+const UNKNOWN_INDEX = 0x5a;
 
 // Runs the start-up clock code the way a 6526 takes it: writes go to the alarm while CRB selects it, and writing
 // hour 12 flips AM/PM. Returns the TOD registers it sets, tenths first; CRB and other stores land in memory.
 function runClock(code, memory = {}, crb = ALARM_SELECT) {
   let a = 0;
-  let x = UNKNOWN_X;
+  let x = UNKNOWN_INDEX;
+  let y = UNKNOWN_INDEX;
   const tod = [];
   const write = (address, value) => {
     if (address === CRB) memory[CRB] = crb = value;
@@ -121,6 +122,8 @@ function runClock(code, memory = {}, crb = ALARM_SELECT) {
     else if (op === 0x8d) write(word, a), (pc += 3);
     else if (op === 0xea) pc += 1;
     else if (op === 0xa2) (x = code[pc + 1]), (pc += 2);
+    else if (op === 0xa0) (y = code[pc + 1]), (pc += 2);
+    else if (op === 0x84) write(code[pc + 1], y), (pc += 2);
     else if (op === 0x85) write(code[pc + 1], a), (pc += 2);
     else if (op === 0x9d) write(word + x, a), (pc += 3);
     else if (op === 0xca) (x = (x - 1) & 0xff), (pc += 1);
@@ -357,7 +360,7 @@ test('a GDOS64 start program gets the date and time, and does the rest as before
     const [stock, patched] = [{}, {}];
     runClock(prg.subarray(at, at + GDOS_CLOCK.length), stock, 0);
     const tod = runClock(r.prg.subarray(at, at + GDOS_CLOCK.length), patched, 0);
-    assert.deepEqual(tod, [0x08, 0x38, 0x47, held], `${hour}:47:38`);
+    assert.deepEqual(tod, [0x00, 0x38, 0x47, held], `${hour}:47:38`);
     assert.deepEqual(patched, stock);
     const date = {};
     runClock(r.prg.subarray(at + GDOS_CLOCK.length + 1, prg.length - 1), date);
