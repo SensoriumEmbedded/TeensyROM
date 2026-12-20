@@ -34,7 +34,7 @@ function trPage(mouse) {
   return (offset) => {
     if (offset === 0) return mouse.dx & 0xff;
     if (offset === 1) return mouse.dy & 0xff;
-    if (offset === 2) return mouse.buttons;
+    if (offset === 2) return mouse.buttons | 0x80;
     if (offset >= 3 && offset < 6) return id('TRM')[offset - 3];
     if (offset >= 0x10 && offset < 0x13) return id('TRB')[offset - 0x10];
     return 0;

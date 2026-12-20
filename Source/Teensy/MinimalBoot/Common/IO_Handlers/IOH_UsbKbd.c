@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// USB Keyboard: the C64 types on whatever the Teensy's micro-USB port is plugged into, a
+// USB Keyboard Out: the C64 types on whatever the Teensy's micro-USB port is plugged into, a
 //  PC, a Mac or a MiSTer, as a boot-protocol keyboard. Only in the USB_MIDI_SERIAL_KEYBOARD
 //  USB type, which tools/build-firmware.mjs adds to its copy of the core (lib/usb-keyboard.mjs).
 //  A C64 program writes HID keyboard-page usages; it knows nothing of the USB side
@@ -24,7 +24,7 @@ void PollingHndlr_UsbKbd();
 
 stcIOHandlers IOHndlr_UsbKbd =
 {
-  "USB Keyboard",        //Name of handler
+  "USB Keyboard Out",    //Name of handler
   &InitHndlr_UsbKbd,     //Called once at handler startup
   &IO1Hndlr_UsbKbd,      //IO1 R/W handler
   NULL,                  //IO2 R/W handler

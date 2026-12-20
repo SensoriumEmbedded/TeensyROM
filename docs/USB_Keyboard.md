@@ -1,6 +1,6 @@
 # The C64 keyboard as a USB keyboard
 
-The firmware has a Special IO, **USB Keyboard**, that lets a C64 or C128 program type
+The firmware has a Special IO, **USB Keyboard Out**, that lets a C64 or C128 program type
 into whatever the TeensyROM's micro-USB port is plugged into: a PC, a Mac, a MiSTer. The
 computer sees a standard USB keyboard and needs no driver or host software.
 
@@ -18,13 +18,13 @@ IDE has no Serial + MIDI + keyboard USB type, so its menu has no PETSKEY either.
 
 1. Plug the TeensyROM's micro-USB port into the computer.
 2. In the TR menu, press `F1` (Teensy Memory), open **Utilities** and start **PETSKEY**
-   (the last entry). The menu starts the USB Keyboard Special IO for it; nothing needs
+   (the last entry). The menu starts the USB Keyboard Out Special IO for it; nothing needs
    setting first.
 3. PETSKEY shows the keyboard, with what each key types, and types over USB. Its status
    line shows whether a computer has set up the keyboard.
 
 A copy of PETSKEY or PETSKEY Remote loaded from a disk or the SD card needs **Special IO**
-set to **USB Keyboard** first (Settings; it comes after USB Mouse in the list). Either one
+set to **USB Keyboard Out** first (Settings; it comes right after USB Mouse In). Either one
 finds the registers on its own; PETSKEY says so if they are not there.
 
 **SHIFT three times** in a row, each press within about half a second of the last,
@@ -85,7 +85,7 @@ A minimal program that types "A":
   queue; the polling handler builds the report and sends it. Leaving the handler (the TR
   menu, a remote launch) releases every key. A build without the `USB_MIDI_SERIAL_KEYBOARD`
   USB type, such as one from the Arduino IDE, compiles none of this.
-- **Remote launches type too.** With USB Keyboard saved as the Special IO, a PRG sent and
+- **Remote launches type too.** With USB Keyboard Out saved as the Special IO, a PRG sent and
   launched over the remote protocol (USB serial, or the TCP listener when it is on) runs
   with the keyboard active, so whatever can reach the remote interface can type on the
   computer the micro-USB port is plugged into.

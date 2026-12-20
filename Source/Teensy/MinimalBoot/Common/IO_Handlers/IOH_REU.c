@@ -579,19 +579,34 @@ FLASHMEM void InitHndlr_REU()
 }  //InitHndlr_REU
 
 
+// Out of line: inlined, it costs every REU register access a push and pop on entry
+__attribute__((noinline)) static void IO2Read_NoREU(uint8_t Address)
+{
+   if (CurrentIOHandler == IOH_REU_TRPage) USBMouse_IO2Read(Address);
+}
+
 void IO2Hndlr_REU(uint8_t Address, bool R_Wn)
 {
    #ifdef DbgIOTraceLog
       BigBuf[BigBufCount] = Address | IOTLIO2; //initialize w/ address
    #endif
 
-   if (NumREU_Banks == 0) return;   // no REU: don't respond, looks like open bus
+   if (NumREU_Banks == 0)
+   {  // no REU: its registers don't respond, looks like open bus
+      if (R_Wn) IO2Read_NoREU(Address);
+      return;
+   }
 
+   uint8_t PageAddress = Address;
    Address &= 0x1f; //only 5 register address lines, regs are ghosted over $DFxx 8x
    if (R_Wn) //High (IO2 Read)
    {
-      if (Address < REUReg_NumRegs) DataPortWriteWaitLog(REURegs[Address]);  
-      else if (CurrentIOHandler == IOH_REU_TRPage) DataPortWriteWaitLog(0xff); // a 1764's unused registers; the TR's GEOS drivers look for the block device at $DF10 first
+      if (Address < REUReg_NumRegs) DataPortWriteWaitLog(REURegs[Address]);
+      else if (CurrentIOHandler == IOH_REU_TRPage)
+      {
+         // the mouse's $DF30 is a repeat of the unused registers
+         if (!USBMouse_IO2Read(PageAddress)) DataPortWriteWaitLog(0xff); // a 1764's unused registers; the TR's GEOS drivers look for the block device at $DF10 first
+      }
       
       if (Address == REUReg_Status) 
       {
@@ -785,12 +800,13 @@ FLASHMEM void PollingHndlr_REU()
 
 void PollingHndlr_REU_TRPage();
 void InitHndlr_REU_TRPage();
+void IO1Hndlr_REU_TRPage(uint8_t Address, bool R_Wn);
 
 stcIOHandlers IOHndlr_REU_TRPage =
 {
   "REU+USB Mouse/Disk", //Name of handler
   &InitHndlr_REU_TRPage, //Called once at handler startup
-  &TRPageIO,           //IO1 R/W handler
+  &IO1Hndlr_REU_TRPage, //IO1 R/W handler
   &IO2Hndlr_REU,       //IO2 R/W handler
   NULL,                //ROML Read handler, in addition to any ROM data sent
   NULL,                //ROMH Read handler, in addition to any ROM data sent
@@ -810,4 +826,9 @@ FLASHMEM void PollingHndlr_REU_TRPage()
    PollUSBMouse();
    PollTRBlock();
    PollingHndlr_REU();
+}
+
+void IO1Hndlr_REU_TRPage(uint8_t Address, bool R_Wn)
+{
+   TRPageIO(Address, R_Wn, false);
 }
