@@ -274,7 +274,7 @@
     * If a selected CRT file is associated with different Special IO (i.e. Epyx, EasyFlash etc), that Special IO will be loaded instead
   * Modem:
     * **Swift-Turbo/Modem**: a SwiftLink or Turbo232 cartridge with a modem on the TeensyROM's [Ethernet connection](Ethernet_Usage.md), and the [web browser](Browser_Usage.md).
-    * **Swift-Turbo Lite**: the same cartridge and modem without the web browser. It uses about 8 KB of the TeensyROM's memory in place of about 355 KB.
+    * **Swift-Turbo No Web**: the same cartridge and modem without the web browser. It uses about 8 KB of the TeensyROM's memory in place of about 355 KB.
   * RAM expansions:
     * **GeoRAM**: Berkeley Softworks geoRAM, 128K to 512K (as much as fits). Its window is at `$DE00` and its registers at `$DFFE`/`$DFFF`. The TeensyROM's USB mouse and [block device](TR_Block_Device.md) registers sit beside it at `$DF00`.
       * Loads `SD:/georam.ram` at launch. **(TR+ only)** Press and release the Alt button to save it there; the previous save is kept as `georam.bak`.
@@ -294,7 +294,7 @@
 |:--|:--|:--|
 | TeensyROM menu, file browser, Settings and SID player | Whole range | `$DF7F` |
 | MIDI (all four types) | Whole range | - |
-| Swift-Turbo/Modem, Swift-Turbo Lite (Swiftlink) | `$DE00`-`$DE03`, `$DE07` | - |
+| Swift-Turbo/Modem, Swift-Turbo No Web (Swiftlink) | `$DE00`-`$DE03`, `$DE07` | - |
 | ASID Player | `$DEC2`-`$DECC` | - |
 | BASIC with TeensyROM Commands | `$DEB2`-`$DEBC` | - |
 | GeoRAM | Whole range | Whole range: USB mouse and block device `$DF00`-`$DF7F`, registers `$DF80`-`$DFFF` |

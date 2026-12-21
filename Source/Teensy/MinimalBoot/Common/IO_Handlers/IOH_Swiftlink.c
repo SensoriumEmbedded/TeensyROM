@@ -43,7 +43,7 @@ stcIOHandlers IOHndlr_SwiftLink =
 //The same modem with no browser and a one-block Rx queue, for the RAM2 that leaves free
 stcIOHandlers IOHndlr_SwiftLinkLite =
 {
-  "Swift-Turbo Lite",       //Name of handler (IOHNameLength max)
+  "Swift-Turbo No Web",     //Name of handler (IOHNameLength max)
   &InitHndlr_SwiftLinkLite, //Called once at handler startup
   &IO1Hndlr_SwiftLink,      //IO1 R/W handler
   NULL,                     //IO2 R/W handler
@@ -67,7 +67,7 @@ stcIOHandlers IOHndlr_SwiftLinkLite =
 #define eepAdBMURL(BMNum)   (eepAdBMTitle(BMNum)+eepBMTitleSize)                    //EEPROM addr of bookmark URL
 #define BytesPerDot        (25*1024) //dot every 25k when downloading
 #define RxQueueNumBlocks    40      //Swift-Turbo/Modem: 40*8k=320k, holds a web page while the user reads it
-#define RxQueueLiteBlocks    1      //Swift-Turbo Lite
+#define RxQueueLiteBlocks    1      //Swift-Turbo No Web
 #define RxQueueBlockSize   (1024*8)
 #define NMITimeoutuS      7000    //DbgMsgs_SW only: if Rx data reg not read within this time from NMI assert, deassert NMI anyway.  7000uS is just under 1200 baud to read status reg
 #define Drive_USB            1
@@ -188,7 +188,7 @@ uint8_t  PrevURLQueueNum;   //current/latest in the link history queue
 uint8_t  UsedPageLinkBuffs;   //how many PageLinkBuff elements have been Used
 uint32_t  RxQueueHead, RxQueueTail, TxMsgOffset;
 uint32_t  RxQueueSize;       //bytes of RxQueue allocated by this start
-bool SwiftLite;              //started as Swift-Turbo Lite: no browser buffers are allocated
+bool SwiftLite;              //started as Swift-Turbo No Web: no browser buffers are allocated
 bool Verbose, EchoOn, ConnectedToHost, BrowserMode, PagePaused, PrintingHyperlink;
 uint32_t PageCharsReceived;
 uint32_t NMIassertMicros;
@@ -448,7 +448,7 @@ FLASHMEM void InitSwiftLink(bool Lite)
    //    Queues/link buffs (below): 320k+128+29k+5.5k= ~355k total
    //    RAM2 free w/ ethernet loaded & drive menu cleared: 392k (though will show less if fragmented)
    //    RAM2 free w/ ethernet loaded & drive menu cleared:  396K  44k after buff malloc
-   //    Swift-Turbo Lite: 8k queue, TxMsg and SwiftTxOut only
+   //    Swift-Turbo No Web: 8k queue, TxMsg and SwiftTxOut only
 
    Printf_dbg_sw("RAM2 Bytes Free: %lu (%luK)\n", RAM2BytesFree(), RAM2BytesFree()/1024);
  
