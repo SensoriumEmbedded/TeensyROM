@@ -81,7 +81,7 @@ uint8_t ASCIItoPETSCII[128]=
 {
  /*   ASCII   */  //PETSCII
  /*   0 'null'*/    0,
- /*   1 '' */    0,
+ /*   1 '' */    1, // EscC: a colour change in a menu message, read by PrintSerialString
  /*   2 '' */    0,
  /*   3 '' */    0,
  /*   4 '' */    0,
