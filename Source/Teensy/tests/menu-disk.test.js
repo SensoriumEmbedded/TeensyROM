@@ -126,7 +126,7 @@ test('a file of a size outside its kind\'s is refused', { skip }, () => {
 const DIR = { d64: [18, 1], d71: [18, 1], d81: [40, 3] };
 const PAD = 0xa0;
 
-// Directory sectors along the chain given, entries placed by [sector index, slot, type, name]
+// Directory sectors along the chain given, entries placed by [sector index, slot, type, name, blocks]
 function directory(kind, size, chain, entries, headerLink = chain[0]) {
   const image = Buffer.alloc(size);
   const header = offset(kind, DIR[kind][0], 0);
@@ -138,23 +138,24 @@ function directory(kind, size, chain, entries, headerLink = chain[0]) {
     image[at] = next ? next[0] : 0;
     image[at + 1] = next ? next[1] : 0xff;
   });
-  for (const [index, slot, type, name] of entries) {
+  for (const [index, slot, type, name, blocks = 0] of entries) {
     const at = offset(kind, ...chain[index]) + slot * 32;
     image[at + 2] = type;
     image[at + 3] = 1;
     image[at + 4] = slot;
     image.fill(PAD, at + 5, at + 21);
     image.write(name, at + 5, 'latin1');
+    image.writeUInt16LE(blocks, at + 30);
   }
   return image;
 }
 
-function list(kind, image, limit = 1000) {
+function list(kind, image, limit = 1000, mode = 'list') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'menu-disk-list-'));
   try {
     const input = path.join(dir, 'in');
     fs.writeFileSync(input, image);
-    const ran = spawnSync(harness(), ['list', KIND[kind], input, limit], { encoding: 'utf8' });
+    const ran = spawnSync(harness(), [mode, KIND[kind], input, limit], { encoding: 'utf8' });
     assert.equal(ran.status, 0, ran.stderr);
     return ran.stdout.trim().split('\n');
   } finally {
@@ -174,6 +175,16 @@ for (const [kind, size] of [['d64', 174848], ['d71', 349696], ['d81', 819200]]) 
     assert.deepEqual(list(kind, image), ['82 1/0 GAME', '81 1/3 AFTER A GAP', '83 1/0 NEXT SECTOR', 'end']);
   });
 }
+
+test('each listed file comes with the block count its entry gives', { skip }, () => {
+  const image = directory('d64', 174848, [[18, 1]], [
+    [0, 0, 0x82, 'EMPTY', 0],
+    [0, 1, 0x82, 'SMALL', 1],
+    [0, 2, 0x81, 'BIG', 683],
+    [0, 3, 0x82, 'MOST', 65535],
+  ]);
+  assert.deepEqual(list('d64', image, 1000, 'listblocks'), ['0 EMPTY', '1 SMALL', '683 BIG', '65535 MOST', 'end']);
+});
 
 test('the listing starts at the first directory sector, whatever the header links to', { skip }, () => {
   const image = directory('d64', 174848, [[18, 1]], [[0, 0, 0x82, 'FIRST']], [18, 4]);
