@@ -107,7 +107,7 @@ enum : uint32_t { VM_HOSTID_MAGIC = 0x3248564du };  // 'MVH2'
 // settings bits there stops the host on every firmware update that only changes
 // settings. A host that reads or writes any other EEPROM field also checks
 // vm_eep_settings_ok() before it does, and leaves those fields alone when it fails.
-enum : uint32_t { VM_EEP_LAYOUT = 0xfeedu, VM_EEP_SETTINGS = 0x6415u };
+enum : uint32_t { VM_EEP_LAYOUT = 0xfeedu, VM_EEP_SETTINGS = 0x6416u };
 static inline bool vm_eep_layout_ok(uint32_t magic) { return (magic >> 16) == VM_EEP_LAYOUT; }
 static inline bool vm_eep_settings_ok(uint32_t magic) {
     return magic == ((uint32_t)VM_EEP_LAYOUT << 16 | VM_EEP_SETTINGS);
