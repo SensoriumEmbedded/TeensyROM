@@ -14,7 +14,7 @@ The setting is used each time the REU starts. It does not change GeoRAM's size.
 
 The REU loads the pre-load/save image chosen with `<Shift-R>` in the file browser when it starts, and changes only its copy. The Alt button saves the REU to a new, numbered file beside the image. A smaller size than Auto gives is useful for software that expects a 1700 (128K) or a 1764 (256K).
 
-## On the SD card: a size larger than RAM
+## On the SD card
 
 **Not REU cycle compliant.** A transfer that needs a page not in RAM holds the C64 while the TR+ reads it from the SD card, so it takes longer than on a real REU. Software that depends on exact REU timing should use a size that fits in RAM. See [Timing](#timing-not-reu-cycle-compliant).
 
