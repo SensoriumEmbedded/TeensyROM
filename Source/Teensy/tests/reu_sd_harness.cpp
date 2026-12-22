@@ -27,6 +27,8 @@
 //   syncs               prints the file's syncs since the last "syncs", in decimal
 //   begins              prints how many times the card has been begun (SDFullInit)
 //   dma S               DMA_State is S (a host job holds /DMA); prints nothing
+//   pause S             the host has paused the C64, and isrPHI2 has taken DMA_State from DMA_S_StartAsynch to S
+//   dmastate            prints DMA_State, in decimal
 //   release             a host DMA job takes the C64's hold over and lets it go, as CloseDMA does
 #include <cstdint>
 #include <cstdio>
@@ -235,6 +237,8 @@ int main()
       else if (Command == "closes") printf("%x\n", MockCloseDMACalls);
       else if (Command == "begins") printf("%x\n", MockSDBegins);
       else if (Command == "dma") { Args >> A; DMA_State = A; }
+      else if (Command == "pause") { Args >> A; isFrozen = true; DMA_State = A; }
+      else if (Command == "dmastate") printf("%d\n", DMA_State);
       else if (Command == "release") { DMA_State = DMA_S_DisableReady; DMAAsserted = false; }
       else if (Command == "sdinit") { REUSDClose(); REUSDReopen(); }
       else if (Command == "serial") { Args >> A; Card.Serial = A; }

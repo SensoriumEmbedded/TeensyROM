@@ -172,6 +172,22 @@ test('a host DMA job that takes a held C64 over and lets it go leaves the transf
     ['10 held', FAULT, '77']);
 });
 
+test('a host pause that lands while the C64 waits for a page is still in force once the transfer has run', { skip }, () => {
+  const START_ASYNCH = '7', IDLE = '0';
+  // DMA_S_StartAsynch, its two waits for a safe cycle, and DMA_S_TransferReady once one has come
+  for (const state of [7, 8, 9, 2])
+    assert.deepEqual(run([...sdReu(), xfer(FETCH, 0, 0xf0000, 0x100), `pause ${state}`, 'poll', 'dmastate']), ['10 held', COMPLETE, START_ASYNCH], `state ${state}`);
+  assert.deepEqual(run([...sdReu(), xfer(FETCH, 0, 0xf0000, 0x100), 'poll', 'dmastate']), ['10 held', COMPLETE, IDLE]);
+});
+
+test('a paused C64 that a host DMA job let go is not stopped again by a transfer that misses', { skip }, () => {
+  assert.deepEqual(run([...sdReu(), 'pause 2', 'release', xfer(FETCH, 0, 0xf0000, 0x100), 'poll', 'dmastate']), ['10 held', COMPLETE, '0']);
+});
+
+test('a page that cannot be read faults the transfer of a C64 paused meanwhile, and leaves it paused', { skip }, () => {
+  assert.deepEqual(run([...sdReu(), 'card fail-reads', xfer(FETCH, 0, 0xf0000, 0x100), 'pause 2', 'poll', 'dmastate']), ['10 held', FAULT, '7']);
+});
+
 test('a dirty page whose write-back fails is not evicted: the transfer that needed its slot faults, and it stays cached', { skip }, () => {
   // 16 banks: pages 0-e cached from the start, page 0 in the slot the next miss reuses
   assert.deepEqual(run([...sdReu('1M', 0x10), 'poke 0 5c', xfer(STASH, 0, 0, 1), 'card fail-writes',
@@ -220,6 +236,10 @@ test('once written, a page is not written again until it changes', { skip }, () 
 test('a card that refuses the idle write is tried again once a second, and has the page when it recovers', { skip }, () => {
   assert.deepEqual(quiet(run([...sdReu(), 'card fail-writes', 'refusals', ...store('55'), ...store('56', 0x2000), 'wait 10000', 'refusals',
     'card ok', 'wait 3000', 'file 0', 'file 2000'])).slice(1), ['9', '55', '56']);
+});
+
+test('a restart does not hold what the last run could not write', { skip }, () => {
+  assert.deepEqual(quiet(run([...sdReu(), ...store('57'), 'wait 100', 'card fail-writes', 'free', 'card ok', 'init', 'writes', 'wait 7000', 'writes'])).slice(1), ['0']);
 });
 
 test('tearing the handler down writes the cache back and lets a held C64 go', { skip }, () => {

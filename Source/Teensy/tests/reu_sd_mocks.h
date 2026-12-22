@@ -21,8 +21,10 @@ static inline void __enable_irq() {}
 static uint32_t MockMillis;
 static inline uint32_t millis() { return MockMillis; }
 
-enum DMA_States { DMA_S_DisableReady, DMA_S_ActiveReady, DMA_S_StartDisable = 6, DMA_S_StartImmediate = 10 };
+enum DMA_States { DMA_S_DisableReady, DMA_S_ActiveReady, DMA_S_TransferReady, DMA_S_StartDisable = 6, DMA_S_StartAsynch,
+                  DMA_S_StartAsynch_Wait_LRd, DMA_S_StartAsynch_Wait_LWr, DMA_S_StartImmediate };
 static volatile uint8_t DMA_State = DMA_S_DisableReady;
+static bool isFrozen;
 static int MockCloseDMACalls;
 bool CloseDMA() { MockCloseDMACalls++; DMA_State = DMA_S_DisableReady; return true; }
 

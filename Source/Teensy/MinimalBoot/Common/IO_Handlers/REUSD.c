@@ -337,12 +337,13 @@ void REUReleaseDMA();
 // Runs a held transfer once REUSDCachePages has had its go, as the ISR would have: masked, since isrPHI2
 //  still runs every cycle while /DMA holds the C64. If a page could not be read, DirectREU finds it still
 //  missing with the hold not free to take again, and lets the C64 go with Fault rather than Complete.
-static MASKEDRUN void REUSDRunHeld()
+static MASKEDRUN void REUSDRunHeld(bool Paused)
 {
    __disable_irq();
    REUSD_MissPending = false;
    DirectREU();
-   DMA_State = DMA_S_DisableReady;
+   // DirectREU let the C64 go: a host pause that came during the hold takes it again
+   DMA_State = Paused ? DMA_S_StartAsynch : DMA_S_DisableReady;
    __enable_irq();
 }
 
@@ -386,7 +387,11 @@ FLASHMEM static void REUSDPoll()
       REUSDIdleWriteBack();
       return;
    }
-   if (DMA_State != DMA_S_ActiveReady)
+   const uint8_t State = DMA_State;
+   // A pause that came during the hold: isrPHI2 goes through its asynchronous start with /DMA already asserted.
+   //  isFrozen alone does not say so: a host peek or poke lets a paused C64 go and leaves it set.
+   const bool Paused = isFrozen && (State == DMA_S_TransferReady || (State >= DMA_S_StartAsynch && State <= DMA_S_StartAsynch_Wait_LWr));
+   if (State != DMA_S_ActiveReady && !Paused)
    {  // a host DMA job took the hold over and released it: the C64 has gone on without the transfer
       REUSD_MissPending = false;
       REURegs[REUReg_Command] &= ~REUReg_Command_Execute;
@@ -397,5 +402,5 @@ FLASHMEM static void REUSDPoll()
    if (Len == 0) Len = 0x10000;
    const uint32_t Start = REURegs[REUReg_REUStartAddrLo] + 256 * REURegs[REUReg_REUStartAddrMed] + 65536 * REURegs[REUReg_REUStartAddrHi];
    REUSDCachePages(Start, Len, REURegs[REUReg_AddressControl] & REUReg_AddrCont_FixREU);
-   REUSDRunHeld();
+   REUSDRunHeld(Paused);
 }
