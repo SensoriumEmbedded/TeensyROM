@@ -110,7 +110,8 @@ static void InitUSBMouse() {}
 static void InitTRBlock() {}
 static void PollUSBMouse() {}
 static void PollTRBlock() {}
-static void TRPageIO(uint8_t, bool) {}
+static void TRPageIO(uint8_t, bool, bool) {}
+static bool USBMouse_IO2Read(uint8_t) { return false; }
 #define Fab04_REU
 #include "../MinimalBoot/Common/Menu_Regs.h"
 uint8_t CurrentIOHandler = IOH_REU;
