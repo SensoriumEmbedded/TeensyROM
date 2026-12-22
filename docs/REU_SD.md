@@ -8,15 +8,15 @@ The TR+ REU (Special IO **512KB REU**, **REU+USB Mouse/Disk**, and the REU besid
 | `128K (RAM)`, `256K (RAM)`, `512K (RAM)` | That size, in RAM; the next size down that fits if there is not enough |
 | `1MB (SD)` to `16MB (SD)` | That size, kept in a file on the SD card |
 
-**An REU on the SD card is not REU cycle compliant**: the C64 waits whenever the REU needs data that is not in RAM. For software that depends on REU timing, use a `(RAM)` size. See [Timing](#timing-not-reu-cycle-compliant).
-
 The setting is used each time the REU starts. It does not change GeoRAM's size.
 
 ## In RAM
 
 The REU loads the pre-load/save image chosen with `<Shift-R>` in the file browser when it starts, and changes only its copy. The Alt button saves the REU to a new, numbered file beside the image. A smaller size than Auto gives is useful for software that expects a 1700 (128K) or a 1764 (256K).
 
-## On the SD card
+## On the SD card: a size larger than RAM
+
+**Not REU cycle compliant.** A transfer that needs a page not in RAM holds the C64 while the TR+ reads it from the SD card, so it takes longer than on a real REU. Software that depends on exact REU timing should use a size that fits in RAM. See [Timing](#timing-not-reu-cycle-compliant).
 
 The REU **is** the file: the image chosen with `<Shift-R>` if that is on the SD card, else `/reu.reu`. It is not a copy loaded at the start. **What the C64 stores goes into the file as it runs, with no save, so keep a copy of an image you want to start from again.** Choosing another image is like changing disks, which suits software that keeps its data in the REU, such as GDOS64 or a GEOS RAM drive. Everything that uses the REU uses the chosen file: an REU test, or GEOS 64 started with GDOS64's image chosen, writes over what is in it.
 
