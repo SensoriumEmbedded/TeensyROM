@@ -611,6 +611,9 @@ FLASHMEM bool HostIsC128()
 // on to begin.
 FLASHMEM bool SDSlotFilled()
 {
+   // A card with a read left open (see SDBegin) can be holding DAT3 low with its data
+   SdCard *Card = SD.sdfs.card(); //NULL until the first SD.begin
+   if (Card) Card->syncDevice();
    // _SD_DAT3 = pin 46
    pinMode(46, INPUT_PULLDOWN);
    delayMicroseconds(5); //let the pulldown settle before reading; see PaulStoffregen/SD@c535ae9
