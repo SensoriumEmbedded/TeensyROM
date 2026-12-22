@@ -1,0 +1,451 @@
+; C64 side of reustream.py: fills the REU in 256-byte transfers, reads it back 8K at a time, and
+; checks the status register after every transfer. IRQs and NMIs off, nothing from the KERNAL.
+; Each 256-byte block holds c, c+1, ... c+255 (mod 256), sent from a 512-byte ramp at ramp+c, with
+;     c = seed + 37*block + page_lo + 101*page_hi
+; for block 0-31 of 8K page "page". The host picks a seed for each run, so a block that was not written,
+; or that belongs elsewhere, does not match, even over an earlier run's pattern. A read whose status is
+; bad is counted by that, and its data is not checked.
+; The host waits for marker = $5A, writes the parameters, then go = 1, and leaves the board alone until
+; done = $A5: a host command answered meanwhile can cost the C64 a register access. Border: black
+; waiting, blue writing, yellow reading, then green when nothing was wrong, else red.
+* = $0801
+!word next, 10
+!byte $9e
+!text "2064"
+!byte 0
+next !word 0
+
+par     = $0e00
+ramp    = $1000
+buf     = $2000
+
+; the host's
+marker  = par+$00
+go      = par+$01
+done    = par+$02
+first   = par+$03       ; 16 bits: the first page
+count   = par+$05       ; 16 bits: pages from there
+wpasses = par+$07       ; write passes over them, 1 or more
+passes  = par+$08       ; read passes after those, 1 or more
+level   = par+$09       ; 1 checks four bytes of each block, 2 every byte
+seed    = par+$0a
+good    = par+$0b       ; the status after a transfer that went well
+; results
+bad     = par+$10       ; 24 bits: bytes that did not match
+faults  = par+$13       ; 16 bits: transfers whose status showed Fault
+noeob   = par+$15       ; 16 bits: transfers whose status lacked End of Block
+fseen   = par+$17       ; nonzero once the first mismatch is kept:
+fpage   = par+$18       ;   16 bits: its page
+fblock  = par+$1a
+foff    = par+$1b
+fgot    = par+$1c
+fwant   = par+$1d
+logx    = par+$1e       ; bytes used in badlog
+phase   = par+$1f       ; 1 writing, 2 reading
+wpass   = par+$20
+pass    = par+$21
+cur     = par+$22       ; 16 bits: the page being worked on
+odd     = par+$24       ; 16 bits: transfers with End of Block and no Fault, but not the good status
+badlog  = par+$a0       ; the first 16 bad statuses, 6 bytes each: status, phase, wpass, pass, page
+; working variables
+left    = par+$30       ; 16 bits
+xc64    = par+$32       ; 16 bits
+xmid    = par+$34
+xhi     = par+$35
+xlen    = par+$36       ; 16 bits
+xcmd    = par+$38
+xstat   = par+$39
+xok     = par+$3a
+midb    = par+$3b
+cpage   = par+$3c
+c       = par+$3d
+blk     = par+$3f
+want    = par+$41
+tmp     = par+$42
+bhi     = par+$48
+
+C2R     = $90           ; execute now (bit 4: not on a $FF00 write), C64 to REU
+R2C     = $91           ; execute now, REU to C64
+
+* = $0810
+        sei
+        cld
+        lda #$7f
+        sta $dc0d
+        sta $dd0d
+        lda $dc0d
+        lda $dd0d
+        lda #0
+        sta $d01a
+        sta $d020               ; black: waiting
+        lda #$ff                ; what a $DF00 read nobody answered often finds: never a good status
+        sta $3fff
+        ldx #0
+-       txa
+        sta ramp,x
+        sta ramp+$100,x
+        inx
+        bne -
+        lda #0
+        ldx #$6f
+-       sta par+$10,x
+        dex
+        bpl -
+        sta go
+        sta done
+        lda #$5a
+        sta marker
+-       lda go
+        beq -
+        ldx #0                  ; about 0.3 s: the host's last answer is out before the first transfer
+        ldy #0
+-       dex
+        bne -
+        dey
+        bne -
+
+        lda #1
+        sta phase
+        lda #6                  ; blue: writing
+        sta $d020
+-       inc wpass
+        jsr writeall
+        lda wpass
+        cmp wpasses
+        bcc -
+        lda #2
+        sta phase
+        lda #7                  ; yellow: reading
+        sta $d020
+rpass   inc pass
+        jsr setfirst
+-       jsr pagevars
+        jsr rpage
+        jsr nextpage
+        bne -
+        lda pass
+        cmp passes
+        bcc rpass
+
+        lda bad
+        ora bad+1
+        ora bad+2
+        ora faults
+        ora faults+1
+        ora noeob
+        ora noeob+1
+        ora odd
+        ora odd+1
+        beq +
+        lda #2                  ; red
+        bne ++
++       lda #5                  ; green
+++      sta $d020
+        lda #$a5
+        sta done
+-       jmp -
+
+writeall
+        jsr setfirst
+-       jsr pagevars
+        jsr wpage
+        jsr nextpage
+        bne -
+        rts
+
+setfirst
+        lda first
+        sta cur
+        lda first+1
+        sta cur+1
+        lda count
+        sta left
+        lda count+1
+        sta left+1
+        rts
+
+; Zero set once the last page is done.
+nextpage
+        inc cur
+        bne +
+        inc cur+1
++       lda left
+        bne +
+        dec left+1
++       dec left
+        lda left
+        ora left+1
+        rts
+
+; From cur: xhi (REU bits 16-23), midb (bits 13-15) and cpage, block 0's c.
+pagevars
+        lda cur+1
+        sta tmp
+        lda cur
+        lsr tmp
+        ror
+        lsr tmp
+        ror
+        lsr tmp
+        ror
+        sta xhi
+        lda cur
+        and #7
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta midb
+        lda cur+1
+        and #7
+        tax
+        lda mul101,x
+        clc
+        adc cur
+        clc
+        adc seed
+        sta cpage
+        rts
+mul101  !byte 0, 101, 202, 47, 148, 249, 94, 195
+
+; The pattern into page cur.
+wpage   lda cpage
+        sta c
+        lda #0
+        sta blk
+        sta xlen
+        lda #1
+        sta xlen+1
+        lda #>ramp
+        sta xc64+1
+        lda #C2R
+        sta xcmd
+-       lda c
+        sta xc64
+        lda midb
+        ora blk
+        sta xmid
+        jsr xfer
+        lda c
+        clc
+        adc #37
+        sta c
+        inc blk
+        lda blk
+        cmp #32
+        bne -
+        rts
+
+; Page cur into buf, then each block checked.
+rpage   jsr readpage
+        lda xok
+        beq +                   ; counted by its status, not by its bytes
+        lda cpage
+        sta c
+        lda #0
+        sta blk
+-       lda #>buf
+        clc
+        adc blk
+        sta bhi
+        jsr chkblk
+        lda c
+        clc
+        adc #37
+        sta c
+        inc blk
+        lda blk
+        cmp #32
+        bne -
++       rts
+
+readpage
+        lda #<buf
+        sta xc64
+        lda #>buf
+        sta xc64+1
+        lda midb
+        sta xmid
+        lda #<$2000
+        sta xlen
+        lda #>$2000
+        sta xlen+1
+        lda #R2C
+        sta xcmd
+        ; fall through
+
+; One transfer from the x* variables. xok = 1 when its status is exactly the good one; else it is
+; counted, and the first 16 kept. Leftover bus data can have End of Block set and Fault clear too.
+xfer    lda xc64
+        sta $df02
+        lda xc64+1
+        sta $df03
+        lda #0
+        sta $df04
+        lda xmid
+        sta $df05
+        lda xhi
+        sta $df06
+        lda xlen
+        sta $df07
+        lda xlen+1
+        sta $df08
+        lda #0
+        sta $df0a               ; both addresses count up
+        lda xcmd
+        sta $df01
+        lda $df00               ; the read clears bits 7-5
+        sta xstat
+        cmp good
+        bne +
+        lda #1
+        sta xok
+        rts
++       lda #0
+        sta xok
+        lda xstat
+        and #$20
+        beq +
+        inc faults
+        bne +
+        inc faults+1
++       lda xstat
+        and #$40
+        bne +
+        inc noeob
+        bne +
+        inc noeob+1
++       lda xstat
+        and #$60
+        cmp #$40
+        bne +
+        inc odd
+        bne +
+        inc odd+1
++       ldx logx
+        cpx #96
+        bcs +
+        lda xstat
+        sta badlog,x
+        lda phase
+        sta badlog+1,x
+        lda wpass
+        sta badlog+2,x
+        lda pass
+        sta badlog+3,x
+        lda cur
+        sta badlog+4,x
+        lda cur+1
+        sta badlog+5,x
+        txa
+        clc
+        adc #6
+        sta logx
++       rts
+
+; The block at page bhi against c, c+1, ...: every byte at level 2, else bytes 0, 85, 170 and 255. A
+; mismatch has the whole block counted byte by byte (slowblk).
+chkblk  lda bhi
+        sta f0+2
+        sta f1+2
+        sta f2+2
+        sta f3+2
+        sta f4+2
+        sta f5+2
+        sta f6+2
+        sta f7+2
+        sta sp+2
+        sta s0+2
+        sta g0+2
+        lda level
+        cmp #2
+        bne sample
+        ldy #0
+        lda c
+floop
+f0      cmp buf,y
+        bne slowblk
+        adc #0                  ; equal, so carry is set: +1
+        iny
+f1      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f2      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f3      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f4      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f5      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f6      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+f7      cmp buf,y
+        bne slowblk
+        adc #0
+        iny
+        bne floop
+        rts
+sample  ldx #3
+-       ldy soffs,x
+        lda c
+        clc
+        adc soffs,x
+sp      cmp buf,y
+        bne slowblk
+        dex
+        bpl -
+        rts
+soffs   !byte 0, 85, 170, 255
+
+slowblk ldy #0
+        lda c
+        sta want
+-       lda want
+s0      cmp buf,y
+        beq +
+        jsr mismatch
++       inc want
+        iny
+        bne -
+        rts
+
+mismatch
+        inc bad
+        bne +
+        inc bad+1
+        bne +
+        inc bad+2
++       lda fseen
+        bne +
+        inc fseen
+        lda cur
+        sta fpage
+        lda cur+1
+        sta fpage+1
+        lda blk
+        sta fblock
+        sty foff
+        lda want
+        sta fwant
+g0      lda buf,y
+        sta fgot
++       rts
+
+!if * > par {
+        !error "the code runs into par"
+}
+* = par
+!fill $100, 0
