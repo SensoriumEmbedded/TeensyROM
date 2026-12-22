@@ -6,6 +6,99 @@ TR (PCB v0.2–0.3) and TR+ (PCB v0.4) each have their own .hex file: `TeensyROM
 See [Firmware updates](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/General_Usage.md#firmware-updates) for which to use and how to install it.
 
 
+## FW 0.9.1 Release 2026/12/10
+ * Note: EEPROM settings are kept when updating from 0.8 or 0.9.  Updating from an older release resets them to defaults.
+
+### Updates for both TR and TR+
+#### GEOS, GeoRAM and the USB mouse
+ * **GEOS 64 and GEOS 128 start from the TeensyROM, with a USB mouse and no disk drive**
+   * Supply your own GEOS boot disk (`.D81`) in `/GEOS64` or `/GEOS128` on the SD card, then pick **GEOS 64** or **GEOS 128** under Utilities.
+   * The first launch makes a `-TR` copy of the disk with the TR mouse and disk drivers added.  GEOS saves to that copy, so your original is never written.
+   * The date and time are set from the TeensyROM's clock.
+   * See [GEOS 64 on the TeensyROM](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/GEOS64_Usage.md) and [GEOS 128 on the TeensyROM](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/GEOS128_Usage.md).
+ * **GeoRAM** (128KB to 512KB) as a new Special IO, preloaded from `georam.ram` on the SD card
+   * The Alt button saves it back, keeping the previous save as `georam.bak`.  (TR+)
+ * **USB mouse** in the TeensyROM's USB host port, for GEOS and any program with a TR mouse driver.  See [TR_USB_Mouse.md](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_USB_Mouse.md).
+   * New Special IO **USB Mouse** serves the mouse registers alone.
+ * **TR block device:** a disk image served to the C64 through registers, used by GEOS.  See [TR_Block_Device.md](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_Block_Device.md).
+ * Envisioned and built by [Kelly Fox](https://github.com/kfox) — a huge thank you!
+
+#### C128
+ * **C128 BASIC programs run in 128 mode on a C128**, launched from the menu, remote, NFC, hot keys or autolaunch.  C64 programs launch as before.
+ * New **Exit to C128 BASIC** in the menu restarts a C128 in 128 mode with no cartridge.
+ * **C128 .crt files laid out to the CRT spec** (ROML at `$8000`, ROMH at `$C000`) now launch, including 16KB and 32KB carts.
+ * Thank you [Kelly](https://github.com/kfox) for the three above!
+ * New **C128 2MHz Bus+Memory Test** in Test+Diags: checks ROMs and RAM at 1MHz, 2MHz and across speeds on a C128 in C64 mode.
+
+#### Bus timing, measured and retuned
+ * The TeensyROM times every C64 bus cycle with a handful of nanosecond values: when to read the address, when to read the ROM and IO selects, when to latch a write, and when to serve the VIC.  This release changes how those waits run and where they land.
+ * **Each wait now lands within a few nS of its value on every build.**  Before, where a wait ended depended on code layout, up to about 12 nS from one build to the next, which is why an REU could read wrong on one firmware build and not the next.
+   * Thank you [Kelly Fox](https://github.com/kfox) for the exact wait, and for tracing the REU read errors to it!
+ * **The select read is now placed by its own value** (`nS_PLAprop`) instead of landing wherever the code before it finished.
+ * **The values were measured on real machines, not estimated:** a C64C (PAL), a C64 (NTSC), a C64 with a Kawari (PAL and NTSC), two C128s in 64 mode (NTSC) and a C64 Ultimate (PAL and NTSC).  Each value now sits inside the combined window.
+   * The windows, one chart per value, are in [Timing-Margins.md](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/Architecture/Timing-Margins.md).
+
+#### Programs and menu
+ * **2MB and 4MB EasyFlash CRTs** now launch from the SD card.  Thank you [John Swiderski](https://github.com/ziggystar12)!
+ * **RetroMate Internet Chess updated to v1.04**
+   * Fixes matchmaking, clock truncation and the SwiftLink buffer reset.
+   * Thank you [Stefan Wessels](https://github.com/StewBC)!
+ * **A new Minesweeper** in Games, replacing the old one, played with a USB mouse, a 1351 in port 1 or a joystick in port 2.  Thank you [Wes Biggs](https://github.com/wesbiggs)!
+ * **Delete files from the menu:** `INST/DEL` on a file in an SD or USB listing asks, then deletes it.
+ * **RTC battery status** on the Info: General settings page: `RTC Batt` shows whether the battery kept the clock through the last power-off, so a dead backup battery can be told from a failed network time fetch.
+ * **JaffyDOS function keys** work after a PRG launch, as JiffyDOS's do.  Thank you [Paul Harker (LessPaul)](https://github.com/LessPaul)!
+
+#### Remote control
+ * New command **SetRTC** sets the real-time clock over USB serial, for boards without Ethernet.  `tools/bench/setclock.py` sends the computer's time.
+ * New command **WriteREU** writes REU memory without stopping the C64, for streaming apps like [c64cast](https://github.com/kfox/c64cast).  (TR+)
+ * **WriteC64Spans** now runs while REU emulation is on, and can lock its slices to a sample player's own writes instead of a fixed gap.  New command **SampleWatch** counts those writes.  (TR+)
+ * Remote transfers that fail partway no longer leave a partial file or their remaining bytes to be read as commands, and no longer hang waiting on a peer that went away.
+ * A remote launch of a TR menu item that isn't found no longer leaves the menu half switched.
+ * Thank you [Kelly](https://github.com/kfox) for all of the above!  See [ControlComms.md](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/ControlComms.md) for details.
+
+#### Ethernet and SwiftLink
+ * **SwiftLink browser** moved to frogfind.de (frogfind.com no longer answers), and saved bookmarks move with it.  Pages no longer show chunk sizes as text.  FrogFind's search doesn't currently accept searches from the browser; filtered reading (`F`) still works.
+ * **SwiftLink** sending no longer stalls the rest of the TeensyROM when the connection is slow.  Thanks [Wes](https://github.com/wesbiggs)!
+ * **Static IP with no cable no longer hangs** the boot (with TCP listen on) or SwiftLink's `ATC`: the DHCP time-out setting now covers both and is renamed **Init Timeout**.
+ * Switching from a static IP to DHCP takes effect without a reboot.
+
+#### Other
+ * **SD cards that showed `<Empty>` until power cycled** (a few specific cards, after a missing file or an REU/Kernal Replace/NFC start) now work.
+ * With **Show File Extensions** off, long file names are no longer cut at a dot inside the name.  Thanks [Wes](https://github.com/wesbiggs)!
+ * A key still held when returning to the menu no longer relaunches the same item.
+ * Bounds checks on menu, file and card-driven buffers.  Thanks [Kelly](https://github.com/kfox)!
+ * More free RAM in the main image: the firmware updater's hex parser and MIDI-to-SID no longer pull in large library tables.
+ * **Fewer missed C64 cycles during USB traffic:** USB serial traffic no longer delays the TeensyROM's C64 bus handling, and USB controller accesses start only where they finish before the next Phi2 rise.  Thanks [Kelly](https://github.com/kfox)!
+
+### New for TR+
+ * **Big improvements for [c64cast](https://github.com/kfox/c64cast) video and audio streaming.**  With Special IO set to an REU, c64cast now sends bitmap video through the REU, taking almost all of the video's DMA off the C64 bus, and times its sampled audio to the player's own writes.  See **WriteREU** and **SampleWatch** under Remote control.
+ * **Kernal Replace works on a C128 in C64 mode**, where it never served the replacement image and could stop the keyboard.  Thank you [Wes](https://github.com/wesbiggs)!
+   * Also on a C64: RAM under the KERNAL reads correctly, a rarely read KERNAL byte no longer reaches the bus late, and programs that switch `$01` constantly no longer crash once Ethernet is initialized.
+ * **GEOS with the TR+'s REU:** set Special IO to **REU+USB Mouse/Disk** and GEOS 64 or 128 uses the REU as its RAM expansion.
+ * GeoRAM and REU saves hold the computer while they write, so a save is the RAM at one instant, and a save that fails (card full, drive pulled) says so instead of reporting it saved.
+ * **`Shift+S` plays the highlighted `.sid` in the [SIDHost](https://github.com/SensoriumEmbedded/TeensyROM-SIDHost) Host Extension** when it is installed, instead of the built-in SID player.
+ * **DMA is more reliable on NTSC machines:** a DMA write now drives at a fixed time, fixing an occasional wrong first byte in REU transfers and host writes, and a DMA the TeensyROM starts no longer lands on a C64 write and loses it (seen as lost REU register writes on an NTSC C128).
+ * Thank you [Kelly](https://github.com/kfox) for the GEOS REU mode, the saves, and the DMA work above!
+ * A remote DMA write under Kernal Replace with the screen blanked no longer reports a transfer that landed as failed.  Thanks [Wes](https://github.com/wesbiggs)!
+ * The Installed Extension page marks each package the way a launch would treat it, and draws faster.  Thanks [Kelly](https://github.com/kfox)!
+
+### Infrastructure, bug fixes, and Housekeeping updates (TR and TR+)
+ * NativeEthernet is now built from a copy in the tree, which carries the static-IP fixes above
+ * The firmware build fails on code that masks interrupts from flash, where a flash read could stretch past a C64 bus cycle
+ * Development builds show a build tag after the version number in the banner and the Version Info reply
+ * Debug builds for bus timing work (not in the release images): on a TR+ the snoop tap records bus cycles and their timing for a host to read (thanks [Kelly](https://github.com/kfox)!), and a bus-counting build finds the lower edge of the three bus-read timing values
+ * Host tests for C64/C128 machine code (a 6502 emulator) and a VICE remote-monitor runner.  Thanks [Kelly](https://github.com/kfox)!
+ * More bench tools: REU read-back soaks, a bus-latency probe and a Special IO read-margin sweep (thanks [Kelly](https://github.com/kfox)!), and the bench scripts now run on Windows without WSL
+
+### Documentation additions/updates since last release
+ * New guides: [GEOS 64](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/GEOS64_Usage.md), [GEOS 128](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/GEOS128_Usage.md), [TR USB mouse](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_USB_Mouse.md) and [TR block device](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_Block_Device.md)
+ * [General Usage](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/General_Usage.md): the new Special IO modes and keys, and a table of the IO addresses each mode uses
+ * New for contributors: [Timing-Margins.md](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/Architecture/Timing-Margins.md), the measured window of each bus-timing value on each machine, and [DMA and Phi2 timing](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/Architecture/DMA-Phi2-Timing.md) (thanks [Paul](https://github.com/LessPaul)!)
+ * C64 Ultimate: [which of its settings to change](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/C64_Ultimate_Enhancements.md#c64-ultimate-settings-for-teensyrom) so its own devices stay out of the TeensyROM's `$DE00-$DFFF`, plus a ready-made [TeensyROM_C64U.cfg](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TeensyROM_C64U.cfg) that sets them
+ * [RTC battery addition](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/RTC_Battery_Addition.md): how to confirm the battery with the new `RTC Batt` line
+ * TeensyROM Suite replaces TeensyROM Web, UI and CLI in the docs.  Thanks [William Pereira (MetalHexx)](https://github.com/MetalHexx)!
+
+
 ## FW 0.9 Release 2026/10/15
  * Note: EEPROM settings are kept when updating from 0.8.  Updating from an older release resets them to defaults.
 

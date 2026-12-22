@@ -14,7 +14,7 @@ TeensyROM is a Teensy 4.1-based multi-function cartridge for the Commodore 64/12
 | `PCB/` | Eagle PCB (`.sch`/`.brd`) schematic/PCB source, per hardware version (`v0.3` public/self-buildable under `v0.3/EaglePCB/`, `v0.4`/TR+ not yet public). |
 | `docs/` | User-facing feature docs (usage guides, protocol reference) — flat, no subfolders except this one. |
 | `docs/Architecture/` | This doc set — structural/AI-reference material, not user-facing. |
-| `bin/TeensyROM/` | Released firmware binaries + `FW_Release_History.md`. |
+| `bin/TeensyROM/` | `FW_Release_History.md`. The released `.hex` files are on the [releases page](https://github.com/SensoriumEmbedded/TeensyROM/releases/latest), built by CI from the release tag. |
 | `3D_Print_Case/`, `media/` | Enclosure files and images, not code. |
 
 ## The two toolchains, and how they connect
@@ -33,6 +33,7 @@ C64 code and Teensy firmware also talk to each other **at runtime** two differen
 - [Teensy-Firmware.md](Teensy-Firmware.md) — module map, entry point, IO_Handlers pattern, MinimalBoot
 - [C64-Software.md](C64-Software.md) — MainMenuCRT, SettingsMenu, sub-programs, build pipeline
 - [Comms-Protocol.md](Comms-Protocol.md) — cartridge register protocol + link to external host protocol
+- [Disk-Images.md](Disk-Images.md) — the D64/D71/D81 engine that the GEOS support, the TR block device and VDrive share
 - [Build-System.md](Build-System.md) — toolchains, versions, dual-boot linking, known gotchas
   - How to build and flash, step by step: the build skill, [.claude/skills/teensyrom-build/SKILL.md](/.claude/skills/teensyrom-build/SKILL.md)
 - [Constraints.md](Constraints.md) — hard rules: ISR hot path, memory budgets, startup hooks, toolchain pins

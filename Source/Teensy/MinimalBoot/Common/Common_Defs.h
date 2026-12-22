@@ -42,7 +42,7 @@
   // #define DbgSignalSenseReset
 
 
-#define TRVersion              "0.9.0.2"    //*VERSION*
+#define TRVersion              "0.9.1"    //*VERSION*
 // Special builds: tools/build-firmware.mjs --tag <name> defines TRVersionSuffix as "-<name>",
 // and a build with uncommitted edits to the image sources adds "*". Arduino IDE builds have
 // none. Leave TRVersion to releases: it names the hex and the browser's User-Agent.
@@ -106,7 +106,15 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
 #define FWFullToken       0x64E2  // Full firmware response
 
 
-#define eepMagicNum         0xfeed6415 // 01: 6/22/23  net settings added 
+#define eepLayoutVer        0xfeed     // MAJOR: the fields every extension host uses (magic, boot-name
+                                       //   field with its @VM1 marker and machine pair, boot indicator:
+                                       //   see VMHostABI.h). Changing it stops every installed .TRH.
+                                       //   Never 0xffff, which is what blank EEPROM reads as.
+#define eepSettingsVer      0x6416     // MINOR: new defaults, or any other field moved, resized or
+                                       //   redefined. Resets settings; hosts keep running.
+                                       // Tell the extension host authors before a release that
+                                       //   changes either version.
+                                       // 01: 6/22/23  net settings added
                                        // 02: 9/07/23  Joy2 speed added
                                        // 03: 11/3/23  Browser Bookmarks added
                                        // 04: 11/4/23  Browser DL drive/path added
@@ -125,9 +133,11 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        // 12: 4/12/26  New Default SID, unused/future space init to 0
                                        // 14: 5/8/26   MaxPathLength=256(from 300), EEP mapping refactor
                                        // 15: 6/22/26  Def time color Orange->LtRed, MIDI Settings
+                                       // 16: 12/18/26 Swift-Turbo No Web added to IO Handlers list
+#define eepMagicNum         (((uint32_t)eepLayoutVer << 16) | eepSettingsVer)
 enum InternalEEPROMmap
 {
-   eepAdMagicNum      =    0, // (4:uint32_t)   Mismatch indicates internal EEPROM needs initialization
+   eepAdMagicNum      =    0, // (4:uint32_t)   Mismatch indicates internal EEPROM needs initialization. LAYOUT FIELD: moving it needs a new eepLayoutVer
    eepAdPwrUpDefaults =    4, // (1:uint8_t)    power up default reg, see bit mask defs RegPowerUpDefaultMasks
    eepAdTimezone      =    5, // (1:int8_t)     signed char for timezone: UTC +14/-12 
    eepAdNextIOHndlr   =    6, // (1:uint8_t)    default IO handler to load upon TR exit
@@ -143,8 +153,8 @@ enum InternalEEPROMmap
    eepAdDLPath        =   35, // (128:TxMsgMaxSize)  HTTP Download path
    eepAdBookmarks     =  163, // ((75+225)*5:(eepBMTitleSize+eepBMURLSize)*eepNumBookmarks)    Bookmark Titles and Full Paths
    eepAdDefaultSID    = 1663, // (256:MaxPathLength) Path/filename of Default SID to play in background
-   eepAdCrtBootName   = 1919, // (256:MaxPathLength) Boot to minimal .crt path to launch
-   eepAdMinBootInd    = 2175, // (1:uint8_t)    Minimal/full boot indicator, see MinBootIndFlags
+   eepAdCrtBootName   = 1919, // (256:MaxPathLength) Boot to minimal .crt path to launch. LAYOUT FIELD: moving it needs a new eepLayoutVer
+   eepAdMinBootInd    = 2175, // (1:uint8_t)    Minimal/full boot indicator, see MinBootIndFlags. LAYOUT FIELD: moving it needs a new eepLayoutVer
    eepAdAutolaunchName= 2176, // (256:MaxPathLength) Autolaunch path to launch or zero length for off
    eepAdPwrUpDefaults2= 2432, // (1:uint8_t)    power up default reg2, see bit mask defs RegPowerUpDefaultMasks2
    eepAdColorRefStart = 2433, // (7:NumColorRefs)  UI color references, see ColorRefOffsets
@@ -155,6 +165,7 @@ enum InternalEEPROMmap
    eepAdMIDISettings2 = 4233, // (1:uint8_t)    MIDI Settings reg#2, see RegMIDISettingsMasks2
    eepAdPwrUpDefaults3= 4234, // (1:uint8_t)    power up default reg3, see bit mask defs RegPowerUpDefaultMasks3
    
+   // 4235-4240: currently used by MPE.TRH for its desktop settings. Avoid them, or tell John S before reusing them.
    eepAdNext          = 4235, // Next address to be used
    eepAdUnused        = eepAdNext, // Reserved for future use, initialized to 0
    eepAdUnusedSize    = (4284-eepAdUnused), //Max size = 4284 (emulated in flash)
@@ -257,7 +268,7 @@ uint32_t* BigBuf = NULL;
 #endif
 
 #define MaxItemNameLength   100
-#define MaxPathLength       256
+#define MaxPathLength       256 // LAYOUT: the boot name field's size; changing it needs a new eepLayoutVer
 #define MaxNamePathLength   (MaxPathLength+MaxItemNameLength+2)
 #define SIDRecordUnstorable 0xff  //LatestSIDLoaded source byte: path did not fit (no RegMenuTypes value)
 #define MaxMenuItems        4000  //(Max Pages * MaxItemsPerPage) = 255 * 19 = 4845 max to keep page # 8-bit

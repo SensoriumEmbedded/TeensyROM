@@ -131,6 +131,12 @@
       * Exception (FW 0.9.1 and later): GEOS 64 and GEOS 128 boot from a .D81 boot disk in `/GEOS64` and `/GEOS128` with full disk read/write. See [GEOS 64 on the TeensyROM](GEOS64_Usage.md) and [GEOS 128 on the TeensyROM](GEOS128_Usage.md).
     * **.HEX files:**
       * Used for TeensyROM firmware updates (see below)
+    * **.ZIP files (SD or USB):**
+      * Selecting one extracts it into a new folder named after it, beside the zip, and moves the cursor to that folder; a zip whose contents are all in one folder already (`game.zip` holding `game/...`) is extracted as it is, so you don't get `game/game/`
+      * It is refused, with nothing written, if a file or folder of that name is already there
+      * Supports the usual stored and deflated entries; encrypted, multi-part and ZIP64 archives are refused
+      * Nothing is written unless the whole archive checks out first
+      * If extraction fails partway, everything it created is removed again, and nothing that was there before is touched
 
 ## The Settings Menu 
   * (as of FW v0.9)
@@ -162,6 +168,7 @@
       * On (default): those carts launch with the TR+ REU alongside them. A short press of the Alt button freezes; holding it 700 ms or longer saves the REU image
       * Off: they launch as the plain cartridge, with no TR+ REU
       * Only FC3 CRTs flagged as the REU-compatible 101% version (CRT subtype 1) get the REU
+    * `h/H` Increment/Decrement the USB mouse divider, 1 to 31 (default 4): a higher number makes the pointer slower. It takes effect at the next launch of GEOS, Minesweeper or other software with a TeensyROM USB mouse driver. See [TeensyROM USB mouse registers](TR_USB_Mouse.md#movement)
 
 ### 3. Config: Startup Options
   * On Main Menu Startup:
@@ -266,15 +273,20 @@
       * The setting stays in memory and will be re-loaded for any app until changed
       * We recommend disabling NFC if Special IO is selected to avoid interference.
     * If a selected CRT file is associated with different Special IO (i.e. Epyx, EasyFlash etc), that Special IO will be loaded instead
+  * Modem:
+    * **Swift-Turbo/Modem**: a SwiftLink or Turbo232 cartridge with a modem on the TeensyROM's [Ethernet connection](Ethernet_Usage.md), and the [web browser](Browser_Usage.md).
+    * **Swift-Turbo No Web**: the same cartridge and modem without the web browser. It uses about 8 KB of the TeensyROM's memory in place of about 355 KB.
   * RAM expansions:
-    * **GeoRAM**: Berkeley Softworks geoRAM, 128K to 512K (as much as fits). Its window is at `$DE00` and its registers at `$DFFE`/`$DFFF`. The TeensyROM's USB mouse and [block device](TR_Block_Device.md) registers sit beside it at `$DF00`.
+    * **GeoRAM**: Berkeley Softworks geoRAM, 128K to 512K (as much as fits). Its window is at `$DE00` and its registers at `$DFFE`/`$DFFF`. The TeensyROM's USB mouse and [block device](TR_Block_Device.md) registers sit beside it at `$DF00`, and the mouse's also at `$DF30`.
       * Loads `SD:/georam.ram` at launch. **(TR+ only)** Press and release the Alt button to save it there; the previous save is kept as `georam.bak`.
     * **512KB REU** **(TR+ only)**: a Commodore REU (1700/1764/1750) at `$DF00`, 128K to 512K (as much as fits). `/reu.cfg` on the SD card sets another size, up to 16M, kept on the card when it is more than RAM holds: see [REU size, and REUs larger than RAM](REU_SD.md).
       * Loads the REU pre-load/save image at launch (choose it with `<Shift-R>` in the file browser). Press and release the Alt button to save it there.
-    * **REU+USB Mouse/Disk** **(TR+ only)**: the same REU at `$DF00`, with the USB mouse and block device registers moved to `$DE00`. The REU's unused registers read `$FF`, as a 1764's do.
-      * Made for GEOS: with it selected, GEOS 64 and GEOS 128 run with the REU, which GEOS's own CONFIGURE finds. With any other setting they run with GeoRAM. See [GEOS 64](GEOS64_Usage.md#ram-expansion-georam-or-reu) and [GEOS 128](GEOS128_Usage.md#ram-expansion-georam-or-reu).
+    * **REU+USB Mouse/Disk** **(TR+ only)**: the same REU at `$DF00`, with the USB mouse and block device registers moved to `$DE00`. The REU's unused registers read `$FF`, as a 1764's do, except at `$DF30`-`$DF37`, where the USB mouse registers also answer.
+      * Made for GEOS: GEOS 64 and GEOS 128 start it when Special IO is set to it or to 512KB REU, and GEOS's own CONFIGURE finds the REU. With any other setting they run with GeoRAM. See [GEOS 64](GEOS64_Usage.md#ram-expansion-georam-or-reu) and [GEOS 128](GEOS128_Usage.md#ram-expansion-georam-or-reu).
   * Mouse:
-    * **USB Mouse**: the TeensyROM's USB mouse registers alone, at `$DE00`, for software with a TeensyROM USB mouse driver, such as a copy of Minesweeper loaded from a disk or card. GeoRAM and REU+USB Mouse/Disk carry the same registers beside their RAM. See [TeensyROM USB mouse registers](TR_USB_Mouse.md).
+    * **USB Mouse In**: the TeensyROM's USB mouse registers alone, at `$DE00` and `$DF30`, for software with a TeensyROM USB mouse driver, such as a copy of Minesweeper loaded from a disk or card. GeoRAM and REU+USB Mouse/Disk carry the same registers beside their RAM. See [TeensyROM USB mouse registers](TR_USB_Mouse.md).
+  * Keyboard:
+    * **USB Keyboard Out**: the C64 types on the computer the TeensyROM's micro-USB port is plugged into, for a copy of PETSKEY or PETSKEY Remote loaded from a disk or card. The TR menu's PETSKEY starts it on its own. Not in an Arduino IDE build. See [USB Keyboard](USB_Keyboard.md).
 
 ### IO addresses each mode uses
   Another device that answers at an address the TeensyROM uses makes both misbehave: a SID, modem or REU set to `$DExx`/`$DFxx` on a C64 Ultimate (see [C64 Ultimate Settings](C64_Ultimate_Enhancements.md#c64-ultimate-settings-for-teensyrom)), a second-SID adapter, or another cartridge on a port expander. These are the ranges each mode uses:
@@ -283,13 +295,14 @@
 |:--|:--|:--|
 | TeensyROM menu, file browser, Settings and SID player | Whole range | `$DF7F` |
 | MIDI (all four types) | Whole range | - |
-| Swift-Turbo/Modem (Swiftlink) | `$DE00`-`$DE03`, `$DE07` | - |
+| Swift-Turbo/Modem, Swift-Turbo No Web (Swiftlink) | `$DE00`-`$DE03`, `$DE07` | - |
 | ASID Player | `$DEC2`-`$DECC` | - |
 | BASIC with TeensyROM Commands | `$DEB2`-`$DEBC` | - |
 | GeoRAM | Whole range | Whole range: USB mouse and block device `$DF00`-`$DF7F`, registers `$DF80`-`$DFFF` |
 | 512KB REU **(TR+ only)** | - | Whole range (the registers repeat every 32 bytes) |
 | REU+USB Mouse/Disk **(TR+ only)** | `$DE00`-`$DE7F` | Whole range |
-| USB Mouse | `$DE00`-`$DE05` | - |
+| USB Mouse In | `$DE00`-`$DE07` | `$DF30`-`$DF37` |
+| USB Keyboard Out | `$DE00`-`$DE06` | - |
 | None, Kernal Replace | - | - |
 
 A CRT file sets the mode from its cartridge type when it launches:
@@ -326,7 +339,7 @@ A CRT file sets the mode from its cartridge type when it launches:
     * 'y' to confirm/continue, 'n' to abort
     * The update process takes about 2 minutes and goes through several stages.
     * ***Important*** You must leave your C64/128 powered up during the update
-      * *Interrupting this process could render your TeensyROM unusable*
+      * *Interrupting this process could leave your TeensyROM unusable until it's reflashed [using the TeensyLoader application](#using-the-teensyloader-application-requires-computer-with-usb-connection)*
     * When the update completes successfully, your computer will reset and the new version of TeensyROM will be shown
     * If there are any problems, take note of any messages shown before pressing any key to return to the main menu.
 

@@ -37,6 +37,7 @@
 #include "MinimalBoot/Common/DriveDirLoad.h"
 #include "LoadedListing.h"
 #include "GEOS/GeosTargets.h"
+#include "Unzip/Unzip.h"
 #include "MainMenuItems.h"
 #ifdef VM_EXTENSIONS_ENABLED
    // Before IOHandlers.h: PollingHndlr_TeensyROM is where the record is shown.
@@ -465,6 +466,9 @@ FLASHMEM void SetUpMainMenuROM()
    FreeGeoRAM();
    TRBlockUnmount();
    FreeSwiftlinkBuffs();
+#ifdef USB_MIDI_SERIAL_KEYBOARD
+   UsbKbd_End();
+#endif
    RedirectEmptyDriveDirMenu();
    free((void*)MIDIRxBuf); MIDIRxBuf=NULL;
    IOHandlerInit(IOH_TeensyROM);  

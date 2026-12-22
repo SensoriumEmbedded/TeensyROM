@@ -3,19 +3,20 @@
 ## What it is
 * Starts GEOS 64 from your own boot disk image on the SD card, with a USB mouse, and no disk drive.
   * GEOS itself is not included: you supply the disk image.
-* Runs on the TR and the TR+.
+* Runs on the TR and the TR+, with firmware 0.9.0.1 or later.
 * The USB mouse is not a 1351 mouse: only GEOS, with the TR mouse driver the TeensyROM adds, sees it.
 * On a C128, GEOS 128 starts the same way: see [GEOS 128 on the TeensyROM](GEOS128_Usage.md).
 
 ## Starting GEOS 64
 1. Put your GEOS 64 boot disk image in `/GEOS64` on the SD card. See [SD card setup](#sd-card-setup).
 2. Plug a USB mouse into the TeensyROM's USB host port.
-3. On a TR+, set Special IO to `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
+3. On a TR+, set Special IO to `512KB REU` or `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
 4. In the main menu, press `F1` (Teensy Memory), open **Utilities**, and select **GEOS 64**.
 
 ## SD card setup
 * Make a folder named `/GEOS64` on the SD card.
 * Copy your GEOS 64 boot disk image into it, under any file name ending in `.D81` (for example `GEOS64.D81`).
+  * Click Here Software Co. offers GEOS 64 free for personal use at [cbmfiles.com](https://cbmfiles.com/geos/geos-13.php): take the **1581 BOOT DISKS** download for GEOS 64, and copy the D81 from the zip.
   * The TeensyROM finds the boot disk by what is on it, not by its name: the image must hold `DESK TOP` and the boot file `GEOBOOT`.
   * D81 images only: the image with the deskTop and the applications on one disk.
   * Don't end the name in `-TR` (`GEOS-TR.D81`): that name is kept for the copy described below, and is skipped.
@@ -34,11 +35,11 @@ GEOS 64 runs beside one of two RAM expansions, chosen by the **Special IO** sett
 
 | Special IO | RAM expansion | Boards |
 |--|--|--|
-| `REU+USB Mouse/Disk` | REU | TR+ only |
+| `512KB REU` or `REU+USB Mouse/Disk` | REU | TR+ only |
 | anything else | GeoRAM | TR and TR+ |
 
 ### REU (recommended on a TR+)
-* Set Special IO to `REU+USB Mouse/Disk`, then select GEOS 64.
+* Set Special IO to `512KB REU` or `REU+USB Mouse/Disk`, then select GEOS 64. Both give GEOS the same thing: with `512KB REU`, the launch starts `REU+USB Mouse/Disk` and leaves your setting as it is.
 * GEOS's own `CONFIGURE` runs at start-up, finds the REU (128K to 512K, as much as fits) and sets it up as GEOS does a Commodore REU of that size. GEOS knows only the REU as a RAM expansion, so this is the way to give it one.
 * At launch, the TeensyROM loads the REU pre-load/save image into the REU. Choose that file with `<Shift-R>` in the file browser; the Settings menu shows the current one. If the file is not there, the REU starts empty.
 * To save the REU to that file, press and release the Alt button (to the left of the menu button).
@@ -54,6 +55,7 @@ GEOS 64 runs beside one of two RAM expansions, chosen by the **Special IO** sett
 
 ### Either way
 * `CONFIGURE` is set up in the `-TR` copy to find the TeensyROM as drive A.
+  * At start-up it finds no other drive. A disk drive on the serial bus (such as a 1541 at device 9) has to be set up again in `CONFIGURE` after each boot; saving the configuration does not keep it.
 * Other configuration programs on the disk (such as `CONFIG 2.0r`) are kept from running at start-up, since they look for a disk drive.
 
 ## Date and time
@@ -68,7 +70,7 @@ If GEOS 64 can't start, the TeensyROM stays at the menu and shows one of these:
 |--|--|
 | GEOS 64 starts from your boot disk image on the SD card. Insert the card. | No SD card was found. |
 | Copy your GEOS 64 boot disk image (.D81) to /GEOS64 on the SD card, then select this again. | There is no `/GEOS64` folder, or no D81 in it holds `DESK TOP`. |
-| `<name>`: not a D64, D71 or D81 without error bytes | The file's size is not that of a disk image (a D81 is 819,200 bytes). |
+| `<name>`: not a D64, D71 or D81 image | The file's size is not that of a disk image (a D81 is 819,200 bytes, or 822,400 with error bytes). |
 | `<name>`: (other reason) | The image could not be read, or its directory is damaged. |
 | Could not add the mouse driver to a copy of `<name>`: the disk is full | No room for the driver. Free some space on your original image, or use another one. "the directory is full" is the same for directory entries. |
 | Could not add the mouse driver to a copy of `<name>`: the SD card could not be written | The copy could not be written to the SD card. |

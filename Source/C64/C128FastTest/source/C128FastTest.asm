@@ -42,6 +42,7 @@ SysAddress
    CursorBlink   = $cc       ;0 = blink enabled
    CPUPortReg    = $01
    VICSpeedReg   = $d030     ;C128 VIC-IIe: bit 0 = 2MHz
+   KawariFlagReg = $d03f     ;VIC-II Kawari with its extra registers on: bit 7 reads 0.  VIC-IIe: $ff
    CIA1PortA     = $dc00
    CIA1PortB     = $dc01
    CIA2TimerALo  = $dd04
@@ -172,10 +173,14 @@ JustRTI:
 
    ;*************************************************************************************
 CheckC128:
-   ;$D030 bit 1 is a real bit on the C128's VIC-IIe (reads 0); a C64's VIC-II reads $FF there
+   ;$D030 bit 1 is a real bit on the C128's VIC-IIe (reads 0); a C64's VIC-II reads $FF there,
+   ;and a VIC-II Kawari with its extra registers on can read anything
    lda VICSpeedReg
    and #%00000010
-   beq @ok
+   bne @no
+   bit KawariFlagReg
+   bmi @ok
+@no
    +Plot RowSpeed, 0
    lda #<MsgNotC128
    ldy #>MsgNotC128

@@ -292,6 +292,9 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
    FreeGeoRAM();
    TRBlockUnmount();
    FreeSwiftlinkBuffs();
+#ifdef USB_MIDI_SERIAL_KEYBOARD
+   UsbKbd_End();
+#endif
 
    if (MenuSourceID == rmtTeensy)
    {

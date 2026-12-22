@@ -96,7 +96,22 @@ enum : uint32_t { VM_HOSTID_MAGIC = 0x3248564du };  // 'MVH2'
 // Duplicated from Common_Defs.h, which is firmware-wide and must not be
 // included by a host. checkEepromProtocol() in verify-extensions.mjs compares
 // them.
-enum : uint32_t { VM_EEP_MAGIC = 0xfeed6415u };
+//
+// The upper 16 bits of the uint32 at VM_EEP_MAGIC_ADDR are the layout version,
+// VM_EEP_LAYOUT: it changes only when one of the EEPROM fields below (the magic, the
+// boot name with its marker and machine pair, the boot indicator) moves or changes
+// meaning. The lower 16 bits are the settings version, VM_EEP_SETTINGS: it changes when
+// any other settings field moves, changes size or meaning, or gets new defaults, and
+// the main image then resets the user's settings. A host decides whether to run with
+// vm_eep_layout_ok() alone, and returns to the menu when it fails; checking the
+// settings bits there stops the host on every firmware update that only changes
+// settings. A host that reads or writes any other EEPROM field also checks
+// vm_eep_settings_ok() before it does, and leaves those fields alone when it fails.
+enum : uint32_t { VM_EEP_LAYOUT = 0xfeedu, VM_EEP_SETTINGS = 0x6416u };
+static inline bool vm_eep_layout_ok(uint32_t magic) { return (magic >> 16) == VM_EEP_LAYOUT; }
+static inline bool vm_eep_settings_ok(uint32_t magic) {
+    return magic == ((uint32_t)VM_EEP_LAYOUT << 16 | VM_EEP_SETTINGS);
+}
 enum : int { VM_EEP_MAGIC_ADDR = 0, VM_EEP_BOOTNAME_ADDR = 1919, VM_EEP_BOOTIND_ADDR = 2175 };
 
 // Past the marker's NUL, the main image leaves the machine and then its complement, so a host
@@ -168,7 +183,7 @@ struct VmManifest { char id[24],extension[32],module[32],client[32];uint32_t crc
 // same function, and a manifest it refuses fails the launch after the reboot ($12).
 VM_HOST_TEXT static bool vm_manifest_extensions(const char *list) {
     if(!*list||strlen(list)>=sizeof(VmManifest::extension))return false;
-    static const char protectedExtensions[][4]={"prg","crt","hex","p00","sid","kla","koa","ocp","pic","art","aas","hpi","txt","nfo","md","seq","d64","d71","d81","reu","trh"};
+    static const char protectedExtensions[][4]={"prg","crt","hex","p00","sid","kla","koa","ocp","pic","art","aas","hpi","txt","nfo","md","seq","d64","d71","d81","reu","zip","trh"};
     for(const char *p=list;*p;){
         char ext[8]{};
         const char *end=strchr(p,',');

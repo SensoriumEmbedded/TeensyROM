@@ -3,14 +3,14 @@
 ## What it is
 * Starts GEOS 128 from your own boot disk image on the SD card, with a USB mouse, and no disk drive.
   * GEOS itself is not included: you supply the disk image.
-* Needs a C128. Runs on the TR and the TR+.
+* Needs a C128. Runs on the TR and the TR+, with firmware 0.9.0.1 or later.
 * The USB mouse is not a 1351 mouse: only GEOS, with the TR mouse driver the TeensyROM adds, sees it.
 * For GEOS 64, see [GEOS 64 on the TeensyROM](GEOS64_Usage.md). The two work the same way, each from its own folder.
 
 ## Starting GEOS 128
 1. Put your GEOS 128 boot disk image in `/GEOS128` on the SD card. See [SD card setup](#sd-card-setup).
 2. Plug a USB mouse into the TeensyROM's USB host port.
-3. On a TR+, set Special IO to `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
+3. On a TR+, set Special IO to `512KB REU` or `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
 4. In the main menu, press `F1` (Teensy Memory), open **Utilities**, and select **GEOS 128 +C128**.
    * The C128 restarts in 128 mode and GEOS 128 starts from your boot disk.
    * GEOS 128 starts in 40 or 80 columns according to the 40/80 DISPLAY key, as it does from a disk drive, and can switch from its own menu.
@@ -18,6 +18,7 @@
 ## SD card setup
 * Make a folder named `/GEOS128` on the SD card.
 * Copy your GEOS 128 boot disk image into it, under any file name ending in `.D81` (for example `GEOS128.D81`).
+  * Click Here Software Co. offers GEOS 128 free for personal use at [cbmfiles.com](https://cbmfiles.com/geos/geos-13.php): take the **1581 BOOT DISKS** download for GEOS 128, and copy the D81 from the zip.
   * The TeensyROM finds the boot disk by what is on it, not by its name: the image must hold `128 DESKTOP` and the boot file `GEOBOOT128`.
   * D81 images only: the image with the deskTop and the applications on one disk.
   * Don't end the name in `-TR` (`GEOS-TR.D81`): that name is kept for the copy described below, and is skipped.
@@ -36,11 +37,11 @@ GEOS 128 runs beside one of two RAM expansions, chosen by the **Special IO** set
 
 | Special IO | RAM expansion | Boards |
 |--|--|--|
-| `REU+USB Mouse/Disk` | REU | TR+ only |
+| `512KB REU` or `REU+USB Mouse/Disk` | REU | TR+ only |
 | anything else | GeoRAM | TR and TR+ |
 
 ### REU (recommended on a TR+)
-* Set Special IO to `REU+USB Mouse/Disk`, then select GEOS 128.
+* Set Special IO to `512KB REU` or `REU+USB Mouse/Disk`, then select GEOS 128. Both give GEOS the same thing: with `512KB REU`, the launch starts `REU+USB Mouse/Disk` and leaves your setting as it is.
 * GEOS's own `128 CONFIGURE` runs at start-up, finds the REU (128K to 512K, as much as fits) and sets it up as GEOS does a Commodore REU of that size. GEOS knows only the REU as a RAM expansion, so this is the way to give it one.
 * At launch, the TeensyROM loads the REU pre-load/save image into the REU. Choose that file with `<Shift-R>` in the file browser; the Settings menu shows the current one. If the file is not there, the REU starts empty.
 * To save the REU to that file, press and release the Alt button (to the left of the menu button).
@@ -56,6 +57,7 @@ GEOS 128 runs beside one of two RAM expansions, chosen by the **Special IO** set
 
 ### Either way
 * `128 CONFIGURE` is set up in the `-TR` copy to find the TeensyROM as drive A.
+  * At start-up it finds no other drive. A disk drive on the serial bus (such as a 1571 at device 9) has to be set up again in `128 CONFIGURE` after each boot; saving the configuration does not keep it.
 * Other configuration programs on the disk are kept from running at start-up, since they look for a disk drive.
 
 ## Date and time

@@ -187,7 +187,7 @@ enum RegVidTODClksMasks
 {  //wRegVid_TOD_Clks, set once by MainMenu.asm on startup
    rvtcNTSC            = 0b00000001, // bit 0, 1=NTSC, 0=PAL  <- do not change location
    rvtc60Hz            = 0b00000010, // bit 1, 1=60Hz TOD, 0=50Hz
-   rvtcC128            = 0b00000100, // bit 2, 1=C128 (VIC-IIe), from $D030 bit 1 reading 0
+   rvtcC128            = 0b00000100, // bit 2, 1=C128 (VIC-IIe), from $D030 bit 1 reading 0 and $D03F bit 7 reading 1
 };
 
 enum RegPowerUpDefaultMasks
@@ -230,7 +230,10 @@ enum RegPowerUpDefaultMasks3
 {  //eepAdPwrUpDefaults3, rwRegPwrUpDefaults3
    rpud3ResetDetectDisable= 0b10000000, // bit 7, 1=External Reset Detect Disabled (0=enabled/default)
    rpud3FreezerREUDisable = 0b01000000, // bit 6, 1=TR+ REU not added to SSv5/RetroReplay/FC3 101% (0=added/default)
-   // bits 5:0 unused
+                                        // bit 5 unused
+   rpud3MouseDividerMask  = 0b00011111, // bits 4:0, USB mouse step divider 1-31 (0=rpud3MouseDividerDefault)
+  rpud3MouseDividerMaskInv= 0b11100000, // Inverted mask of the USB mouse step divider
+ rpud3MouseDividerDefault =          4, // USB mice count ~1000 per inch; GEOS's screen is 320 wide
 };
 
 enum RegMIDISettingsMasks
@@ -414,6 +417,7 @@ enum regItemTypes //synch with TblItemType
    rtFileREU     = 19,
    rtFileTRH     = 20,
    rtGEOS        = 21,
+   rtFileZip     = 22,
 
    //63 max: rRegItemTypePlusIOH uses bit 7 (assigned IOH) and bit 6 (/VMS claim),
    //and TblItemType's mult by 4 limits it to 63 as well
@@ -438,6 +442,7 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
 #ifndef MinimumBuild
    // only supported in full build:
       IOH_Swiftlink,
+      IOH_SwiftlinkLite,
       IOH_MIDI_Datel,      
       IOH_MIDI_Sequential, 
       IOH_MIDI_Passport,   
@@ -453,7 +458,10 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
       IOH_REU_TRPage,
    #endif
       IOH_GeoRAM,
-      IOH_USBMouse, //last manually selectable, see LastSelectableIOH
+      IOH_USBMouse,
+   #ifdef USB_MIDI_SERIAL_KEYBOARD
+      IOH_UsbKbd,
+   #endif
 
    //*not* manually selectable, see LastSelectableIOH
       
@@ -487,4 +495,9 @@ enum enumIOHandlers //Synch order/qty with IOHandler[] (IOHandlers.h)
    IOH_Num_Handlers       //always last
 };
 
-#define LastSelectableIOH  IOH_USBMouse  //127 max.  Used in IOH_TeensyROM.c for Special IO display/select
+//127 max.  Used in IOH_TeensyROM.c for Special IO display/select
+#if !defined(MinimumBuild) && defined(USB_MIDI_SERIAL_KEYBOARD)
+   #define LastSelectableIOH  IOH_UsbKbd
+#else
+   #define LastSelectableIOH  IOH_USBMouse
+#endif

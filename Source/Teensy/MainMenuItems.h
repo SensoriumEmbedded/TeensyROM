@@ -49,6 +49,7 @@
 #include "TRMenuFiles/ROMs/DMACheck.prg.h"
 #include "TRMenuFiles/ROMs/cia_tod.prg.h"
 #include "TRMenuFiles/ROMs/TODCheck.prg.h"
+#include "TRMenuFiles/ROMs/MouseTest.prg.h"
 #include "TRMenuFiles/ROMs/Load8Run.prg.h"
 #include "TRMenuFiles/ROMs/c128basic.prg.h"
 #include "TRMenuFiles/ROMs/retromate_teensyrom.prg.h"
@@ -58,6 +59,9 @@
 #include "TRMenuFiles/ROMs/shclock_tr.prg.h"
 #include "TRMenuFiles/ROMs/headcrash.prg.h"
 #include "TRMenuFiles/ROMs/fb64.prg.h"
+#ifdef USB_MIDI_SERIAL_KEYBOARD
+   #include "TRMenuFiles/ROMs/PETSKEY.prg.h"
+#endif
 #ifdef Fab04_REU
    #include "TRMenuFiles/ROMs/ExpansionPortTest.prg.h"
    #include "TRMenuFiles/ROMs/reutest.prg.h"
@@ -165,6 +169,7 @@ StructMenuItem dirTest_Diags[] =
    rtFilePrg  , IOH_None         , (char*)"CIA TimeOfDay clock check(BASIC)" , (uint8_t*)cia_tod_prg                , sizeof(cia_tod_prg) ,
    rtFilePrg  , IOH_None         , (char*)"CIA TimeOfDay clock check(assy)"  , (uint8_t*)TODCheck_prg               , sizeof(TODCheck_prg) ,
    rtFilePrg  , IOH_TR_BASIC     , (char*)"DMA Pause Check"                  , (uint8_t*)DMACheck_prg               , sizeof(DMACheck_prg) , 
+   rtFilePrg  , IOH_USBMouse     , (char*)"USB Mouse Test"                   , (uint8_t*)MouseTest_prg              , sizeof(MouseTest_prg) ,
 #ifdef Fab04_REU
    rtFilePrg  , IOH_REU          , (char*)"CMD 1750-1750XL REU Test    +REU" , (uint8_t*)reutest_prg                , sizeof(reutest_prg) , 
    rtFilePrg  , IOH_REU          , (char*)"REU-Checker v1.0            +REU" , (uint8_t*)reu_checker_v1_0_prg       , sizeof(reu_checker_v1_0_prg) , 
@@ -193,6 +198,9 @@ StructMenuItem dirUtilities[] =
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
 //     rtFilePrg  , IOH_Swiftlink    , (char*)"V-1541.19k.sl         +SwiftLink ", (uint8_t*)v1541wrap_prg              , sizeof(v1541wrap_prg) ,
+#ifdef USB_MIDI_SERIAL_KEYBOARD   //the tools/build-firmware.mjs USB type, not an Arduino IDE build
+     rtFilePrg  , IOH_UsbKbd       , (char*)"PETSKEY: C64 keys as USB keyboard", (uint8_t*)PETSKEY_prg                , sizeof(PETSKEY_prg) ,
+#endif
 };
 
 StructMenuItem dirMultimedia[] = 

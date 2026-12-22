@@ -408,7 +408,11 @@ void IO1Hndlr_MIDI(uint8_t Address, bool R_Wn)
          if (MIDIRxIRQEnabled) //Receive Interrupt Enable set
          {
             rIORegMIDIStatus |= MIDIStatusDCD;
-            MIDIRxBytesToSend = 0; 
+            if (MIDIRxBytesToSend) // a 6850 holds /IRQ low while RIE and RDRF are both set
+            {
+               rIORegMIDIStatus |= MIDIStatusIRQReq;
+               SetIRQAssert;
+            }
             Printf_dbg("RIE:%02x\n", Data);
          }
          if ((Data & 0x1C) == 0x14) // xxx101xx Word Select == 8 Bits + No Parity + 1 Stop Bit

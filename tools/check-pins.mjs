@@ -52,6 +52,10 @@ const DEPENDENCIES = [
     name: 'arduino-cli',
     pins: [['tools/lib/toolchain.mjs', /PIN_VERSION = '([\d.]+)'/]],
     latest: async () => (await githubLatestRelease('arduino/arduino-cli')).replace(/^v/, ''),
+    rejected: {
+      '1.6.0': 'nothing in it changes how the firmware builds (install and download fixes, Windows ARM64)',
+      '1.6.1': 'nothing in it that the firmware build needs (faster sketch preprocessing, index URL and path checks, a compile --json diagnostics fix)',
+    },
   },
   {
     // No `latest`: ACME is released on SourceForge, which offers no release API we could ask
