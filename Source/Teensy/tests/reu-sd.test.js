@@ -215,6 +215,12 @@ test('a burst of stores to a page is one write to the card', { skip }, () => {
   assert.deepEqual(quiet(run([...sdReu(), 'writes', ...burst, 'writes', 'wait 1100', 'writes', 'file 0'])).slice(1), ['0', '1', '1e']);
 });
 
+test('pages written one after another are one sync, once the last is on the card', { skip }, () => {
+  const spread = Array.from({ length: 10 }, (_, n) => [...store('61', n * 0x2000), 'wait 400']).flat();
+  assert.deepEqual(quiet(run([...sdReu(), 'wait 2000', 'writes', 'syncs', ...spread, 'wait 1000', 'writes', 'syncs', 'wait 3000', 'writes', 'syncs'])).slice(2),
+    ['10', '0', '0', '1']);
+});
+
 test('a page that never stops changing is written every 5 seconds', { skip }, () => {
   const busy = Array.from({ length: 200 }, (_, n) => [...store(hex(n + 1)), 'wait 100']).flat();
   const [, first, writes] = quiet(run([...sdReu(), 'writes', ...busy.slice(0, 3 * 48), 'writes', ...busy, 'writes']));

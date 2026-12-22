@@ -20,7 +20,8 @@
 #define REUSD_MaxHoldmS      5000
 // One page at most in this time, so a miss that arrives meanwhile waits for one page's write.
 #define REUSD_IdlePagemS     20
-// Between syncs, and before trying a card that has refused a write again.
+// Before trying a card that has refused a write again, and from the last write to the sync. SdFat rewrites the
+//  file's directory entry at each sync after a write, so a run of writes gets one, at its end.
 #define REUSD_CardWaitmS     1000
 // A 64K transfer that starts part way into a page spans 9, and every page of a transfer must be
 //  cached at once: the slot beyond that is so the 10th page in never evicts one it still needs.
@@ -44,7 +45,7 @@ static uint8_t REUSD_Slots, REUSD_NextSlot;
 static uint64_t REUSD_Held;
 static struct stcREUSDHold { uint16_t FirstmS, LastmS; } REUSD_Hold[MAX_REU_BANKS];
 static bool REUSD_WriteFailed;
-static uint32_t REUSD_FailedmS;
+static uint32_t REUSD_FailedmS, REUSD_WrittenmS;
 static FsFile REUSD_File;
 static_assert(MAX_REU_BANKS <= 64, "REUSD_Held has a bit for each");
 static char *REUSD_Path;           // on the heap
@@ -110,6 +111,7 @@ FLASHMEM static bool REUSDFileIO(bool Write, uint32_t Page, uint8_t *Buf)
    if (Write)
    {
       REUSD_Unsynced = true;
+      REUSD_WrittenmS = millis();
       return REUSD_File.write(Buf, RAM_Bank_Size) == RAM_Bank_Size;
    }
    return REUSD_File.read(Buf, RAM_Bank_Size) == RAM_Bank_Size;
@@ -351,7 +353,7 @@ static MASKEDRUN void REUSDRunHeld(bool Paused)
 //  power-off loses what was held: the last second or two of changes, REUSD_MaxHoldmS and a sync at most.
 FLASHMEM static void REUSDIdleWriteBack()
 {
-   static uint32_t LastmS, SyncedmS;
+   static uint32_t LastmS;
    static uint8_t Next;
    const uint32_t NowmS = millis();
    if (NowmS - LastmS < REUSD_IdlePagemS) return;
@@ -373,10 +375,10 @@ FLASHMEM static void REUSDIdleWriteBack()
       REUSDWriteBack(Next);
       return;
    }
-   if (REUSD_Unsynced && NowmS - SyncedmS >= REUSD_CardWaitmS && REUSD_File.isOpen())
+   if (REUSD_Unsynced && NowmS - REUSD_WrittenmS >= REUSD_CardWaitmS && REUSD_File.isOpen())
    {
-      SyncedmS = NowmS;
       if (REUSD_File.sync()) REUSD_Unsynced = false;
+      else REUSD_WrittenmS = NowmS;
    }
 }
 
