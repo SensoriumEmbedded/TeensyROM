@@ -20,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { definesMacro, readSource } from './lib/source-text.mjs';
 import { STOCK_USB_C } from './lib/usb-irq-mask.fixture.mjs';
+import { STOCK_INTERRUPT_C } from './lib/gpio-irq-exit.fixture.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'build-firmware.mjs');
 const repoRoot = path.dirname(path.dirname(script));
@@ -165,6 +166,7 @@ function stubSdk() {
   for (const file of ['usb_serial.c', 'usb_serial2.c', 'usb_seremu.c']) {
     fs.writeFileSync(path.join(core, file), '#include "debug/printf.h"\n');
   }
+  fs.writeFileSync(path.join(core, 'interrupt.c'), STOCK_INTERRUPT_C);
   return dir;
 }
 
@@ -203,7 +205,7 @@ test('extensions are on by default for tr-plus, and only there', {
   }
 });
 
-test('the private core the firmware compiles against carries the USB register window', {
+test('the private core the firmware compiles against carries the USB register window and the PHI2 exit', {
   skip: process.platform === 'win32' && 'needs /bin/echo as a stand-in for arduino-cli',
 }, () => {
   const dir = stubSdk();
@@ -223,6 +225,7 @@ test('the private core the firmware compiles against carries the USB register wi
       assert.match(patched, /#define IMXRT_USB1 \(\*usb1_regs_in_phi2_window\(\)\)/, file);
       assert.doesNotMatch(patched, /USB1_ENDPTPRIME \|=/, file);
     }
+    assert.match(fs.readFileSync(path.join(privateCore, 'interrupt.c'), 'utf8'), /asm volatile \("nop\.w":::"memory"\);/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
