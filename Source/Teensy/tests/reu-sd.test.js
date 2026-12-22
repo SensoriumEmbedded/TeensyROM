@@ -207,10 +207,42 @@ test('a cached transfer runs at once, in the ISR, without the main loop', { skip
   assert.deepEqual(out, [COMPLETE, before]);
 });
 
-test('dirty pages stay in the cache while the C64 runs, until evicted or saved by the button', { skip }, () => {
-  const out = run([...sdReu(), 'poke 0 11', xfer(STASH, 0, 0, 1), 'poke 0 22', xfer(STASH, 0, 0x2000, 1),
-    'poll', 'poll', 'file 0', 'file 2000', 'save', 'file 0', 'file 2000']);
-  assert.deepEqual(out, [COMPLETE, COMPLETE, COMPLETE, COMPLETE, '00', '00', '11', '22']);
+// one byte stashed to REU address `at`, a page that is cached from the start
+const store = (value, at = 0) => [`poke 0 ${value}`, xfer(STASH, 0, at, 1)];
+const quiet = (out) => out.filter((line) => line !== COMPLETE);
+
+test('a changed page is written once it has gone a second unchanged, and synced, with no save', { skip }, () => {
+  assert.deepEqual(quiet(run([...sdReu(), 'wait 2000', 'writes', 'syncs', ...store('11'), 'wait 900', 'file 0', 'writes',
+    'wait 200', 'file 0', 'writes', 'wait 1000', 'syncs', 'wait 5000', 'writes', 'syncs'])).slice(2),
+  ['00', '0', '11', '1', '1', '0', '0']);
+});
+
+test('a burst of stores to a page is one write to the card', { skip }, () => {
+  const burst = Array.from({ length: 30 }, (_, n) => [...store(hex(n + 1)), 'wait 100']).flat();
+  assert.deepEqual(quiet(run([...sdReu(), 'writes', ...burst, 'writes', 'wait 1100', 'writes', 'file 0'])).slice(1), ['0', '1', '1e']);
+});
+
+test('a page that never stops changing is written every 5 seconds', { skip }, () => {
+  const busy = Array.from({ length: 200 }, (_, n) => [...store(hex(n + 1)), 'wait 100']).flat();
+  const [, first, writes] = quiet(run([...sdReu(), 'writes', ...busy.slice(0, 3 * 48), 'writes', ...busy, 'writes']));
+  assert.equal(first, '0');
+  assert.equal(writes, '4');
+});
+
+test('a held page is written by the save button, by an eviction and by the teardown, without waiting', { skip }, () => {
+  const held = [...sdReu('1M', 0x10), ...store('33'), 'wait 100', 'file 0'];
+  assert.deepEqual(quiet(run([...held, 'save', 'file 0'])), ['00', '33']);
+  assert.deepEqual(quiet(run([...held, xfer(FETCH, 0, 0xf0000, 1), 'poll', 'file 0'])), ['00', '10 held', '33']);
+  assert.deepEqual(quiet(run([...held, 'free', 'file 0'])), ['00', '33']);
+});
+
+test('once written, a page is not written again until it changes', { skip }, () => {
+  assert.deepEqual(quiet(run([...sdReu(), 'writes', ...store('44'), 'wait 1100', 'writes', 'save', 'wait 3000', 'writes'])).slice(1), ['1', '0']);
+});
+
+test('a card that refuses the idle write is tried again once a second, and has the page when it recovers', { skip }, () => {
+  assert.deepEqual(quiet(run([...sdReu(), 'card fail-writes', 'refusals', ...store('55'), ...store('56', 0x2000), 'wait 10000', 'refusals',
+    'card ok', 'wait 3000', 'file 0', 'file 2000'])).slice(1), ['9', '55', '56']);
 });
 
 test('tearing the handler down writes the cache back and lets a held C64 go', { skip }, () => {

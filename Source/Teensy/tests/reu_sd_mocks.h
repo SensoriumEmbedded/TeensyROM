@@ -21,7 +21,6 @@ static inline void __enable_irq() {}
 static uint32_t MockMillis;
 static inline uint32_t millis() { return MockMillis; }
 
-
 enum DMA_States { DMA_S_DisableReady, DMA_S_ActiveReady, DMA_S_StartDisable = 6, DMA_S_StartImmediate = 10 };
 static volatile uint8_t DMA_State = DMA_S_DisableReady;
 static int MockCloseDMACalls;
@@ -33,7 +32,7 @@ struct MockCard
    bool Present = true, FailReads = false, FailWrites = false;
    uint64_t Free = UINT64_MAX;   // bytes the card has room for
    uint32_t Serial = 1;
-   int Reads = 0, Writes = 0, Syncs = 0;
+   int Reads = 0, Writes = 0, Refusals = 0, Syncs = 0;
 };
 static MockCard Card;
 
@@ -85,7 +84,8 @@ public:
    }
    size_t write(const void *Buf, size_t Len)
    {
-      if (!Open || Card.FailWrites) return 0;
+      if (!Open) return 0;
+      if (Card.FailWrites) { Card.Refusals++; return 0; }
       Card.Writes++;
       if (Data().size() < Pos + Len)
       {

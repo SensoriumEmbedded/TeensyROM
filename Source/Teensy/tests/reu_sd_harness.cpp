@@ -14,6 +14,7 @@
 //                       bits (0 stash, 1 fetch, 2 swap, 3 verify), executed at once; prints the status
 //                       register and "held" while the C64 is held for a cache miss
 //   poll                the main loop calls the handler's polling handler; prints the status register
+//   wait MS             MS (decimal) go by, with the main loop polling every 10
 //   file OFF            prints the byte at OFF in the REU's file on the card
 //   size                prints the size of the REU's file
 //   card WHAT           "fail-reads", "fail-writes", "ok", "gone" (removed), "back", "free N" (N bytes of room left)
@@ -22,6 +23,9 @@
 //   save                the special button saves the REU
 //   free                the handler is torn down
 //   counts              prints the card's reads and writes so far
+//   writes              prints the card's writes since the last "writes", in decimal
+//   refusals            prints the writes the card has refused since the last "refusals", in decimal
+//   syncs               prints the file's syncs since the last "syncs", in decimal
 //   begins              prints how many times the card has been begun (SDFullInit)
 //   dma S               DMA_State is S (a host job holds /DMA); prints nothing
 //   release             a host DMA job takes the C64's hold over and lets it go, as CloseDMA does
@@ -213,6 +217,10 @@ int main()
          if (DMAAsserted != (DMA_State == DMA_S_ActiveReady)) { fprintf(stderr, "/DMA and DMA_State disagree\n"); return 2; }
          PrintStatus();
       }
+      else if (Command == "wait")
+      {
+         for (int Left = atoi(Rest.c_str()); Left > 0; Left -= 10) { MockMillis += 10; IOHndlr_REU.PollingHndlr(); }
+      }
       else if (Command == "file")
       {
          Args >> A;
@@ -244,6 +252,9 @@ int main()
       else if (Command == "saved") printf("%s\n", Saved.c_str());
       else if (Command == "free") FreeREU();
       else if (Command == "counts") printf("%x %x\n", Card.Reads, Card.Writes);
+      else if (Command == "writes") { static int Seen; printf("%d\n", Card.Writes - Seen); Seen = Card.Writes; }
+      else if (Command == "refusals") { static int Seen; printf("%d\n", Card.Refusals - Seen); Seen = Card.Refusals; }
+      else if (Command == "syncs") { static int Seen; printf("%d\n", Card.Syncs - Seen); Seen = Card.Syncs; }
       else if (Command == "closes") printf("%x\n", MockCloseDMACalls);
       else if (Command == "begins") printf("%x\n", MockSDBegins);
       else if (Command == "dma") { Args >> A; DMA_State = A; }
