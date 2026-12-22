@@ -761,6 +761,12 @@ void IO1Hndlr_TeensyROM(uint8_t Address, bool R_Wn)
             eepDataToWrite = Data;
             IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
             break;
+         case rwRegMultiIOCfg2:
+            IO1[rwRegMultiIOCfg2]= Data;
+            eepAddrToWrite = eepAdMultiIOCfg2;
+            eepDataToWrite = Data;
+            IO1[rwRegStatus] = rsWriteEEPROM; //work this in the main code
+            break;
          case rwRegTimezone:
             IO1[rwRegTimezone]= Data;
             eepAddrToWrite = eepAdTimezone;

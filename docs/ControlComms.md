@@ -578,7 +578,7 @@ Writes host data into REU emulation's memory. The C64 bus is not touched and the
 | Receive | Data bytes (per data length) — send these only after the `AckToken` |
 | Send | `AckToken 0x64CC` once every byte has landed; `FailToken 0x9B7F` and a line of text otherwise |
 
-The REU size is a power of two from 128 KiB to 16 MiB. Without `/reu.cfg` on the SD card it is 128 KiB to 512 KiB: REU emulation takes as much of the heap as it can get when it starts. `/reu.cfg` can set any of those sizes, and a size larger than RAM holds keeps the REU in a file on the SD card ([REU size, and REUs larger than RAM](REU_SD.md)). A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
+The REU size is a power of two from 128 KiB to 16 MiB. With the TR menu's REU size setting on Auto, its default, it is 128 KiB to 512 KiB: REU emulation takes as much of the heap as it can get when it starts. The setting can choose any of those sizes, and one above 512 KiB keeps the REU in a file on the SD card ([REU size, and REUs larger than RAM](REU_SD.md)). A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
 
 A write with length `0` sends no data and gets its final `AckToken` at once. Sent at offset `0`, it is a probe: it tells a sender that the command exists and that REU emulation is running, and gives the REU size, without changing anything.
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// An REU larger than the RAM the REU can have (docs/REU_SD.md): set by /reu.cfg on the SD card, its
-//  contents live in a file there, and the RAM banks cache the 8K pages in use. A transfer whose pages
+// An REU larger than the 512K the RAM banks can hold (docs/REU_SD.md): chosen by the TR menu's REU size
+//  setting, its contents live in a file on the SD card, and the RAM banks cache the 8K pages in use. A transfer whose pages
 //  are all cached runs in the PHI2 ISR exactly as a RAM-only REU's does. One that is not leaves the
 //  C64 held on /DMA (DirectREU), and PollingHndlr_REU reads the pages in and runs it from thread mode.
 //
@@ -9,12 +9,8 @@
 //  SD access, is the main loop's. A page leaves the table before its slot is reused, so a transfer the
 //  ISR starts meanwhile finds it missing, rather than finding the next page's bytes.
 
-#define REUCfg_Path          PSTR("/reu.cfg")
-#define REUCfg_MaxBytes      512
 #define REUSD_DefaultPath    PSTR("/reu.reu")
 #define REU_PageShift        13           // RAM_Bank_Size
-#define REU_MinSize          0x00020000   // a 1700
-#define REU_MaxSize          0x01000000   // the 8726's 24 address bits
 #define REUSD_NoPage         0xffff
 // An idle write-back waits for a page to go this long without a change, so a burst of small stores is one
 //  8K write to the card and not many...
@@ -51,100 +47,14 @@ static char *REUSD_Path;           // in REUSD_Hold's allocation
 static struct { uint32_t FirstSector, CardSerial; } REUSD_Opened;
 static bool REUSD_Unsynced, REUSD_FailureLogged;
 
-//______________________________________________________________________________________________
-// /reu.cfg, one "key=value" a line, # to the end of a line is a comment:
-//   size=16M        the REU's size: a power of 2 from 128K to 16M, in bytes or with a K or M suffix
-
-FLASHMEM static bool REUCfgSize(const char *Value, uint32_t *Size)
-{
-   uint32_t Num = 0;
-   if (*Value < '0' || *Value > '9') return false;
-   while (*Value >= '0' && *Value <= '9')
-   {
-      if (Num > REU_MaxSize) return false;
-      Num = Num * 10 + (*Value++ - '0');
-   }
-   // "512K", "512 kb", "16 MiB" and the like: the line arrives trimmed at its end
-   while (*Value == ' ' || *Value == '\t') Value++;
-   uint32_t Unit = 1;
-   if (*Value == 'k' || *Value == 'K') Unit = 1024, Value++;
-   else if (*Value == 'm' || *Value == 'M') Unit = 1024 * 1024, Value++;
-   if (Unit > 1 && (*Value == 'i' || *Value == 'I')) Value++;
-   if (Unit > 1 && (*Value == 'b' || *Value == 'B')) Value++;
-   if (*Value || Num > REU_MaxSize / Unit) return false;
-   Num *= Unit;
-   if (Num < REU_MinSize || (Num & (Num - 1))) return false;
-   *Size = Num;
-   return true;
-}
-
-// Text is the whole file. False, with *Why, at the first line that cannot be used.
-FLASHMEM bool ParseREUConfig(const char *Text, uint32_t *Size, const char **Why)
-{
-   *Size = 0;
-   while (*Text)
-   {
-      const char *End = Text;
-      while (*End && *End != '\n') End++;
-      char Line[64];
-      uint32_t Len = 0;
-      for (const char *At = Text; At < End && *At != '#'; At++)
-      {
-         if (*At == '\r' || ((*At == ' ' || *At == '\t') && Len == 0)) continue;
-         if (Len == sizeof Line - 1) { *Why = PSTR("a line is too long"); return false; }
-         Line[Len++] = *At;
-      }
-      while (Len && (Line[Len - 1] == ' ' || Line[Len - 1] == '\t')) Len--;
-      Line[Len] = 0;
-      Text = *End ? End + 1 : End;
-      if (!Len) continue;
-
-      char *Value = strchr(Line, '=');
-      if (!Value) { *Why = PSTR("a line has no '='"); return false; }
-      char *KeyEnd = Value;
-      while (KeyEnd > Line && (KeyEnd[-1] == ' ' || KeyEnd[-1] == '\t')) KeyEnd--;
-      *KeyEnd = 0;
-      Value++;
-      while (*Value == ' ' || *Value == '\t') Value++;
-
-      if (!strcasecmp(Line, PSTR("size")))
-      {
-         if (!REUCfgSize(Value, Size)) { *Why = PSTR("size is not a power of 2 from 128K to 16M"); return false; }
-      }
-      else { *Why = PSTR("unknown setting (size is the only one)"); return false; }
-   }
-   if (!*Size) { *Why = PSTR("no size given"); return false; }
-   return true;
-}
-
 extern bool SDFullInit();
 extern bool SDSlotFilled();
 
-// False with no message when there is no /reu.cfg: then the REU is what RAM allows, as without this.
-FLASHMEM static bool ReadREUConfig(uint32_t *Size)
+// The REU size setting in bytes; 0 for Auto, and for a value no TR menu stores.
+FLASHMEM static uint32_t REUSizeSetting()
 {
-   char Text[REUCfg_MaxBytes + 1];
-   const char *Why;
-   FsFile Cfg;
-
-   // SD.begin takes about 2 seconds to find an empty slot, on every REU start
-   if (!SDSlotFilled() || !SDFullInit() || !SD.sdfs.exists(REUCfg_Path)) return false;
-   if (!Cfg.open(&SD.sdfs, REUCfg_Path, O_RDONLY)) Why = PSTR("can't be opened");
-   else if (Cfg.fileSize() > REUCfg_MaxBytes) Why = PSTR("is too long");
-   else
-   {
-      const int Read = Cfg.read(Text, REUCfg_MaxBytes);
-      Text[Read > 0 ? Read : 0] = 0;
-      if (Read >= 0 && ParseREUConfig(Text, Size, &Why))
-      {
-         Cfg.close();
-         return true;
-      }
-      if (Read < 0) Why = PSTR("can't be read");
-   }
-   Cfg.close();
-   Serial.printf(PSTR("%s: %s; ignored\n"), REUCfg_Path, Why);
-   return false;
+   const uint8_t Size = IO1[rwRegMultiIOCfg2] & rmio2RAMSizeMask;
+   return Size >= rmio2RAMSizeMin && Size <= rmio2RAMSizeMax ? 1024ul << Size : 0;
 }
 
 //______________________________________________________________________________________________
@@ -352,10 +262,13 @@ static_assert(MAX_REU_BANKS <= 64, "REUSD_Held has a bit for each");
 #define REUSD_StateDirty(State)  ((uint32_t *)((uint8_t *)(State) + REUSD_HoldBytes + REUSD_SlotPageBytes))
 #define REUSD_StatePath(State, Pages)  ((char *)REUSD_StateDirty(State) + REUSD_DirtyBytes(Pages))
 
-// Before the banks: they take what the heap has left. NULL, and no SD-backed REU, if the heap has not this either.
+// Before the banks: they take what the heap has left. NULL, and no SD-backed REU, if there is no card or the
+//  heap has not this either.
 //  Image is the TR setting's pre-load/save image ("SD:/reu.reu"); one that is not on the SD card cannot hold the REU.
 FLASHMEM static void *REUSDAllocState(uint32_t Size, const char *Image)
 {
+   // SD.begin takes about 2 seconds to find an empty slot
+   if (!SDSlotFilled() || !SDFullInit()) return NULL;
    const uint32_t Pages = Size >> REU_PageShift;
    const char *Path = !strncasecmp(Image, PSTR("SD:"), 3) && Image[3] == '/' && Image[4] ? Image + 3 : REUSD_DefaultPath;
    void *State = malloc(REUSD_HoldBytes + REUSD_SlotPageBytes + REUSD_DirtyBytes(Pages) + strlen(Path) + 1);
@@ -368,11 +281,6 @@ FLASHMEM static void *REUSDAllocState(uint32_t Size, const char *Image)
 FLASHMEM static bool REUSDStart(uint32_t Size, uint8_t NumBanks, void *State)
 {
    const uint32_t Pages = Size >> REU_PageShift;
-   if (!State)
-   {
-      Serial.printf(PSTR("REU: not enough RAM to cache a %luK REU\n"), Size / 1024);
-      return false;
-   }
    REUSD_Path = REUSD_StatePath(State, Pages);
    const bool Existed = SD.sdfs.exists(REUSD_Path);
    if (!REUSD_File.open(&SD.sdfs, REUSD_Path, O_RDWR | O_CREAT) || !REUSDSizeFile(Size, REU_Bank[1], Existed))

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// reu_sd_harness: the REU with /reu.cfg on an in-memory SD card, driven from stdin one command a line
+// reu_sd_harness: the REU with its size setting and an in-memory SD card, driven from stdin one command a line
 // (numbers hex):
-//   parse TEXT          prints "ok SIZE" or "error WHY" for /reu.cfg holding TEXT (\n for a new line)
-//   cfg TEXT            puts TEXT in /reu.cfg (none: no cfg line, or "cfg" with nothing after it removes it)
+//   setting N           rwRegMultiIOCfg2, the TR menu's REU size setting, is N
 //   image PATH          the TR setting's pre-load/save image is PATH (SD:/reu.reu until set)
 //   ram N               the heap has N 8K banks for the REU
 //   init                the stock REU handler starts
@@ -119,24 +118,13 @@ static bool USBMouse_IO2Read(uint8_t) { return false; }
 #define Fab04_REU
 #include "../MinimalBoot/Common/Menu_Regs.h"
 uint8_t CurrentIOHandler = IOH_REU;
+static uint8_t IO1[IO1Size];
 
 static void DataPortWriteWaitLog(uint8_t) {}
 static uint8_t WriteData;
 static uint8_t DataPortWaitRead() { return WriteData; }
 
 #include "../MinimalBoot/Common/IO_Handlers/IOH_REU.c"
-
-static std::string Unescape(const std::string &In)
-{
-   std::string Out;
-   for (size_t At = 0; At < In.size(); At++)
-   {
-      if (In[At] == '\\' && At + 1 < In.size() && In[At + 1] == 'n') { Out += '\n'; At++; }
-      else if (In[At] == '\\' && At + 1 < In.size() && In[At + 1] == 'r') { Out += '\r'; At++; }
-      else Out += In[At];
-   }
-   return Out;
-}
 
 static void WriteReg(uint8_t Reg, uint8_t Value)
 {
@@ -163,19 +151,8 @@ int main()
       Args >> std::hex;
       unsigned A = 0, B = 0, C = 0, D = 0, E = 0;
 
-      if (Command == "parse")
-      {
-         uint32_t Size;
-         const char *Why;
-         if (ParseREUConfig(Unescape(Rest).c_str(), &Size, &Why)) printf("ok %x\n", (unsigned)Size);
-         else printf("error %s\n", Why);
-      }
-      else if (Command == "image") Image = Rest;
-      else if (Command == "cfg")
-      {
-         if (Rest.empty()) Card.Files.erase("/reu.cfg");
-         else { std::string T = Unescape(Rest); Card.Files["/reu.cfg"] = std::vector<uint8_t>(T.begin(), T.end()); }
-      }
+      if (Command == "image") Image = Rest;
+      else if (Command == "setting") { Args >> A; IO1[rwRegMultiIOCfg2] = A; }
       else if (Command == "ram") { Args >> A; HeapBanks = A; }
       else if (Command == "init") IOHndlr_REU.InitHndlr();
       else if (Command == "state")

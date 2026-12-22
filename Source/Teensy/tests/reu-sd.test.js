@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The REU sized by /reu.cfg, and kept on the SD card when that is more than RAM holds (REUSD.c).
+// The REU sized by the TR menu's setting, and kept on the SD card when that is over 512K (REUSD.c).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,55 +41,32 @@ const STASH = 0, FETCH = 1, SWAP = 2, VERIFY = 3;
 const filled = (seed, n) => hex(256 + ((seed + n * 7 + (n >> 8)) & 0xff)).slice(1);
 const xfer = (type, c64, reu, len, ctl = 0) => `xfer ${type} ${hex(c64)} ${hex(reu)} ${hex(len)} ${hex(ctl)}`;
 // 28 banks: the page table and 27 pages of cache
-const sdReu = (size = '1M', banks = 0x1c) => [`cfg size=${size}`, `ram ${hex(banks)}`, 'init'];
+const SETTING = { '1M': 'a', '2M': 'b', '4M': 'c', '8M': 'd', '16M': 'e' };
+const sdReu = (size = '1M', banks = 0x1c) => [`setting ${SETTING[size]}`, `ram ${hex(banks)}`, 'init'];
 
-test('/reu.cfg: sizes are powers of 2 from 128K to 16M, in bytes or with a K or M suffix', { skip }, () => {
-  assert.deepEqual(run([
-    'parse size=16M', 'parse size=128k', 'parse SIZE = 2MB', 'parse size=131072', 'parse size=16777216',
-    'parse size=512 K', 'parse size=512k', 'parse size=512Kb', 'parse size=16mb', 'parse size=16 MB',
-    'parse size=512\tKiB', 'parse size=1 mib', 'parse size = 256 kB  # comment',
-  ]), ['ok 1000000', 'ok 20000', 'ok 200000', 'ok 20000', 'ok 1000000',
-    'ok 80000', 'ok 80000', 'ok 80000', 'ok 1000000', 'ok 1000000',
-    'ok 80000', 'ok 100000', 'ok 40000']);
+test('Auto is as much RAM as there is, loaded from the image chosen in the TR menu', { skip }, () => {
+  assert.deepEqual(run(['ram 2c', 'init', 'state', 'save', 'saved']), ['ram 40000 SD:/reu.reu', 'SD:/reu.reu']);
 });
 
-test('/reu.cfg: a size that is not a power of 2, out of range or not a number is reported, not guessed at', { skip }, () => {
-  const why = 'error size is not a power of 2 from 128K to 16M';
-  assert.deepEqual(run(['parse size=100K', 'parse size=64K', 'parse size=32M', 'parse size=1G', 'parse size=',
-    'parse size=lots', 'parse size=99999999999999', 'parse size=1MX', 'parse size=512 B', 'parse size=512 i',
-    'parse size=1MBB', 'parse size=1 M B', 'parse size= K']), Array(13).fill(why));
+test('the setting is 2^(10+value) bytes: up to 512K in RAM, more on the card', { skip }, () => {
+  const state = (value) => run([`setting ${hex(value)}`, 'ram 40', 'init', 'state'])[0];
+  assert.deepEqual([7, 8, 9].map(state), ['ram 20000 SD:/reu.reu', 'ram 40000 SD:/reu.reu', 'ram 80000 SD:/reu.reu']);
+  assert.deepEqual([10, 11, 12, 13, 14].map(state),
+    ['100000', '200000', '400000', '800000', '1000000'].map((size) => `sd ${size} 3f /reu.reu`));
 });
 
-test('/reu.cfg: comments, blank lines, CRLF and spaces around = are allowed', { skip }, () => {
-  assert.deepEqual(run(['parse # my REU\\r\\n\\r\\n  size = 4M   # big\\r\\n']), ['ok 400000']);
+test('an unused value is Auto, and the setting\'s other bits do not count', { skip }, () => {
+  for (const value of [1, 6, 0xf, 0xf0])
+    assert.deepEqual(run([`setting ${hex(value)}`, 'ram 40', 'init', 'state']), ['ram 80000 SD:/reu.reu'], `value ${value}`);
+  assert.deepEqual(run(['setting fa', 'ram 40', 'init', 'state']), ['sd 100000 3f /reu.reu']);
 });
 
-test('/reu.cfg: an unknown setting, a line with no =, a missing size or an overlong line is an error', { skip }, () => {
-  assert.deepEqual(run([
-    'parse size=1M\\nsise=2M', 'parse size=1M\\nfile=/a.reu', 'parse size=1M\\nbig', 'parse # only a comment',
-    `parse size=1M${' '.repeat(80)}0`,
-  ]), [
-    'error unknown setting (size is the only one)', 'error unknown setting (size is the only one)',
-    'error a line has no \'=\'', 'error no size given', 'error a line is too long',
-  ]);
+test('512K where less than that fits is a smaller RAM REU, not one on the card', { skip }, () => {
+  assert.deepEqual(run(['setting 9', 'ram 3f', 'init', 'state', 'exists /reu.reu']), ['ram 40000 SD:/reu.reu', 'no']);
 });
 
-test('with no /reu.cfg, the REU is as much RAM as there is, loaded from the TR setting\'s file', { skip }, () => {
-  assert.deepEqual(run(['ram 2c', 'init', 'state']), ['ram 40000 SD:/reu.reu']);
-});
-
-test('with no card in the slot, starting the REU does not begin the card to look for /reu.cfg', { skip }, () => {
-  // SD.begin takes about 2 seconds to find no card (SDBeginRetrying)
-  assert.deepEqual(run(['card gone', 'ram 40', 'init', 'state', 'begins']), ['ram 80000 SD:/reu.reu', '0']);
-});
-
-test('a /reu.cfg that cannot be used leaves the REU as it is without one', { skip }, () => {
-  assert.deepEqual(run(['cfg size=3M', 'ram 40', 'init', 'state']), ['ram 80000 SD:/reu.reu']);
-});
-
-test('a size RAM holds is a RAM REU of that size, with the image chosen in the TR menu', { skip }, () => {
-  assert.deepEqual(run(['cfg size=128K', 'ram 40', 'init', 'state', 'save', 'saved']),
-    ['ram 20000 SD:/reu.reu', 'SD:/reu.reu']);
+test('with no card in the slot, a size for the card is a RAM REU, without beginning the card', { skip }, () => {
+  assert.deepEqual(run(['card gone', 'setting e', 'ram 40', 'init', 'state', 'begins']), ['ram 80000 SD:/reu.reu', '0']);
 });
 
 test('more than RAM holds puts the REU in its file on the card, made that size, with RAM caching it', { skip }, () => {
@@ -104,16 +81,16 @@ test('the file on the card is the image chosen in the TR menu, or /reu.reu if th
 });
 
 test('fewer banks than the smallest REU is no REU; the fewest it starts with cache an SD-backed one', { skip }, () => {
-  assert.deepEqual(run(['cfg size=1M', 'ram a', 'init', 'state']), ['off']);
-  assert.deepEqual(run(['cfg size=4M', 'ram 10', 'init', 'state']), ['sd 400000 f /reu.reu']);
+  assert.deepEqual(run(['setting a', 'ram a', 'init', 'state']), ['off']);
+  assert.deepEqual(run(['setting c', 'ram 10', 'init', 'state']), ['sd 400000 f /reu.reu']);
 });
 
 test('a card without room for the file leaves it as it was, and the REU is as much RAM as there is', { skip }, () => {
   // made here: removed, not left filling the card
-  assert.deepEqual(run(['cfg size=16M', 'ram 1c', 'card free 100000', 'init', 'state', 'exists /reu.reu']),
+  assert.deepEqual(run(['setting e', 'ram 1c', 'card free 100000', 'init', 'state', 'exists /reu.reu']),
     ['ram 20000 SD:/reu.reu', 'no']);
   // already there: cut back to the size it had
-  assert.deepEqual(run([...sdReu('1M'), 'free', 'card free 80000', 'cfg size=2M', 'init', 'state', 'size']),
+  assert.deepEqual(run([...sdReu('1M'), 'free', 'card free 80000', 'setting b', 'init', 'state', 'size']),
     ['ram 20000 SD:/reu.reu', '100000']);
 });
 
@@ -266,6 +243,6 @@ test('around an SD.begin the file is reopened, but not when it is another card\'
 });
 
 test('a smaller file already there keeps its bytes and is extended; a larger one is not cut', { skip }, () => {
-  assert.deepEqual(run([...sdReu('1M'), 'free', 'cfg size=2M', 'init', 'size', 'free', 'cfg size=256K', 'ram 0c', 'init', 'state']),
-    ['200000', 'off']);
+  assert.deepEqual(run([...sdReu('1M'), 'free', 'setting b', 'init', 'size', 'free', 'setting a', 'init', 'state', 'size']),
+    ['200000', 'sd 100000 1b /reu.reu', '200000']);
 });

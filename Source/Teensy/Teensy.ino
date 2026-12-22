@@ -186,6 +186,7 @@ void setup()
    IO1[rwRegPwrUpDefaults]= EEPROM.read(eepAdPwrUpDefaults);
    IO1[rwRegPwrUpDefaults2]= EEPROM.read(eepAdPwrUpDefaults2);
    IO1[rwRegPwrUpDefaults3]= EEPROM.read(eepAdPwrUpDefaults3);
+   IO1[rwRegMultiIOCfg2]  = EEPROM.read(eepAdMultiIOCfg2);
    IO1[rwRegTimezone]     = EEPROM.read(eepAdTimezone);  
    for (uint8_t reg=0; reg<NumColorRefs; reg++) IO1[rwRegColorRefStart+reg]=EEPROM.read(eepAdColorRefStart+reg); 
    //IO1[rwRegNextIOHndlr] = EEPROM.read(eepAdNextIOHndlr); //done each entry into menu
@@ -576,9 +577,9 @@ FLASHMEM void SetEEPDefaults()
    EEPROM.write(eepAdMIDISettings, 0xff);  //see RegMIDISettingsMasks
    EEPROM.write(eepAdMIDISettings2, 0x0f); //see RegMIDISettingsMasks2
    
-   //future use:
-   for(uint32_t EEPByteNum = 0; EEPByteNum<eepAdUnusedSize ; EEPByteNum++)
-      EEPROM.write(eepAdUnused+EEPByteNum, 0);
+   //fields whose default is 0, and future use:
+   for(uint32_t EEPAddr = eepAdMPESettings; EEPAddr < eepAdUnused+eepAdUnusedSize; EEPAddr++)
+      EEPROM.write(EEPAddr, 0);
    
    EEPROM.put(eepAdMagicNum, (uint32_t)eepMagicNum); //set this last in case of power down, etc.
 }

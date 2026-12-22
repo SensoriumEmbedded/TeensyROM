@@ -510,14 +510,15 @@ FLASHMEM void InitHndlr_REU()
 #endif   
 
 #ifdef USE_RAM12
-   // /reu.cfg sets the size; more than RAM holds puts the REU on the SD card (REUSD.c)
-   uint32_t CfgSize = 0;
-   const bool Cfg = ReadREUConfig(&CfgSize);
+   // the TR menu's REU size setting: up to 512K is RAM, as much of it as there is; more is on the SD card (REUSD.c)
    const uint32_t MaxRAM = MAX_REU_BANKS * RAM_Bank_Size;
+   static_assert(1024ul << rmio2RAMSizeMaxRAM == MAX_REU_BANKS * RAM_Bank_Size, "the TR menu says (RAM) up to rmio2RAMSizeMaxRAM");
+   const uint32_t SetSize = REUSizeSetting();
+   const bool OnSD = SetSize > MaxRAM;
    char Filename[MaxPathLength];  //the pre-load/save image chosen in the TR menu
    EEPreadStr(eepAdREUFilename, Filename);
-   void *SDState = Cfg && CfgSize > MIN_REU_BANKS * RAM_Bank_Size ? REUSDAllocState(CfgSize, Filename) : NULL;
-   uint8_t Count = AllocRAMBanks(REU_Bank, Cfg && CfgSize < MaxRAM ? CfgSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, false);
+   void *SDState = OnSD ? REUSDAllocState(SetSize, Filename) : NULL;
+   uint8_t Count = AllocRAMBanks(REU_Bank, SetSize && !OnSD ? SetSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, !SDState);
    if (Count == 0)
    {
       free(SDState);
@@ -525,15 +526,14 @@ FLASHMEM void InitHndlr_REU()
       return;
    }
 
-   if (Cfg && CfgSize > (uint32_t)Count * RAM_Bank_Size && REUSDStart(CfgSize, Count, SDState))
+   if (SDState && REUSDStart(SetSize, Count, SDState))
    {
       Serial.printf(PSTR("REU Size: %luK bytes, kept in %s on the SD card, %luK of it in RAM\n"),
          REU_Size / 1024, REUSD_Path, (uint32_t)REUSD_Slots * RAM_Bank_Size / 1024);
    }
    else
-   {  //all of it in RAM, as many banks as there are, a power of 2
-      if (Cfg && CfgSize > (uint32_t)Count * RAM_Bank_Size) Serial.printf(PSTR("REU: %luK of the %luK asked for\n"), (uint32_t)Count * RAM_Bank_Size / 1024, CfgSize / 1024);
-      else free(SDState);  //REUSDStart frees it when it is tried
+   {
+      if (OnSD) Serial.printf(PSTR("REU: no %luK REU on the SD card, using RAM\n"), SetSize / 1024);
       TrimRAMBanksToPowerOf2(REU_Bank, &Count);
       REU_PageTbl = REU_Bank;
       REU_Size = (uint32_t)Count * RAM_Bank_Size;
