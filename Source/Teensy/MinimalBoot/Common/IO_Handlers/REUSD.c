@@ -34,16 +34,20 @@ uint32_t REU_Size;
 uint32_t *REUSD_Dirty;
 volatile bool REUSD_MissPending;
 
-static uint16_t *REUSD_SlotPage;    // the page each REU_Bank slot holds: slot 0 is the page table, so 1 to REUSD_Slots
+// What thread mode changes while a C64 program runs is static, so in RAM1: a write to the heap just before a read
+//  from flash can hold the PHI2 ISR open for microseconds (Constraints.md, "A write to RAM2 just before a flash read").
+static uint32_t REUSD_DirtyBits[(1024ul << rmio2RAMSizeMax) >> REU_PageShift >> 5];
+static uint16_t REUSD_SlotPage[MAX_REU_BANKS];    // the page each REU_Bank slot holds: slot 0 is the page table, so 1 to REUSD_Slots
 static uint8_t REUSD_Slots, REUSD_NextSlot;
 // Slots whose page has changes the idle write-back has seen and not yet written: its dirty bit is clear,
 //  unless it has changed again since. The two times are millis(), cut to 16 bits.
 static uint64_t REUSD_Held;
-static struct stcREUSDHold { uint16_t FirstmS, LastmS; } *REUSD_Hold;
+static struct stcREUSDHold { uint16_t FirstmS, LastmS; } REUSD_Hold[MAX_REU_BANKS];
 static bool REUSD_WriteFailed;
 static uint32_t REUSD_FailedmS;
 static FsFile REUSD_File;
-static char *REUSD_Path;           // in REUSD_Hold's allocation
+static_assert(MAX_REU_BANKS <= 64, "REUSD_Held has a bit for each");
+static char *REUSD_Path;           // on the heap
 static struct { uint32_t FirstSector, CardSerial; } REUSD_Opened;
 static bool REUSD_Unsynced, REUSD_FailureLogged;
 
@@ -118,6 +122,19 @@ FLASHMEM static void REUSDLogFailure(const char *What, uint32_t Page)
    Serial.printf(PSTR("REU: %s $%06lx on the SD card failed\n"), What, Page << REU_PageShift);
 }
 
+// The page table is too big for RAM1. A host write pages in while the C64 runs, so each change to the table is
+//  finished before the flash code that follows it.
+static inline void REUSDSetPage(uint32_t Page, uint8_t *RAM)
+{
+   asm volatile("" ::: "memory");
+   REU_PageTbl[Page] = RAM;
+#ifdef __arm__  // not in the host tests
+   asm volatile("dsb" ::: "memory");
+#else
+   asm volatile("" ::: "memory");
+#endif
+}
+
 #define REUSD_SlotBit(Slot)  (1ull << (Slot))
 
 FLASHMEM static void REUSDHold(uint8_t Slot)
@@ -161,11 +178,10 @@ FLASHMEM static bool REUSDPageIn(uint32_t Page, uint32_t First, uint32_t Count)
 
    if (Old != REUSD_NoPage)
    {
-      REU_PageTbl[Old] = NULL;
-      asm volatile("" ::: "memory");
+      REUSDSetPage(Old, NULL);
       if (!REUSDWriteBack(Slot))
       {
-         REU_PageTbl[Old] = REU_Bank[Slot];
+         REUSDSetPage(Old, REU_Bank[Slot]);
          return false;
       }
       REUSD_SlotPage[Slot] = REUSD_NoPage;
@@ -176,8 +192,7 @@ FLASHMEM static bool REUSDPageIn(uint32_t Page, uint32_t First, uint32_t Count)
       return false;
    }
    REUSD_SlotPage[Slot] = Page;
-   asm volatile("" ::: "memory");
-   REU_PageTbl[Page] = REU_Bank[Slot];
+   REUSDSetPage(Page, REU_Bank[Slot]);
    return true;
 }
 
@@ -253,48 +268,36 @@ FLASHMEM static bool REUSDSizeFile(uint32_t Size, uint8_t *Zero, bool Existed)
    return false;
 }
 
-// The state, in one allocation: the times each slot is held by, the page it holds, the dirty bits, then the
-//  file's path.
-#define REUSD_HoldBytes      (MAX_REU_BANKS * sizeof(stcREUSDHold))
-#define REUSD_SlotPageBytes  (MAX_REU_BANKS * sizeof(uint16_t))
-static_assert(MAX_REU_BANKS <= 64, "REUSD_Held has a bit for each");
-#define REUSD_DirtyBytes(Pages)  (((Pages) + 31) / 32 * sizeof(uint32_t))
-#define REUSD_StateDirty(State)  ((uint32_t *)((uint8_t *)(State) + REUSD_HoldBytes + REUSD_SlotPageBytes))
-#define REUSD_StatePath(State, Pages)  ((char *)REUSD_StateDirty(State) + REUSD_DirtyBytes(Pages))
-
-// Before the banks: they take what the heap has left. NULL, and no SD-backed REU, if there is no card or the
-//  heap has not this either.
+// The path of the REU's file, on the heap: taken before the banks, which take what the heap has left. NULL, and
+//  no SD-backed REU, if there is no card or no room for this either.
 //  Image is the TR setting's pre-load/save image ("SD:/reu.reu"); one that is not on the SD card cannot hold the REU.
-FLASHMEM static void *REUSDAllocState(uint32_t Size, const char *Image)
+FLASHMEM static char *REUSDAllocPath(const char *Image)
 {
    // SD.begin takes about 2 seconds to find an empty slot
    if (!SDSlotFilled() || !SDFullInit()) return NULL;
-   const uint32_t Pages = Size >> REU_PageShift;
    const char *Path = !strncasecmp(Image, PSTR("SD:"), 3) && Image[3] == '/' && Image[4] ? Image + 3 : REUSD_DefaultPath;
-   void *State = malloc(REUSD_HoldBytes + REUSD_SlotPageBytes + REUSD_DirtyBytes(Pages) + strlen(Path) + 1);
-   if (State) strcpy(REUSD_StatePath(State, Pages), Path);
-   return State;
+   char *Copy = (char *)malloc(strlen(Path) + 1);
+   if (Copy) strcpy(Copy, Path);
+   return Copy;
 }
 
-// Takes over REU_Bank's NumBanks banks for an SD-backed REU of Size; State is from REUSDAllocState.
-//  False, with every bank still the caller's and State freed, if it cannot.
-FLASHMEM static bool REUSDStart(uint32_t Size, uint8_t NumBanks, void *State)
+// Takes over REU_Bank's NumBanks banks for an SD-backed REU of Size; Path is from REUSDAllocPath.
+//  False, with every bank still the caller's and Path freed, if it cannot.
+FLASHMEM static bool REUSDStart(uint32_t Size, uint8_t NumBanks, char *Path)
 {
    const uint32_t Pages = Size >> REU_PageShift;
-   REUSD_Path = REUSD_StatePath(State, Pages);
+   REUSD_Path = Path;
    const bool Existed = SD.sdfs.exists(REUSD_Path);
    if (!REUSD_File.open(&SD.sdfs, REUSD_Path, O_RDWR | O_CREAT) || !REUSDSizeFile(Size, REU_Bank[1], Existed))
    {
       Serial.printf(PSTR("REU: can't make %s %luK on the SD card\n"), REUSD_Path, Size / 1024);
       REUSD_File.close();
       REUSD_Path = NULL;
-      free(State);
+      free(Path);
       return false;
    }
    REUSD_Opened = { REUSD_File.firstSector(), TRBlockCardSerial() };
 
-   REUSD_Hold = (stcREUSDHold *)State;
-   REUSD_SlotPage = (uint16_t *)((uint8_t *)State + REUSD_HoldBytes);
    REUSD_Slots = NumBanks - 1;
    REUSD_NextSlot = 0;
    REUSD_Held = 0;
@@ -302,11 +305,10 @@ FLASHMEM static bool REUSDStart(uint32_t Size, uint8_t NumBanks, void *State)
    REU_Size = Size;
    uint8_t **Tbl = (uint8_t **)REU_Bank[0];
    memset(Tbl, 0, Pages * sizeof *Tbl);
-   memset(REUSD_SlotPage, 0xff, REUSD_SlotPageBytes);
-   uint32_t *Dirty = REUSD_StateDirty(State);
-   memset(Dirty, 0, REUSD_DirtyBytes(Pages));
+   memset(REUSD_SlotPage, 0xff, sizeof REUSD_SlotPage);
+   memset(REUSD_DirtyBits, 0, sizeof REUSD_DirtyBits);
    REU_PageTbl = Tbl;
-   REUSD_Dirty = Dirty;
+   REUSD_Dirty = REUSD_DirtyBits;
 
    // the bottom of the REU, where most software keeps what it uses most, cached from the start
    for (uint32_t Page = 0; Page < REUSD_Slots && REUSDPageIn(Page, Page, 1); Page++);
@@ -323,9 +325,7 @@ FLASHMEM static void REUSDStop()
       if (DMA_State == DMA_S_ActiveReady) CloseDMA();
    }
    REUSDClose();
-   free(REUSD_Hold);
-   REUSD_Hold = NULL;
-   REUSD_SlotPage = NULL;
+   free(REUSD_Path);
    REUSD_Path = NULL;
    REUSD_Dirty = NULL;
    REU_PageTbl = REU_Bank;

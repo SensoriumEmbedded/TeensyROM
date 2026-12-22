@@ -266,3 +266,14 @@ test('a smaller file already there keeps its bytes and is extended; a larger one
   assert.deepEqual(run([...sdReu('1M'), 'free', 'setting b', 'init', 'size', 'free', 'setting a', 'init', 'state', 'size']),
     ['200000', 'sd 100000 1b /reu.reu', '200000']);
 });
+
+// The harness has no caches to show it: Constraints.md, "A write to RAM2 just before a flash read".
+test('what thread mode writes while the C64 runs is in RAM1, and a page table change ends in a DSB', () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, '../MinimalBoot/Common/IO_Handlers/REUSD.c'), 'utf8');
+  assert.match(source, /^static uint32_t REUSD_DirtyBits\[/m);
+  assert.match(source, /^static uint16_t REUSD_SlotPage\[/m);
+  assert.match(source, /^static struct stcREUSDHold \{[^}]*\} REUSD_Hold\[/m);
+  assert.deepEqual(source.match(/REUSD_Dirty = [^;]*;/g), ['REUSD_Dirty = REUSD_DirtyBits;', 'REUSD_Dirty = NULL;']);
+  assert.equal(source.match(/REU_PageTbl\[[^;\n]*\] = /g).length, 1);
+  assert.match(source, /REU_PageTbl\[Page\] = RAM;\s*#ifdef __arm__[^\n]*\s*asm volatile\("dsb" ::: "memory"\);/);
+});

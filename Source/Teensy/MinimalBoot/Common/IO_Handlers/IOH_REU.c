@@ -517,16 +517,16 @@ FLASHMEM void InitHndlr_REU()
    const bool OnSD = SetSize > MaxRAM;
    char Filename[MaxPathLength];  //the pre-load/save image chosen in the TR menu
    EEPreadStr(eepAdREUFilename, Filename);
-   void *SDState = OnSD ? REUSDAllocState(SetSize, Filename) : NULL;
-   uint8_t Count = AllocRAMBanks(REU_Bank, SetSize && !OnSD ? SetSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, !SDState);
+   char *SDPath = OnSD ? REUSDAllocPath(Filename) : NULL;
+   uint8_t Count = AllocRAMBanks(REU_Bank, SetSize && !OnSD ? SetSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, !SDPath);
    if (Count == 0)
    {
-      free(SDState);
+      free(SDPath);
       Serial.printf("REU is disabled\n");
       return;
    }
 
-   if (SDState && REUSDStart(SetSize, Count, SDState))
+   if (SDPath && REUSDStart(SetSize, Count, SDPath))
    {
       Serial.printf(PSTR("REU Size: %luK bytes, kept in %s on the SD card, %luK of it in RAM\n"),
          REU_Size / 1024, REUSD_Path, (uint32_t)REUSD_Slots * RAM_Bank_Size / 1024);
