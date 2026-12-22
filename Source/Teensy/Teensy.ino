@@ -94,6 +94,8 @@ void (*fSpecialBtnChange)(bool Up_nDn);    //Pointer to function called when Spe
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 extern float tempmonGetTemp(void);
 
+#include "IsrWait.h"
+
 void setup()
 {
    set_arm_clock(816000000);  //slight overclocking, no cooling required
