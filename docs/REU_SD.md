@@ -8,6 +8,8 @@ The TR+ REU (Special IO **512KB REU**, **REU+USB Mouse/Disk**, and the REU besid
 | `128K (RAM)`, `256K (RAM)`, `512K (RAM)` | That size, in RAM; the next size down that fits if there is not enough |
 | `1MB (SD)` to `16MB (SD)` | That size, kept in a file on the SD card |
 
+**An REU on the SD card is not REU cycle compliant**: the C64 waits whenever the REU needs data that is not in RAM. For software that depends on REU timing, use a `(RAM)` size. See [Timing](#timing-not-reu-cycle-compliant).
+
 The setting is used each time the REU starts. It does not change GeoRAM's size.
 
 ## In RAM
@@ -25,9 +27,9 @@ RAM holds as much of the file as fits, in 8K pages: about 500K with the REU alon
 * **When changes are saved.** A changed page is written to the file once it has gone a second without another change, or five seconds after its first unsaved change if it keeps changing. Pages are also written when RAM needs their room, when the Alt button is pressed (press and release it with the REU alone, hold it 700 ms beside a freezer cartridge), and when the TR menu or another program takes over. Turning the C64 off without any of those usually loses the last second or two of changes, and about seven seconds of them at worst. Press the Alt button, or return to the TR menu, first.
 * **Errors.** If a page cannot be read from or written to the card, the transfer that needed it does not happen, and the REU's status register shows Fault (bit 5) instead of End of Block (bit 6). When the TR+ re-initializes the card, as a remote launch does, the REU's file is checked to be the same file on the same card before the REU uses it again; if it is not, every transfer that needs a page from the card faults.
 
-### Timing: not the same as a real REU
+### Timing: not REU cycle compliant
 
-**An REU on the SD card is not REU timing compliant.** A transfer whose pages are all in RAM runs at full speed, cycle for cycle as a real REU's does. One that needs a page not in RAM holds the C64 while the TR+ reads it from the card: about a millisecond a page, more if the card is busy with a write, during which the C64's CPU does not run.
+**An REU on the SD card is not REU cycle compliant.** A transfer that needs a page not in RAM holds the C64 while the TR+ reads it from the card: about a millisecond a page, more if the card is busy with a write, during which the C64's CPU does not run. Only a transfer whose pages are all in RAM takes the time it does on a real REU.
 
 Software that keeps its working set within what fits in RAM runs as on a real REU. Software that streams from all of a large REU every frame, such as video players and demos, runs slower, with music and raster effects stalling at each wait. For software that depends on REU timing, use a `(RAM)` size.
 
@@ -38,6 +40,7 @@ SD cards wear out with writing, and an REU on the card writes while the C64 runs
 * Waiting a second for a page to settle keeps this low for ordinary use: a GEOS desktop or word processor changes a few pages, now and then.
 * Software that changes the whole cache without pause costs up to about 100K a second, or 350M an hour, from the timed writes.
 * Software that writes across more of the REU than RAM holds writes to the card as fast as it stores, since each page is written when its room is needed.
+* The file's directory entry is written once after each run of writes, not with every page.
 
 For software of the last two kinds that does not need a large REU, use a `(RAM)` size. Keep a backup of any image that matters.
 
