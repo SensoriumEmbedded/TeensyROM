@@ -221,6 +221,11 @@ test('pages written one after another are one sync, once the last is on the card
     ['10', '0', '0', '1']);
 });
 
+test('a sync the card refuses is tried again once a second, until it is taken', { skip }, () => {
+  assert.deepEqual(quiet(run([...sdReu(), 'wait 2000', ...store('62'), 'wait 1500', 'writes', 'syncs', 'card fail-writes', 'wait 5000', 'syncs',
+    'card ok', 'wait 1100', 'syncs', 'wait 3000', 'syncs'])).slice(2), ['5', '1', '0']);
+});
+
 test('a page that never stops changing is written every 5 seconds', { skip }, () => {
   const busy = Array.from({ length: 200 }, (_, n) => [...store(hex(n + 1)), 'wait 100']).flat();
   const [, first, writes] = quiet(run([...sdReu(), 'writes', ...busy.slice(0, 3 * 48), 'writes', ...busy, 'writes']));

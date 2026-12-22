@@ -38,9 +38,9 @@ Software that keeps its working set within what fits in RAM runs as on a real RE
 SD cards wear out with writing, and an REU on the card writes while the C64 runs. Each write is a whole 8K page, however little of it changed.
 
 * Waiting a second for a page to settle keeps this low for ordinary use: a GEOS desktop or word processor changes a few pages, now and then.
+* The file's directory entry is written once after each run of writes, not with every page.
 * Software that changes the whole cache without pause costs up to about 100K a second, or 350M an hour, from the timed writes.
 * Software that writes across more of the REU than RAM holds writes to the card as fast as it stores, since each page is written when its room is needed.
-* The file's directory entry is written once after each run of writes, not with every page.
 
 For software of the last two kinds that does not need a large REU, use a `(RAM)` size. Keep a backup of any image that matters.
 
