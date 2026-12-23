@@ -40,9 +40,10 @@ GEOS 64 runs beside one of two RAM expansions, chosen by the **Special IO** sett
 
 ### REU (recommended on a TR+)
 * Set Special IO to `512KB REU` or `REU+USB Mouse/Disk`, then select GEOS 64. Both give GEOS the same thing: with `512KB REU`, the launch starts `REU+USB Mouse/Disk` and leaves your setting as it is.
-* GEOS's own `CONFIGURE` runs at start-up, finds the REU (128K to 512K, as much as fits) and sets it up as GEOS does a Commodore REU of that size. GEOS knows only the REU as a RAM expansion, so this is the way to give it one.
+* GEOS's own `CONFIGURE` runs at start-up, finds the REU (128K to 512K, as much as fits, unless **TR+ REU Size** in the TeensyROM settings sets another size) and sets it up as GEOS does a Commodore REU of that size. GEOS knows only the REU as a RAM expansion, so this is the way to give it one.
 * At launch, the TeensyROM loads the REU pre-load/save image into the REU. Choose that file with `<Shift-R>` in the file browser; the Settings menu shows the current one. If the file is not there, the REU starts empty.
-* To save the REU to that file, press and release the Alt button (to the left of the menu button).
+* To save the REU to a new, numbered file beside that one, press and release the Alt button (to the left of the menu button).
+* With an `(SD)` REU size, that file is the REU itself if it is on the SD card, and changes as GEOS runs: see [REU size, and REUs larger than RAM](REU_SD.md#on-the-sd-card).
 
 ### GeoRAM
 * With any other Special IO setting, GEOS 64 runs with GeoRAM (128K to 512K, as much as fits).

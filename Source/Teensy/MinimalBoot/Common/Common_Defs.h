@@ -166,7 +166,17 @@ enum InternalEEPROMmap
    eepAdPwrUpDefaults3= 4234, // (1:uint8_t)    power up default reg3, see bit mask defs RegPowerUpDefaultMasks3
    
    // 4235-4240: currently used by MPE.TRH for its desktop settings. Avoid them, or tell John S before reusing them.
-   eepAdNext          = 4235, // Next address to be used
+   eepAdMPESettings   = 4235, // (6)            MPE.TRH; 0 on a settings reset, as is everything from here on
+   // All but the REU size of these are reserved for selecting more than one Special IO, and nothing reads them yet:
+   eepAdMultiIOMask1  = 4241, // (1:uint8_t)    Special IO enabled: 01 MIDI, 02 SwiftLink, 04 REU, 08 GeoRAM, 10 USB Mouse In, 20 TDrive
+   eepAdMultiIOMask2  = 4242, // (1:uint8_t)    Special IO enabled: 01 Debug, 02 Kernal Replace, 04 USB Keyboard Out
+   eepAdMultiIOCfg1   = 4243, // (1:uint8_t)    07 MIDI: 0 Datel/Siel, 1 Sequential, 2 Passport/Sentech, 3 Namesoft IRQ
+                              //                18 SwiftLink: 00 SwiftLink/Turbo, 08 No Web
+                              //                e0 TDrive: 20 always use the agent on the C64, 40 DMA enabled
+   eepAdMultiIOCfg2   = 4244, // (1:uint8_t)    0f REU/GeoRAM size, see RegMultiIOCfg2Masks (GeoRAM: 0 and 7-9 only)
+   eepAdTDriveSD      = 4245, // (1:uint8_t)    1f TDrive's device number for the SD card: 0 auto, or 8-30
+   eepAdTDriveUSB     = 4246, // (1:uint8_t)    1f TDrive's device number for the USB drive: 0 auto, or 8-30
+   eepAdNext          = 4247, // Next address to be used
    eepAdUnused        = eepAdNext, // Reserved for future use, initialized to 0
    eepAdUnusedSize    = (4284-eepAdUnused), //Max size = 4284 (emulated in flash)
 };
