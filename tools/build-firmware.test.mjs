@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { definesMacro, readSource } from './lib/source-text.mjs';
 import { STOCK_USB_C } from './lib/usb-irq-mask.fixture.mjs';
 import { STOCK_INTERRUPT_C } from './lib/gpio-irq-exit.fixture.mjs';
+import { STOCK_USB_RX } from './lib/usb-rx-cache.fixture.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'build-firmware.mjs');
 const repoRoot = path.dirname(path.dirname(script));
@@ -163,8 +164,8 @@ function stubSdk() {
   // endpoint0_transmit() and endpoint0_receive() hold the other four ENDPTPRIME read-modify-writes.
   fs.writeFileSync(path.join(core, 'usb.c'),
     '#include "debug/printf.h"\n' + STOCK_USB_C + '\tUSB1_ENDPTPRIME |= (1<<0);\n'.repeat(4));
-  for (const file of ['usb_serial.c', 'usb_serial2.c', 'usb_seremu.c']) {
-    fs.writeFileSync(path.join(core, file), '#include "debug/printf.h"\n');
+  for (const [file, rx] of Object.entries(STOCK_USB_RX)) {
+    fs.writeFileSync(path.join(core, file), '#include "debug/printf.h"\n' + rx);
   }
   fs.writeFileSync(path.join(core, 'interrupt.c'), STOCK_INTERRUPT_C);
   return dir;
@@ -205,7 +206,7 @@ test('extensions are on by default for tr-plus, and only there', {
   }
 });
 
-test('the private core the firmware compiles against carries the USB register window and the PHI2 exit', {
+test('the private core the firmware compiles against carries the USB patches and the PHI2 exit', {
   skip: process.platform === 'win32' && 'needs /bin/echo as a stand-in for arduino-cli',
 }, () => {
   const dir = stubSdk();
@@ -226,6 +227,10 @@ test('the private core the firmware compiles against carries the USB register wi
       assert.doesNotMatch(patched, /USB1_ENDPTPRIME \|=/, file);
     }
     assert.match(fs.readFileSync(path.join(privateCore, 'interrupt.c'), 'utf8'), /asm volatile \("nop\.w":::"memory"\);/);
+    for (const [file, rx] of Object.entries(STOCK_USB_RX)) {
+      const clears = (text) => text.split('arm_dcache_delete(').length - 1;
+      assert.equal(clears(fs.readFileSync(path.join(privateCore, file), 'utf8')), clears(rx) + 1, file);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
