@@ -82,6 +82,11 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          BusLatency();
          break;
    #endif
+   #ifdef Dbg_SerIsrWait
+      case 'W': //how long each PHI2 interrupt's end waits
+         IsrWaitCommand();
+         break;
+   #endif
          
       //case 'u':  //Pass through USB serial host/device
       //   if(CmdChannel == &Serial) //only start from device port

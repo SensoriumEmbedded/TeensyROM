@@ -113,7 +113,7 @@
     },
     {
       "name": "Minesweeper",
-      "description": "Minesweeper, played with a 1351 mouse in port 1, a joystick in port 2, or a USB mouse (from the TR menu, or with Special IO USB Mouse, GeoRAM or REU+USB Mouse/Disk)",
+      "description": "Minesweeper, played with a 1351 mouse in port 1, a joystick in port 2, or a USB mouse (from the TR menu, or with Special IO USB Mouse In, GeoRAM or REU+USB Mouse/Disk)",
       "dir": "Source/C64/Minesweeper",
       "steps": [
         { "assembler": "acme", "source": "source/Minesweeper.asm", "output": "Minesweeper.prg", "format": "cbm" }
@@ -123,8 +123,19 @@
       ]
     },
     {
+      "name": "MouseTest",
+      "description": "USB Mouse Test, in the Test+Diags menu: a pointer, button and wheel indicators, and step totals for checking the USB mouse divider (from the TR menu, or with Special IO USB Mouse In, GeoRAM or REU+USB Mouse/Disk)",
+      "dir": "Source/C64/MouseTest",
+      "steps": [
+        { "assembler": "acme", "source": "source/MouseTest.asm", "output": "MouseTest.prg", "format": "cbm" }
+      ],
+      "headers": [
+        { "input": "build/MouseTest.prg", "dest": "MouseTest.prg.h", "progmem": true }
+      ]
+    },
+    {
       "name": "PETSKEY",
-      "description": "PETSKEY: the C64 or C128 keyboard as a USB keyboard for whatever the micro-USB port is plugged into, through the USB Keyboard Special IO (the USB-only build of PETSKEY Remote's C64 program)",
+      "description": "PETSKEY: the C64 or C128 keyboard as a USB keyboard for whatever the micro-USB port is plugged into, through the USB Keyboard Out Special IO (the USB-only build of PETSKEY Remote's C64 program)",
       "dir": "Source/C64/PETSKEY",
       "steps": [
         { "assembler": "acme", "source": "source/PETSKEY.asm", "output": "PETSKEY.prg", "format": "cbm" }

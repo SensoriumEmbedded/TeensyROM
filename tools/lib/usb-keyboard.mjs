@@ -2,7 +2,7 @@
 //
 // The USB device every minimal and main image presents (build-firmware.mjs): the stock
 // Serial + MIDI interfaces plus a boot-protocol keyboard, which C64 programs type into
-// through the USB Keyboard Special IO (Source/Teensy/MinimalBoot/Common/IO_Handlers/IOH_UsbKbd.c).
+// through the USB Keyboard Out Special IO (Source/Teensy/MinimalBoot/Common/IO_Handlers/IOH_UsbKbd.c).
 //
 // None of Teensyduino's USB types is Serial + MIDI + Keyboard, so the build adds one to
 // usb_desc.h in its private copy of the core, never the installed one. usb_desc.c already

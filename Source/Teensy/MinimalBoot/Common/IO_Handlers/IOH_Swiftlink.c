@@ -25,12 +25,26 @@
 void IO1Hndlr_SwiftLink(uint8_t Address, bool R_Wn);  
 void PollingHndlr_SwiftLink();                           
 void InitHndlr_SwiftLink();                           
+void InitHndlr_SwiftLinkLite();
 void CycleHndlr_SwiftLink(bool R_Wn);                           
 
 stcIOHandlers IOHndlr_SwiftLink =
 {
   "Swift-Turbo/Modem",      //Name of handler (IOHNameLength max)
   &InitHndlr_SwiftLink,     //Called once at handler startup
+  &IO1Hndlr_SwiftLink,      //IO1 R/W handler
+  NULL,                     //IO2 R/W handler
+  NULL,                     //ROML Read handler, in addition to any ROM data sent
+  NULL,                     //ROMH Read handler, in addition to any ROM data sent
+  &PollingHndlr_SwiftLink,  //Polled in main routine
+  &CycleHndlr_SwiftLink,    //called at the end of EVERY c64 cycle
+};
+
+//The same modem with no browser and a one-block Rx queue, for the RAM2 that leaves free
+stcIOHandlers IOHndlr_SwiftLinkLite =
+{
+  "Swift-Turbo No Web",     //Name of handler (IOHNameLength max)
+  &InitHndlr_SwiftLinkLite, //Called once at handler startup
   &IO1Hndlr_SwiftLink,      //IO1 R/W handler
   NULL,                     //IO2 R/W handler
   NULL,                     //ROML Read handler, in addition to any ROM data sent
@@ -52,21 +66,19 @@ stcIOHandlers IOHndlr_SwiftLink =
 #define eepAdBMTitle(BMNum) (eepAdBookmarks+(BMNum)*(eepBMTitleSize+eepBMURLSize)) //EEPROM addr of bookmark title, BMNum zero based
 #define eepAdBMURL(BMNum)   (eepAdBMTitle(BMNum)+eepBMTitleSize)                    //EEPROM addr of bookmark URL
 #define BytesPerDot        (25*1024) //dot every 25k when downloading
-#define RxQueueNumBlocks    40 
-#define RxQueueBlockSize   (1024*8) // 40*8k=320k
-#define RxQueueSize        (RxQueueNumBlocks*RxQueueBlockSize) 
+#define RxQueueNumBlocks    40      //Swift-Turbo/Modem: 40*8k=320k, holds a web page while the user reads it
+#define RxQueueLiteBlocks    1      //Swift-Turbo No Web
+#define RxQueueBlockSize   (1024*8)
 #define NMITimeoutuS      7000    //DbgMsgs_SW only: if Rx data reg not read within this time from NMI assert, deassert NMI anyway.  7000uS is just under 1200 baud to read status reg
 #define Drive_USB            1
 #define Drive_SD             2
 
 //FrogFind filter/search server (http only), used by the browser and the default bookmarks
-#define FrogFindHost        "frogfind.de"
-#define FrogFindOldHost     "frogfind.com"      //retired, still in older EEPROM bookmarks; MigrateFrogFindBookmarks rewrites them
-#define FrogFindReadPath    "/read.php"
-#define FrogFindLang        "lg=en-us"          //frogfind.de defaults to German without it
-#define FrogFindReadQuery   "?" FrogFindLang "&a="  //+ target URL
-#define FrogFindSearchQuery "?" FrogFindLang "&q="  //+ encoded search term
-#define BrowserUserAgent    "TeensyROM/" TRVersion  //frogfind.de answers 403 to requests without a User-Agent
+#define FrogFindHost        "frogfind.com"
+#define FrogFindReadPath    "/read"
+#define FrogFindReadQuery   "?a="  //+ target URL
+#define FrogFindSearchQuery "?q="  //+ encoded search term
+#define BrowserUserAgent    "TeensyROM/" TRVersion  //added for frogfind.de, which answers 403 to requests without a User-Agent
 
 // 6551 ACIA interface emulation
 //register locations (IO1, DExx)
@@ -143,6 +155,7 @@ enum enBaudRates
 #define PETSCIIupGfxChrSet 0x8e
 
 #define RxQueueUsed ((RxQueueHead>=RxQueueTail)?(RxQueueHead-RxQueueTail):(RxQueueHead+RxQueueSize-RxQueueTail))
+#define RxQueueClientRoom (RxQueueUsed < RxQueueSize-16) //client data stops short of full: the browser's <eoftag> has to fit behind it
 
 struct stcURLParse
 {
@@ -174,6 +187,8 @@ char CurrPageTitle[eepBMTitleSize]; //keep current page title, could move to RAM
 uint8_t  PrevURLQueueNum;   //current/latest in the link history queue
 uint8_t  UsedPageLinkBuffs;   //how many PageLinkBuff elements have been Used
 uint32_t  RxQueueHead, RxQueueTail, TxMsgOffset;
+uint32_t  RxQueueSize;       //bytes of RxQueue allocated by this start
+bool SwiftLite;              //started as Swift-Turbo No Web: no browser buffers are allocated
 bool Verbose, EchoOn, ConnectedToHost, BrowserMode, PagePaused, PrintingHyperlink;
 uint32_t PageCharsReceived;
 uint32_t NMIassertMicros;
@@ -189,7 +204,7 @@ uint32_t C64CycBetweenRx, LastTxMillis = millis();
 #define SwiftTxOutSize       256
 #define SwiftTxOutIdleMicros 2000   //send once the C64 has sent nothing for this long,
 #define SwiftTxOutMaxMicros  20000  //  or this long after the oldest byte waiting
-uint8_t* SwiftTxOut = NULL; //allocated in InitHndlr_SwiftLink()
+uint8_t* SwiftTxOut = NULL; //allocated in InitSwiftLink()
 uint16_t SwiftTxOutLen = 0;
 uint32_t SwiftTxOutFirstMicros, SwiftTxOutLastMicros;
 
@@ -375,7 +390,7 @@ FLASHMEM void SetEthEEPDefaults()
    {
       "TinyWeb64 @ Sensorium",              "http://sensoriumembedded.com/tinyweb64/",
       "Digitalman TeensyROM Demo",          "http://digitalman.azurewebsites.net/",
-      "CBC Lite News (filtered)",           "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://www.cbc.ca/lite/news",
+      "CNN Lite News (filtered)",           "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://lite.cnn.com/",
       "textfiles.com",                      "http://textfiles.com/directory.html",
       "legiblenews.com (filtered)",         "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "http://legiblenews.com/",
    };
@@ -403,8 +418,12 @@ void ResetSwiftLink()
 
 //_____________________________________Handlers_____________________________________________________
 
-void InitHndlr_SwiftLink()
+FLASHMEM void InitSwiftLink(bool Lite)
 {
+   uint8_t QueueBlocks = Lite ? RxQueueLiteBlocks : RxQueueNumBlocks;
+
+   SwiftLite = Lite;
+   RxQueueSize = QueueBlocks * RxQueueBlockSize;
    ResetSwiftLink();
    
    if(client.connected()) ClearClientStop();  //clear receive buffer and drop any current client connection   
@@ -420,15 +439,16 @@ void InitHndlr_SwiftLink()
    PlusCount=0;
    SwiftTxOutLen = 0;
    
-   FreeDriveDirMenu(); //clear out drive menu to make space in RAM2
+   if (!Lite) FreeDriveDirMenu(); //clear out drive menu to make space in RAM2
    // RAM2 usage as of 11/7/23:
    //    Queues/link buffs (below): 320k+128+29k+5.5k= ~355k total
    //    RAM2 free w/ ethernet loaded & drive menu cleared: 392k (though will show less if fragmented)
    //    RAM2 free w/ ethernet loaded & drive menu cleared:  396K  44k after buff malloc
+   //    Swift-Turbo No Web: 8k queue, TxMsg and SwiftTxOut only
 
    Printf_dbg_sw("RAM2 Bytes Free: %lu (%luK)\n", RAM2BytesFree(), RAM2BytesFree()/1024);
  
-   for(uint8_t cnt=0; cnt<RxQueueNumBlocks; cnt++) 
+   for(uint8_t cnt=0; cnt<QueueBlocks; cnt++)
    {
       RxQueue[cnt] = (uint8_t*)malloc(RxQueueBlockSize);
       if(RxQueue[cnt] == NULL) Serial.println("OOM RxQ");
@@ -438,27 +458,42 @@ void InitHndlr_SwiftLink()
    SwiftTxOut = (uint8_t*)malloc(SwiftTxOutSize);
    if(SwiftTxOut == NULL) Serial.println("OOM SwiftTxOut");
    
-   for(uint8_t cnt=0; cnt<NumPageLinkBuffs; cnt++)
+   if (!Lite)
    {
-      PageLinkBuff[cnt] = (char*)malloc(MaxTagSize);
-      if(PageLinkBuff[cnt] == NULL) Serial.println("OOM PageLinkBuff");
+      for(uint8_t cnt=0; cnt<NumPageLinkBuffs; cnt++)
+      {
+         PageLinkBuff[cnt] = (char*)malloc(MaxTagSize);
+         if(PageLinkBuff[cnt] == NULL) Serial.println("OOM PageLinkBuff");
+      }
    }
    
    Printf_dbg_sw("RAM2 post-SW malloc: %lu (%luK)\n", RAM2BytesFree(), RAM2BytesFree()/1024);
 
-   for(uint8_t cnt=0; cnt<NumPrevURLQueues; cnt++) 
+   if (!Lite)
    {
-      PrevURLQueue[cnt] = (stcURLParse*)malloc(sizeof(stcURLParse));
-      if(PrevURLQueue[cnt] == NULL) Serial.println("OOM PrevURLQueue");
-      PrevURLQueue[cnt]->path[0] = 0;
-      PrevURLQueue[cnt]->postpath[0] = 0;
-      PrevURLQueue[cnt]->host[0] = 0;
-      PrevURLQueue[cnt]->port = 80;
+      for(uint8_t cnt=0; cnt<NumPrevURLQueues; cnt++)
+      {
+         PrevURLQueue[cnt] = (stcURLParse*)malloc(sizeof(stcURLParse));
+         if(PrevURLQueue[cnt] == NULL) Serial.println("OOM PrevURLQueue");
+         PrevURLQueue[cnt]->path[0] = 0;
+         PrevURLQueue[cnt]->postpath[0] = 0;
+         PrevURLQueue[cnt]->host[0] = 0;
+         PrevURLQueue[cnt]->port = 80;
+      }
+      strcpy(CurrPageTitle, "None");
    }
-   strcpy(CurrPageTitle, "None");
-   MigrateFrogFindBookmarks();
    SetRandomSeed();
    nfcState |= nfcStateBitPaused; //Pause NFC for time critical routine
+}
+
+FLASHMEM void InitHndlr_SwiftLink()
+{
+   InitSwiftLink(false);
+}
+
+FLASHMEM void InitHndlr_SwiftLinkLite()
+{
+   InitSwiftLink(true);
 }
 
 void IO1Hndlr_SwiftLink(uint8_t Address, bool R_Wn)
@@ -562,9 +597,16 @@ void PollingHndlr_SwiftLink()
    {
       ConnectedToHost = client.connected();
       SwiftTxOutLen = 0; //Tx bytes for the old connection must not reach a new one
+      //After a reset the client can still hold data the receive loop below left waiting for room (a normal close reads as
+      //  connected until it is all taken). It goes ahead of the end of the connection.
       if (BrowserMode)
       {
-         if (!ConnectedToHost) AddRawStrToRxQueue("<eoftag>");  //add special tag to catch when complete
+         if (!ConnectedToHost)
+         {
+            while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
+            while (client.available()) client.read(); //no room for the rest, and it can't follow the end of the page
+            AddRawStrToRxQueue("<eoftag>");  //add special tag to catch when complete
+         }
       }
       else
       {
@@ -576,7 +618,11 @@ void PollingHndlr_SwiftLink()
          }
          else 
          {  //connection lost
-            FlushRxQueue();
+            do
+            {
+               while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
+               FlushRxQueue();
+            } while (client.available());
             SwiftRegStatus |= SwiftStatusDCD; //indicate disconnected before sending message
             //AddToPETSCIIStrToRxQueueLN("not connected");
             SendATresponse(ATRC_NO_CARRIER); 
@@ -584,14 +630,15 @@ void PollingHndlr_SwiftLink()
       }
    }
    
-   //if client data available, add to Rx Queue
+   //if client data available, add to Rx Queue while it has room. The rest waits in the stack, whose closing window slows the sender;
+   //  a byte taken with no room would be dropped.
    #ifdef DbgMsgs_SW
-      if(client.available())
+      if(RxQueueClientRoom && client.available())
       {
          uint32_t StartMicros = micros();
          uint16_t Cnt = 0;
          //Serial.printf("RxIn %d+", RxQueueUsed);
-         while (client.available())
+         while (RxQueueClientRoom && client.available())
          {
             AddRawCharToRxQueue(client.read());
             Cnt++;
@@ -607,7 +654,7 @@ void PollingHndlr_SwiftLink()
          if (RxQueueUsed>3000) Serial.printf("Lrg RxQueue add: %d  total: %d\n", Cnt, RxQueueUsed);
       }
    #else
-      while (client.available()) AddRawCharToRxQueue(client.read());
+      while (RxQueueClientRoom && client.available()) AddRawCharToRxQueue(client.read());
    #endif
    
    //send collected Tx data to host when full, when the C64 pauses, when the oldest byte has waited long enough,

@@ -96,6 +96,8 @@ void (*fSpecialBtnChange)(bool Up_nDn);    //Pointer to function called when Spe
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 extern float tempmonGetTemp(void);
 
+#include "IsrWait.h"
+
 void setup()
 {
    set_arm_clock(816000000);  //slight overclocking, no cooling required
@@ -573,6 +575,9 @@ FLASHMEM bool HostIsC128()
 // on to begin.
 FLASHMEM bool SDSlotFilled()
 {
+   // A card with a read left open (see SDBegin) can be holding DAT3 low with its data
+   SdCard *Card = SD.sdfs.card(); //NULL until the first SD.begin
+   if (Card) Card->syncDevice();
    // _SD_DAT3 = pin 46
    pinMode(46, INPUT_PULLDOWN);
    delayMicroseconds(5); //let the pulldown settle before reading; see PaulStoffregen/SD@c535ae9

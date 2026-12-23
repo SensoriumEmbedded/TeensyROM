@@ -2,7 +2,7 @@
 ;
 ; PETSKEY: the keyboard of a C64, or a C128 in 64 mode, as a USB keyboard. The
 ; program scans the keyboard matrix itself and types every key through the
-; TeensyROM's "USB Keyboard" Special IO (docs/USB_Keyboard.md), so the TeensyROM
+; TeensyROM's "USB Keyboard Out" Special IO (docs/USB_Keyboard.md), so the TeensyROM
 ; is a USB keyboard for whatever its micro-USB port is plugged into. No host
 ; program or driver is needed on that side.
 ;
@@ -66,7 +66,7 @@ VICKBD     = $d02f        ; C128 extended keyboard lines K0-K2
 VICCLK     = $d030        ; C128 2 MHz register: $ff on a C64
 VICKAWARI  = $d03f        ; VIC-II Kawari with its extra registers on: bit 7 reads 0.  VIC-IIe: $ff
 
-; The TeensyROM's "USB Keyboard" Special IO. Its reads have no side effects (an
+; The TeensyROM's "USB Keyboard Out" Special IO. Its reads have no side effects (an
 ; indexed store reads the register before writing it).
 USB_PRESS  = $de00        ; write: press HID usage; read: status
 USB_RELEASE = $de01       ; write: release usage; read: the host's LEDs
@@ -224,7 +224,7 @@ layout_c128:
    rts
 
 
-; Are the USB Keyboard registers at $DE00? Carry set if not: nothing is written
+; Are the USB Keyboard Out registers at $DE00? Carry set if not: nothing is written
 ; there, since another cartridge may be answering.
 detect_io:
    ldx #2
@@ -1684,12 +1684,12 @@ msg_bye:
    !pet "Bye.", C_RETURN, 0
 msg_usb_found:
    !byte C_GREY
-   !pet "USB Keyboard Special IO found.", C_RETURN, C_WHITE, 0
+   !pet "USB Keyboard Out Special IO found.", C_RETURN, C_WHITE, 0
 msg_no_io:
    !byte C_LTRED
-   !pet "No USB Keyboard at $DE00.", C_RETURN, C_WHITE
+   !pet "No USB Keyboard Out at $DE00.", C_RETURN, C_WHITE
    !pet "Start PETSKEY from the TeensyROM menu,", C_RETURN
-   !pet "or set Special IO to USB Keyboard", C_RETURN
+   !pet "or set Special IO to USB Keyboard Out", C_RETURN
    !pet "and load it again.", C_RETURN, 0
 
 ; on-screen (the font is ASCII)

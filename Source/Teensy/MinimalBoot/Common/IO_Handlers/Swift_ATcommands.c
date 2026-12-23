@@ -115,6 +115,11 @@ FLASHMEM ATRespCode StrToIPToEE(char* Arg, uint8_t EEPaddress)
 
 FLASHMEM ATRespCode AT_BROWSE(char* CmdArg)
 {  //ATBROWSE   Enter Browser mode
+   if (SwiftLite)
+   {
+      AddToPETSCIIStrToRxQueueLN(PSTR("Browser needs Swift-Turbo/Modem"));
+      return ATRC_ERROR;
+   }
    EthernetInit(SendASCIIStrImmediateLN);
    SendBrowserCommandsImmediate();
    UnPausePage();
@@ -347,7 +352,7 @@ FLASHMEM ATRespCode AT_HELP(char* CmdArg)
    AddToPETSCIIStrToRxQueueLN(" ATI  TR ID/versionInfo");
    AddToPETSCIIStrToRxQueueLN(" ATC  Connect Ethernet, display info");
    AddToPETSCIIStrToRxQueueLN(" ATDT<HostName>:<Port>  Connect to host");
-   AddToPETSCIIStrToRxQueueLN(" ATBROWSE  Enter Web Browser");
+   if (!SwiftLite) AddToPETSCIIStrToRxQueueLN(" ATBROWSE  Enter Web Browser");
 
    AddToPETSCIIStrToRxQueueLN("Modify saved parameters:");
    AddToPETSCIIStrToRxQueueLN(" AT+S  Display stored Ethernet settings");
