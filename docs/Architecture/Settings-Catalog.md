@@ -10,7 +10,7 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 ## Adding a setting
 
-1. Place it in EEPROM: free bits of a `eepAdPwrUpDefaults` byte, or new bytes from the unused area in `InternalEEPROMmap`. Both hold zero on boards already in use, so zero has to mean the default; otherwise the EEPROM version must change (see the version comment in `Common_Defs.h`).
+1. Place it in EEPROM: free bits of a `eepAdPwrUpDefaults` byte, or new bytes from the unused area in `InternalEEPROMmap`. Both hold zero on boards already in use, so zero has to mean the default, with `sfZeroIsDefault` if the default is not zero; otherwise the EEPROM version must change (see the version comment in `Common_Defs.h`).
 2. Add its id to `SettingId` and its entry to `SettingDefs[]`, in the same position. A text default goes in `SettingTextDefaults[]`.
 3. If the C64 edits it through a new register, add that register to the group in `IO1Hndlr_TeensyROM()` that requests `rsWriteEEPROM`.
 4. Run `UPDATE_SETTINGS_CATALOG=1 node --test Source/Teensy/tests/settings.test.js` to update the list below, then `npm test`.
@@ -33,6 +33,7 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 | `show_extensions` | Show File Extensions | off, on | off |  |
 | `reset_detect` | Ext Reset Detect | off, on | on | TR+ only, per launch |
 | `freezer_reu` | RR/FC3-101/SS REU | off, on | on | TR+ only, per launch |
+| `usb_mouse_divider` | USB Mouse Divider | 1 to 31 | 4 | per launch |
 
 ### Startup
 

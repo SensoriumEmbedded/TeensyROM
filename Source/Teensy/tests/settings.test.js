@@ -102,7 +102,8 @@ function size(setting) {
 
 const ascii = (address, text) => [...text, '\0'].map((char, i) => [address + i, char.charCodeAt(0)]);
 
-// The bytes firmware v0.9 writes, so a downgrade or an upgrade reads the same settings.
+// The bytes firmware v0.9 writes, so a downgrade or an upgrade reads the same settings. The
+// mouse divider at 4234 is newer.
 const DEFAULT_BYTES = {
   common: [
     [4, 0x90], [5, 0], [6, 0], [7, 1],
@@ -113,7 +114,7 @@ const DEFAULT_BYTES = {
     ...ascii(2440 + 2 * 256, 'TR:/Utilities/CCGMS 2021 Term       +SwiftLink '),
     ...ascii(2440 + 3 * 256, 'TR:/MIDI + ASID/TeensyROM ASID Player    +TR ASID'),
     ...ascii(2440 + 4 * 256, 'TR:/Games/Jupiter Lander'),
-    [4232, 0xff], [4233, 0x0f], [4234, 0],
+    [4232, 0xff], [4233, 0x0f], [4234, 4],
   ],
   TR: [
     [2432, 0x20],
@@ -202,13 +203,23 @@ test('an inverted setting is on while its stored bit is clear', { skip }, () => 
   const { eepAdPwrUpDefaults, eepAdPwrUpDefaults3 } = SHARED_BYTES;
   assert.deepEqual(
     run('TR+', 'set background_sid 0', `eeprom ${eepAdPwrUpDefaults}`, 'set reset_detect 0', `eeprom ${eepAdPwrUpDefaults3}`),
-    ['ok', String(0x91), 'ok', String(0x80)],
+    ['ok', String(0x91), 'ok', String(0x84)],
   );
 });
 
 test('a byte the C64 writes to a register is stored whole, bits no setting claims included', { skip }, () => {
   const { mirror, address } = catalog('TR+').find(({ key }) => key === 'reset_detect');
-  assert.deepEqual(run('TR+', `c64 ${mirror} ${0x85}`, `eeprom ${address}`, 'get reset_detect', 'get freezer_reu'), [String(0x85), '0', '1']);
+  assert.deepEqual(run('TR+', `c64 ${mirror} ${0xa5}`, `eeprom ${address}`, 'get reset_detect', 'get freezer_reu'), [String(0xa5), '0', '1']);
+});
+
+test('a board that stored 0 for the mouse divider reads it as the default, until it is set', { skip }, () => {
+  const { mirror, address } = catalog('TR+').find(({ key }) => key === 'usb_mouse_divider');
+  const OTHER_BITS = 0x60;   // the freezer REU turned off, and the unused bit 5
+  assert.deepEqual(
+    run('TR+', `poke ${address} ${OTHER_BITS}`, 'load', 'get usb_mouse_divider', `reg ${mirror}`,
+      'set usb_mouse_divider 0', 'set usb_mouse_divider 32', 'set usb_mouse_divider 31', `eeprom ${address}`, 'get freezer_reu', 'get reset_detect'),
+    ['4', String(OTHER_BITS), 'refused', 'refused', 'ok', String(OTHER_BITS | 31), '0', '1'],
+  );
 });
 
 test('setting a value changes only its own bits of the register, which reads follow', { skip }, () => {

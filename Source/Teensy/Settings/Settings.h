@@ -16,6 +16,7 @@ enum SettingId : uint8_t  // same order as SettingDefs[]
    stgShowExtensions,
    stgResetDetect,
    stgFreezerREU,
+   stgMouseDivider,
 
    stgBackgroundSID,
    stgBackgroundSIDFile,
@@ -98,6 +99,7 @@ enum SettingFlags : uint8_t
    sfInverted = 0x04, // the stored bit is the opposite of the value
    sfSigned   = 0x08,
    sfAbsent   = 0x10, // this board lacks the hardware; the bytes are still kept
+   sfZeroIsDefault = 0x20, // a stored 0, which boards from before the setting hold, reads as the default
 };
 
 struct SettingChoice

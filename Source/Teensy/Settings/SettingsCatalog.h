@@ -123,6 +123,7 @@ static const SettingDef SettingDefs[NumSettings] PROGMEM =
    [stgShowExtensions] = BoolSetting("show_extensions", "Show File Extensions", sgGeneral, 0, rpudShowExtension, rwRegPwrUpDefaults, eepAdPwrUpDefaults, 0),
    [stgResetDetect]    = BoolSetting("reset_detect", "Ext Reset Detect", sgGeneral, sfLaunch | sfInverted | sfNeedsBiDirReset, rpud3ResetDetectDisable, rwRegPwrUpDefaults3, eepAdPwrUpDefaults3, 1),
    [stgFreezerREU]     = BoolSetting("freezer_reu", "RR/FC3-101/SS REU", sgGeneral, sfLaunch | sfInverted | sfNeedsFreezers, rpud3FreezerREUDisable, rwRegPwrUpDefaults3, eepAdPwrUpDefaults3, 1),
+   [stgMouseDivider]   = IntSetting("usb_mouse_divider", "USB Mouse Divider", sgGeneral, stInt, sfLaunch | sfZeroIsDefault, rpud3MouseDividerMask, rwRegPwrUpDefaults3, eepAdPwrUpDefaults3, 1, rpud3MouseDividerMask, rpud3MouseDividerDefault),
 
    [stgBackgroundSID]     = BoolSetting("background_sid", "Play selected SID", sgStartup, sfInverted, rpudSIDPauseMask, rwRegPwrUpDefaults, eepAdPwrUpDefaults, 1),
    [stgBackgroundSIDFile] = BlockSetting("background_sid_file", "SID file", sgStartup, stDriveFile, 0, eepAdDefaultSID, MaxPathLength),

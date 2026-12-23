@@ -8,7 +8,8 @@ FLASHMEM static int32_t ValueFromByte(const SettingDef &Def, uint8_t Stored)
 {
    if (Def.Flags & sfSigned) return (int8_t)Stored;
    if (Def.Flags & sfInverted) Stored = ~Stored;
-   return (Stored & Def.Mask) >> __builtin_ctz(Def.Mask);
+   const uint8_t Value = (Stored & Def.Mask) >> __builtin_ctz(Def.Mask);
+   return Value == 0 && (Def.Flags & sfZeroIsDefault) ? Def.Default : Value;
 }
 
 FLASHMEM static uint8_t BitsFromValue(const SettingDef &Def, int32_t Value)
