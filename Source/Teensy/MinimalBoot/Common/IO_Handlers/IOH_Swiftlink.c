@@ -317,15 +317,13 @@ FLASHMEM bool ForceEthernetInit(void (*MsgOut)(const char *))
    //MsgOut("Ethernet init");
    
    EEPreadNBuf(eepAdMyMAC, mac, 6);
-   uint16_t DHCPTimeout;  // bounds the static-IP link wait too
-   EEPROM.get(eepAdDHCPTimeout, DHCPTimeout);
+   uint16_t DHCPTimeout = SettingGet(stgDHCPTimeout);  // bounds the static-IP link wait too
 
-   if (EEPROM.read(eepAdDHCPEnabled))
+   if (SettingGet(stgDHCP))
    {
       MsgOut("Ethernet init via DHCP");
 
-      uint16_t DHCPRespTO;
-      EEPROM.get(eepAdDHCPRespTO, DHCPRespTO);
+      uint16_t DHCPRespTO = SettingGet(stgDHCPResponseTimeout);
       if (Ethernet.begin(mac, DHCPTimeout, DHCPRespTO) == 0)
       {
          MsgOut(" *Failed!*");
@@ -378,15 +376,13 @@ FLASHMEM bool EthernetInit(void (*MsgOut)(const char *))
  
 FLASHMEM void SetEthEEPDefaults()
 {
-   EEPROM.write(eepAdDHCPEnabled, 1); //DHCP enabled
+   SettingsWriteDefaults(sgNetwork, sgNetwork);
    uint8_t buf[6]={0xBE, 0x0C, 0x64, 0xC0, 0xFF, 0xEE};
    EEPwriteNBuf(eepAdMyMAC, buf, 6);
    EEPROM.put(eepAdMyIP       , (uint32_t)IPAddress(192,168,1,10));
    EEPROM.put(eepAdDNSIP      , (uint32_t)IPAddress(192,168,1,1));
    EEPROM.put(eepAdGtwyIP     , (uint32_t)IPAddress(192,168,1,1));
    EEPROM.put(eepAdMaskIP     , (uint32_t)IPAddress(255,255,255,0));
-   EEPROM.put(eepAdDHCPTimeout, (uint16_t)15000);
-   EEPROM.put(eepAdDHCPRespTO , (uint16_t)4000);  
    EEPROM.write(eepAdDLPathSD_USB, Drive_SD); //default to root of SD card
    EEPwriteStr(eepAdDLPath, "/"); 
 

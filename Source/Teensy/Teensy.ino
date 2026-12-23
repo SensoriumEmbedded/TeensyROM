@@ -49,7 +49,9 @@
    // tell a blank slot, which it leaves alone, from one it has to erase.
    #include "MinimalBoot/Common/VMBootImage.h"
 #endif
+#include "Settings/Settings.h"
 #include "MinimalBoot/Common/IOHandlers.h"
+#include "Settings/Settings.c"
 #include "MinimalBoot/Common/MachineDetect.h"
 
 uint8_t RAM_Image[RAM_ImageSize]; //Main RAM1 file storage buffer
@@ -183,15 +185,7 @@ void setup()
    IO1[rRegPresence2]     = 0xAA;   
    for (uint8_t reg=rRegSIDStrStart; reg<rRegSIDStringTerm; reg++) IO1[reg]=' '; 
    IO1[rRegSIDStringTerm] = 0;   
-   IO1[rwRegMIDISettings]= EEPROM.read(eepAdMIDISettings);
-   IO1[rwRegMIDISettings2]= EEPROM.read(eepAdMIDISettings2);
-   IO1[rwRegPwrUpDefaults]= EEPROM.read(eepAdPwrUpDefaults);
-   IO1[rwRegPwrUpDefaults2]= EEPROM.read(eepAdPwrUpDefaults2);
-   IO1[rwRegPwrUpDefaults3]= EEPROM.read(eepAdPwrUpDefaults3);
-   IO1[rwRegMultiIOCfg2]  = EEPROM.read(eepAdMultiIOCfg2);
-   IO1[rwRegTimezone]     = EEPROM.read(eepAdTimezone);  
-   for (uint8_t reg=0; reg<NumColorRefs; reg++) IO1[rwRegColorRefStart+reg]=EEPROM.read(eepAdColorRefStart+reg); 
-   //IO1[rwRegNextIOHndlr] = EEPROM.read(eepAdNextIOHndlr); //done each entry into menu
+   SettingsLoadMirrors();
    SetUpMainMenuROM();
    //C64 held in reset since SetResetAssert above, and ahead of any autolaunch: a cart started without
    //  the menu gets the right timing from its first cycle.  C64/C128 waits for the menu's report.
@@ -233,9 +227,9 @@ void setup()
    Printf_dbg("Debug messages enabled!\n");
    Printf_dbg_sw("Swiftlink debug messages enabled!\n");
 
-   if (IO1[rwRegPwrUpDefaults2] & rpud2NFCEnabled) nfcInit(); //connect to nfc scanner
+   if (SettingGet(stgHostSerial) == hsNFC) nfcInit(); //connect to nfc scanner
 
-   if (IO1[rwRegPwrUpDefaults2] & rpud2TRContEnabled) //connect to TR Control device
+   if (SettingGet(stgHostSerial) == hsTRControl) //connect to TR Control device
    {  //takes 200mS typical, 5 seconds if usb serial device not present!
       USBHostSerial.begin(115200, USBHOST_SERIAL_8N1); // 115200 460800 2000000
       Serial.println("USB Host Control Enabled");
@@ -251,7 +245,7 @@ void setup()
             uint32_t AutoStartmS = millis();
             if(!CheckLaunchSDAuto()) //if nothing autolaunched from SD autolaunch file
             {
-               if ((EEPROM.read(eepAdPwrUpDefaults2) & rpud2TRAutoLaunch) && (ReadButton!=0)) 
+               if (SettingGet(stgAutolaunch) && (ReadButton!=0)) 
                { //If autolaunch enabled & button not pressed
                   EEPRemoteLaunch(eepAdAutolaunchName);
                }
@@ -299,7 +293,7 @@ void loop()
          RemoteLaunched = false;
          Printf_dbg("Remote recovery\n"); 
       }   
-      if (IO1[rwRegPwrUpDefaults2] & rpud2NFCEnabled) nfcInit(); //connect to nfc scanner
+      if (SettingGet(stgHostSerial) == hsNFC) nfcInit(); //connect to nfc scanner
       SetUpMainMenuROM(); //back to main menu, also sets doReset
    }
    
@@ -481,21 +475,21 @@ FLASHMEM void SetUpMainMenuROM()
    free((void*)TputQueue); TputQueue=NULL;
    SetLEDOn;   //can be turned off by pause or some CRTs (ie EZF)
    
-   switch (IO1[rwRegPwrUpDefaults2] & rpud2AltBtnActionMask)
+   switch (SettingGet(stgAltButton))
    {
-      case rpud2AltBtnAutoLaunch:
+      case abAutoLaunch:
          fSpecialBtnChange = &SpecialBtn_AutoLaunch;
          break;
-      case rpud2AltBtnPause:
+      case abPause:
          fSpecialBtnChange = &SpecialBtn_Pause;
          break;
-      case rpud2AltBtnTRMenu:
+      case abTRMenu:
          fSpecialBtnChange = &SpecialBtn_TRMenu;
          break;
-      case rpud2AltBtnRebootTR:
+      case abRebootTR:
          fSpecialBtnChange = &SpecialBtn_RebootTR;
          break;
-      //case rpud2AltBtnNone:
+      //case abNone:
       default:
          fSpecialBtnChange = NULL;
          break;
@@ -541,43 +535,12 @@ FLASHMEM void EEPreadStr(uint16_t addr, char* buf)
 FLASHMEM void SetEEPDefaults()
 {
    CmdChannel->println("--> Setting EEPROM to defaults");
-   EEPROM.write(eepAdPwrUpDefaults, 0x90); //default: music on, eth time synch off, hide extensions, 12 hour clock, med js speed (9/15), see RegPowerUpDefaultMasks
-   EEPROM.write(eepAdPwrUpDefaults3, 0x00); //default: Reset Detect enabled, TR+ REU with SSv5/RR/FC3-101% enabled, see bit mask defs RegPowerUpDefaultMasks3
-   EEPROM.write(eepAdTimezone, 0); //default to GMT (Greenwich Mean Time)
-   EEPROM.write(eepAdNextIOHndlr, IOH_None); //default to no Special HW
+   SettingsWriteDefaults(sgGeneral, sgTime);
    SetEthEEPDefaults();
    EEPROM.write(eepAdDefaultSID, DefSIDSource);  
    EEPwriteStr(eepAdDefaultSID+1, DefSIDPath);
    EEPwriteStr(eepAdDefaultSID+strlen(DefSIDPath)+2, DefSIDName);  
    EEPROM.write(eepAdMinBootInd, MinBootInd_SkipMin);
-   EEPwriteStr(eepAdAutolaunchName, "TR:/Test+Diags/DesTestMAX:  Desmond's RAM Test"); //default auto Launch file
-   //default color scheme:
-   EEPROM.write(eepAdColorRefStart+EscBackgndColor , PokeBlack  ); 
-   EEPROM.write(eepAdColorRefStart+EscBorderColor  , PokePurple ); 
-   EEPROM.write(eepAdColorRefStart+EscTRBannerColor, PokePurple ); 
-   EEPROM.write(eepAdColorRefStart+EscTimeColor    , PokeLtRed  ); 
-   EEPROM.write(eepAdColorRefStart+EscOptionColor  , PokeYellow ); 
-   EEPROM.write(eepAdColorRefStart+EscSourcesColor , PokeLtBlue ); 
-   EEPROM.write(eepAdColorRefStart+EscNameColor    , PokeLtGreen); 
-   //hot key defaults:
-   EEPwriteStr(eepAdHotKeyPaths+0*MaxPathLength, "TR:/MIDI + ASID/Cynthcart 2.0.1       +Datel MIDI"); 
-#ifdef Fab04_REU
-   EEPROM.write(eepAdPwrUpDefaults2, rpud2AltBtnAutoLaunch); //default: TCP Listen Off, Auto-Launch Off, NFC & Serial TRCont off, Alt button: Autolaunch, see see bit mask defs RegPowerUpDefaultMasks2
-   EEPwriteStr(eepAdHotKeyPaths+1*MaxPathLength, "TR:/Test+Diags/REU-Checker v1.0            +REU"); 
-   EEPROM.write(eepAdKERNALBinName, 0); //No default Kernal Selection
-   EEPwriteStr(eepAdREUFilename, "SD:/reu.reu"); //Default REU File Name needed for saving
-#else
-   EEPROM.write(eepAdPwrUpDefaults2, rpud2AltBtnNone); //default: TCP Listen Off, Auto-Launch Off, NFC & Serial TRCont off, Alt Button: None, see see bit mask defs RegPowerUpDefaultMasks2
-   EEPwriteStr(eepAdHotKeyPaths+1*MaxPathLength, "TR:/MIDI + ASID/Station64 2.6      +Passport MIDI"); 
-   EEPwriteStr(eepAdKERNALBinName, "TR+ Only"); 
-   EEPwriteStr(eepAdREUFilename, "TR+ Only"); 
-#endif
-   EEPwriteStr(eepAdHotKeyPaths+2*MaxPathLength, "TR:/Utilities/CCGMS 2021 Term       +SwiftLink "); 
-   EEPwriteStr(eepAdHotKeyPaths+3*MaxPathLength, "TR:/MIDI + ASID/TeensyROM ASID Player    +TR ASID"); 
-   EEPwriteStr(eepAdHotKeyPaths+4*MaxPathLength, "TR:/Games/Jupiter Lander"); 
-   
-   EEPROM.write(eepAdMIDISettings, 0xff);  //see RegMIDISettingsMasks
-   EEPROM.write(eepAdMIDISettings2, 0x0f); //see RegMIDISettingsMasks2
    
    //fields whose default is 0, and future use:
    for(uint32_t EEPAddr = eepAdMPESettings; EEPAddr < eepAdUnused+eepAdUnusedSize; EEPAddr++)

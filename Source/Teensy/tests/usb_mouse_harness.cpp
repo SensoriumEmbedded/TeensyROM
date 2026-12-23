@@ -5,7 +5,7 @@
 //   unplug, plug   the mouse leaves or returns
 //   poll           the main loop's PollUSBMouse
 //   init           InitUSBMouse, as the handler starts
-//   settings BYTE  the Settings menu's power-up defaults byte 3, which init reads the divider from
+//   divider N      the USB mouse divider setting, which init reads
 //   r OFFSET       an IO read, printing the byte driven or "open"
 //   io1 r|w OFFSET a read or write through IOH_USBMouse's IO1 handler, printing as r does
 //   io2 r|w OFFSET the same through its IO2 handler
@@ -18,8 +18,9 @@
 #include <cstring>
 
 #include "../MinimalBoot/Common/Menu_Regs.h"
-static uint8_t IO1Regs[256];
-volatile uint8_t *IO1 = IO1Regs;
+enum SettingId { stgMouseDivider };
+static int32_t DividerSetting = rpud3MouseDividerDefault;
+static int32_t SettingGet(SettingId) { return DividerSetting; }
 
 #define FLASHMEM
 #define NVIC_DISABLE_IRQ(Irq)
@@ -139,7 +140,7 @@ int main()
       else if (!strncmp(Line, "plug", 4)) usbHostMouse.Plugged = true;
       else if (!strncmp(Line, "poll", 4)) PollUSBMouse();
       else if (!strncmp(Line, "init", 4)) InitUSBMouse();
-      else if (sscanf(Line, "settings %x", &Value) == 1) IO1[rwRegPwrUpDefaults3] = Value;
+      else if (sscanf(Line, "divider %u", &Value) == 1) DividerSetting = Value;
       else if (sscanf(Line, "race %u", &Value) == 1) RaceAxis = Value;
       else if (sscanf(Line, "spurious %u", &Value) == 1) SpuriousAxis = Value;
       else if (sscanf(Line, "r %x", &Value) == 1) PrintDriven(Read(Value));

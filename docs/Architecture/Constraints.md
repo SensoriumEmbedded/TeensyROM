@@ -81,6 +81,10 @@ The firmware doesn't call these itself. `tools/lib/usb-register-window.mjs` patc
 
 **New code that touches USB1 registers goes through the window.** A core file that starts accessing them is added to the patch (`PRIME_RMW_COUNT` in `usb-register-window.mjs`, with its expected count), and firmware code makes each access through `usb1_regs_in_phi2_window()` (`usb1_prime_in_phi2_window()` for `ENDPTPRIME`) rather than a plain `USB1_*` macro. Only USB1 is gated: the USB2 host port (`USBHost_t36`, whose `USBHS_*` registers are `USB2_*`), the Ethernet controller and the SD controller are accessed without a window.
 
+### A received USB packet is dropped from the data cache before it is read
+
+The Teensy core's USB receive buffers are in cached RAM2, and the core drops a buffer from the cache when it queues it for the controller, not when the packet has arrived. The CPU can read a line ahead of use in between, and the first 32 bytes of a packet then read as what the buffer held before: on one build, more than half of the 1 MB `PostFile` transfers failed their checksum, while another build of nearly the same code passed them all. `tools/lib/usb-rx-cache.mjs` patches the build's private copy of the core so each `rx_event()` drops the buffer again before reading it. The build fails if the core text it anchors on has changed. A build against the stock core, such as one from the Arduino IDE, doesn't have this.
+
 ### An IO1 read has to put its data on the bus early: do the work before the read
 
 On a C64 read the data has to be on the bus with setup time to spare before PHI2 falls, and NTSC's half cycle is ~18nS shorter than PAL's. Measured 2026-10-09 (TR+ at 816MHz, a 250425 C64 with a Kawari VIC in NTSC), from ISR entry to the data reaching the port: plain IO1 registers ~300nS, item names ~318nS, and `rRegItemTypePlusIOH` ~342nS, because it worked out the item type during the read (two `IO1[]` loads, the menu table, three far branches). That read had next to no setup time left, and the main menu sometimes got the wrong item type: a `/Games` entry treated as launchable, items shown as directories, the `+` handler mark missing. PAL never failed.

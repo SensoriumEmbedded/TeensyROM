@@ -93,7 +93,7 @@ bool ParseCRTHeader(StructMenuItem* MyMenuItem, uint8_t *EXROM, uint8_t *GAME)
    // FinalCartridge III is REU compatible. This is indicated by CRT subtype bit = 1 
    //  https://1541u-documentation.readthedocs.io/en/latest/howto/cartridges.html
 
-   if (!(IO1[rwRegPwrUpDefaults3] & rpud3FreezerREUDisable))  // unless disabled in TR settings
+   if (SettingGet(stgFreezerREU))  // unless disabled in TR settings
    {
       if ((HWType == Cart_RetroReplay)     ||                               // All RetroReplay or 
          (HWType == Cart_SuperSnapshotV5) ||                               // All SuperSnapshotV5 or

@@ -103,12 +103,7 @@ FLASHMEM bool SetColorRef()
    uint8_t ColorNum = CmdChannel->read();
    
    if (ColRefNum >= NumColorRefs) return false;
-   if (ColorNum  > 15) return false;
-   
-   IO1[rwRegColorRefStart+ColRefNum]=ColorNum;
-   EEPROM.write(eepAdColorRefStart+ColRefNum , ColorNum);
-   
-   return true;
+   return SettingSet(stgColorBackground + ColRefNum, ColorNum);
 }
 
 // Command: 

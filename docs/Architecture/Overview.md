@@ -31,6 +31,7 @@ C64 code and Teensy firmware also talk to each other **at runtime** two differen
 ## Doc set
 
 - [Teensy-Firmware.md](Teensy-Firmware.md) — module map, entry point, IO_Handlers pattern, MinimalBoot
+- [Settings-Catalog.md](Settings-Catalog.md) — every user setting: key, values, default, and how to add one
 - [C64-Software.md](C64-Software.md) — MainMenuCRT, SettingsMenu, sub-programs, build pipeline
 - [Comms-Protocol.md](Comms-Protocol.md) — cartridge register protocol + link to external host protocol
 - [Disk-Images.md](Disk-Images.md) — the D64/D71/D81 engine that the GEOS support, the TR block device and VDrive share

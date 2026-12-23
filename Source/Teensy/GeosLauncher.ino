@@ -121,7 +121,7 @@ FLASHMEM static bool GeosCopyFile(const char *From, const char *To)
 // TimeLib's year() and friends run from boot with no sync provider set, so the RTC is read directly
 FLASHMEM static struct GeosDate GeosToday()
 {
-   int8_t Timezone = (int8_t)IO1[rwRegTimezone];
+   int8_t Timezone = SettingGet(stgTimezone);
    tmElements_t Now;
 
    breakTime(Teensy3Clock.get() + (int16_t)Timezone * 30 * 60, Now);
