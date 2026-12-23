@@ -47,7 +47,7 @@
   // #define Dbg_SerASID   //Serial commands that test the ASID player + queue adjust info
   // #define Dbg_SerSD     //Serial command 'o': SD card info + speed test (writes, then deletes, an 8 MiB file)
   // #define Dbg_SerBusLat //Serial command 'U': time GPIO and USB controller register accesses, min/max
-  // #define Dbg_SerIsrWait //Serial commands W1/W0: time the wait that ends each PHI2 interrupt (IsrWait.h)
+  // #define Dbg_SerIsrWait //Serial commands W1/W2/W0: count late and overrunning PHI2 interrupts (IsrWait.h)
  
 //logging:
   // #define Dbg_SerLog    //Serial commands that display log info

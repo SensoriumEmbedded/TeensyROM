@@ -83,7 +83,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          break;
    #endif
    #ifdef Dbg_SerIsrWait
-      case 'W': //how long each PHI2 interrupt's end waits
+      case 'W': //whether each PHI2 interrupt starts and ends in time
          IsrWaitCommand();
          break;
    #endif
