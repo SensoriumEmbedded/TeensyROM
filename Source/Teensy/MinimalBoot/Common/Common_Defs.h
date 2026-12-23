@@ -458,14 +458,20 @@ const uint8_t OutputPins[] = {
 //   (mean 14) later than the value.  PAL is its old value + 14, the drive point it was tuned at, and is
 //   not re-measured.  The NTSC C64 data setup and hold are their old values + 14 for the same reason: they
 //   are measured from the drive point, which moved 14 earlier.
-#define Def_nS_DMASetupPAL  454  //400 delay from Phi2 falling to RW/Addr setup
-#define Def_nS_DMASetupNTSC 430  //380    too early will mess up VIC cycle (screen noise), too late will not set up R/W & addr lines fast enough (Write error)
+#define Def_nS_DMASetupPAL  454  //400 delay from Phi2 falling to Addr setup
+#define Def_nS_DMASetupNTSC 430  //380    too early will mess up VIC cycle (screen noise), too late will not set up the addr lines fast enough (Write error)
                                  //   5/18/26: 440 not working for Rat NTSC for remote mem, reduced to 430
                                  //   11/11/26, NTSC C64 (Kawari) + TR+, fine wait, REU stash/fetch loop: Phi2 reads high
                                  //   from about 415, writes clean 310-430, fail from 440 (2 pages in 2,670) and 450 (254).
                                  //   The coarse 430 drove at 439-450 and lost the first byte of an REU fetch.
 
-//Both are measured from StartCycCnt, which DMAByte() re-latches nS_DMASetup after Phi2 falling, not from Phi2 rising
+//The rest are measured from StartCycCnt, which DMAByte() re-latches nS_DMASetup after Phi2 falling, not from Phi2 rising
+#define Def_nS_DMARWDelay        30  //when R/W goes low on a DMA write, counted from the setup point like the values below; the
+                                     //   address and data go out first.  Too early, and it goes low while the VIC is still
+                                     //   reading: 12/22/26, on an NTSC C64 (250407), R/W low 400-425 after Phi2 fell changed bits in
+                                     //   the RAM cells the VIC was refreshing, wherever the DMA itself wrote.  430, the DMA setup, was
+                                     //   right at the edge of that.  Clean there from 10 up,
+                                     //   but 60 loses room at the late end (setup 480-495 fails now and then), 30 does not.
 #define Def_nS_DMADataSetupPAL  390  //delay to latching the data bus on a DMA read, too soon = bad reads
 #define Def_nS_DMADataSetupNTSC 404  //   9/9/26: swept 310-450 on a flat NTSC C128 + TR+, clean at 350+, left at 390
 #define Def_nS_DMADataHoldPAL   430  //delay to releasing the data bus on a DMA write.  390 (err), 470 OK, 430 OK(?)
@@ -523,6 +529,7 @@ uint32_t nS_VICDHold  = Def_nS_VICDHold;
 uint32_t nS_DMAAssert = Def_nS_DMAAssert;
 uint32_t nS_DMABAWait = Def_nS_DMABAWait;
 uint32_t nS_DMASetup  = Def_nS_DMASetupPAL;
+uint32_t nS_DMARWDelay   = Def_nS_DMARWDelay;
 uint32_t nS_DMADataSetup = Def_nS_DMADataSetupPAL;
 uint32_t nS_DMADataHold  = Def_nS_DMADataHoldPAL;
 uint32_t Cyc_KernProp = Def_Cyc_KernProp;
