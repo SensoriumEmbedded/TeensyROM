@@ -58,6 +58,19 @@ static const SettingChoice SpecialIOChoices[] PROGMEM =
 static_assert(sizeof(SpecialIOChoices)/sizeof(SpecialIOChoices[0]) == LastSelectableIOH + 1,
               "SpecialIOChoices must list every selectable handler in enumIOHandlers");
 
+static const SettingChoice REUSizeChoices[] PROGMEM =
+{
+   {0,                  "auto",     "Auto (RAM)"},
+   {rmio2RAMSizeMin,    "ram_128k", "128K (RAM)"},
+   {8,                  "ram_256k", "256K (RAM)"},
+   {rmio2RAMSizeMaxRAM, "ram_512k", "512K (RAM)"},
+   {10,                 "sd_1m",    "1MB (SD)"},
+   {11,                 "sd_2m",    "2MB (SD)"},
+   {12,                 "sd_4m",    "4MB (SD)"},
+   {13,                 "sd_8m",    "8MB (SD)"},
+   {rmio2RAMSizeMax,    "sd_16m",   "16MB (SD)"},
+};
+
 static const SettingChoice HostSerialChoices[] PROGMEM =
 {
    {hsNone,      "none",       "None"},
@@ -117,6 +130,7 @@ static const SettingDef SettingDefs[NumSettings] PROGMEM =
    [stgSpecialIO]      = EnumSetting("special_io", "Special IO", sgGeneral, sfLaunch, 0xff, rwRegNextIOHndlr, eepAdNextIOHndlr, IOH_None, SpecialIOChoices),
    [stgKernalFile]     = BlockSetting("kernal_file", "Kernal replace file", sgGeneral, stPath, sfLaunch | sfNeedsKernalReplace, eepAdKERNALBinName, MaxPathLength),
    [stgREUFile]        = BlockSetting("reu_file", "REU Pre-load/save file", sgGeneral, stPath, sfLaunch | sfNeedsREU, eepAdREUFilename, MaxPathLength),
+   [stgREUSize]        = EnumSetting("reu_size", "REU Size", sgGeneral, sfLaunch | sfNeedsREU, rmio2RAMSizeMask, rwRegMultiIOCfg2, eepAdMultiIOCfg2, 0, REUSizeChoices),
    [stgHostSerial]     = EnumSetting("host_serial", "USB Host Serial Dev", sgGeneral, sfReboot, rpud2HostSerCtlMask, rwRegPwrUpDefaults2, eepAdPwrUpDefaults2, hsNone, HostSerialChoices),
    [stgAltButton]      = EnumSetting("alt_button", "Alt Btn Action", sgGeneral, sfLaunch | sfNeedsSpecialButton, rpud2AltBtnActionMask, rwRegPwrUpDefaults2, eepAdPwrUpDefaults2, DefAltButton, AltButtonChoices),
    [stgJoystick2Speed] = IntSetting("joystick2_speed", "Joystick2 Speed", sgGeneral, stInt, 0, rpudJoySpeedMask, rwRegPwrUpDefaults, eepAdPwrUpDefaults, 0, 15, 9),

@@ -74,6 +74,7 @@
    wRegIRQNMITest = 50 ; logs receipt of IRQ/DMA, and used for IO2 test via IO2Scratch
    wRegGameExROMCtl = 51 ; Allows Exp Port test app to control Game and ExROM signals
    rwRegPwrUpDefaults3 = 52 ; EEPROM stored: power up default reg#3, see RegPowerUpDefaultMasks3
+   rwRegMultiIOCfg2 = 53 ; EEPROM stored: Special IO config reg#2, see RegMultiIOCfg2Masks
 
 ; These are used for the MIDI2SID app, keep in synch or make separate handler
    StartSIDRegs = 64 ; start of SID Regs, matching SID Reg order ($D400)
@@ -229,6 +230,16 @@
    rpud3MouseDividerMask = 0b00011111 ; bits 4:0, USB mouse step divider 1-31 (0=rpud3MouseDividerDefault)
    rpud3MouseDividerMaskInv = 0b11100000 ; Inverted mask of the USB mouse step divider
    rpud3MouseDividerDefault = 4 ; USB mice count ~1000 per inch; GEOS's screen is 320 wide
+
+
+;enum RegMultiIOCfg2Masks
+;eepAdMultiIOCfg2, rwRegMultiIOCfg2
+   rmio2RAMSizeMask = 0b00001111 ; bits 3:0, REU/GeoRAM size: 2^(10+value) bytes, 0=as much RAM as fits (default)
+   rmio2RAMSizeMaskInv = 0b11110000 ; Inverted mask of the REU/GeoRAM size
+   rmio2RAMSizeMin = 7 ; 128K; 1-6 and 15 are unused, and read as 0
+   rmio2RAMSizeMaxRAM = 9 ; 512K, the most kept in RAM and the most GeoRAM can have; above it the REU is on the SD card
+   rmio2RAMSizeMax = 14 ; 16M
+; bits 7:4 unused
 
 
 ;enum RegMIDISettingsMasks

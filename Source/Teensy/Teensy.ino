@@ -542,9 +542,9 @@ FLASHMEM void SetEEPDefaults()
    EEPwriteStr(eepAdDefaultSID+strlen(DefSIDPath)+2, DefSIDName);  
    EEPROM.write(eepAdMinBootInd, MinBootInd_SkipMin);
    
-   //future use:
-   for(uint32_t EEPByteNum = 0; EEPByteNum<eepAdUnusedSize ; EEPByteNum++)
-      EEPROM.write(eepAdUnused+EEPByteNum, 0);
+   //fields whose default is 0, and future use:
+   for(uint32_t EEPAddr = eepAdMPESettings; EEPAddr < eepAdUnused+eepAdUnusedSize; EEPAddr++)
+      EEPROM.write(EEPAddr, 0);
    
    EEPROM.put(eepAdMagicNum, (uint32_t)eepMagicNum); //set this last in case of power down, etc.
 }
@@ -632,8 +632,14 @@ bool SDFullInit()
    bool Began;
 
    TRBlockClose();
+#ifdef Fab04_REU
+   REUSDClose();
+#endif
    Began = SDBeginRetrying();
    TRBlockReopen();
+#ifdef Fab04_REU
+   REUSDReopen();
+#endif
    return Began;
 }
 

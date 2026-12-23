@@ -727,6 +727,7 @@ void IO1Hndlr_TeensyROM(uint8_t Address, bool R_Wn)
          case rwRegPwrUpDefaults:
          case rwRegPwrUpDefaults2:
          case rwRegPwrUpDefaults3:
+         case rwRegMultiIOCfg2:
          case rwRegTimezone:
          case rwRegColorRefStart ... (rwRegColorRefStart+NumColorRefs-1):
             IO1[Address]= Data;

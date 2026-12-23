@@ -10,6 +10,7 @@ enum SettingId : uint8_t  // same order as SettingDefs[]
    stgSpecialIO,
    stgKernalFile,
    stgREUFile,
+   stgREUSize,
    stgHostSerial,
    stgAltButton,
    stgJoystick2Speed,

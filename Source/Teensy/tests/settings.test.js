@@ -103,7 +103,7 @@ function size(setting) {
 const ascii = (address, text) => [...text, '\0'].map((char, i) => [address + i, char.charCodeAt(0)]);
 
 // The bytes firmware v0.9 writes, so a downgrade or an upgrade reads the same settings. The
-// mouse divider at 4234 is newer.
+// mouse divider at 4234 and the REU size at 4244 are newer.
 const DEFAULT_BYTES = {
   common: [
     [4, 0x90], [5, 0], [6, 0], [7, 1],
@@ -114,7 +114,7 @@ const DEFAULT_BYTES = {
     ...ascii(2440 + 2 * 256, 'TR:/Utilities/CCGMS 2021 Term       +SwiftLink '),
     ...ascii(2440 + 3 * 256, 'TR:/MIDI + ASID/TeensyROM ASID Player    +TR ASID'),
     ...ascii(2440 + 4 * 256, 'TR:/Games/Jupiter Lander'),
-    [4232, 0xff], [4233, 0x0f], [4234, 4],
+    [4232, 0xff], [4233, 0x0f], [4234, 4], [4244, 0],
   ],
   TR: [
     [2432, 0x20],

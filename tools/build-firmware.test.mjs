@@ -22,6 +22,7 @@ import { definesMacro, readSource } from './lib/source-text.mjs';
 import { STOCK_USB_C } from './lib/usb-irq-mask.fixture.mjs';
 import { STOCK_AUDIO_RX_EVENT, STOCK_SERIAL_RX_EVENT } from './lib/usb-rx-cache.fixture.mjs';
 import { USB_RX_CACHE_FILES } from './lib/usb-rx-cache.mjs';
+import { STOCK_INTERRUPT_C } from './lib/gpio-irq-exit.fixture.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'build-firmware.mjs');
 const repoRoot = path.dirname(path.dirname(script));
@@ -168,6 +169,7 @@ function stubSdk() {
     const rxEvent = file === 'usb_audio.cpp' ? STOCK_AUDIO_RX_EVENT : STOCK_SERIAL_RX_EVENT;
     fs.writeFileSync(path.join(core, file), '#include "debug/printf.h"\n' + rxEvent);
   }
+  fs.writeFileSync(path.join(core, 'interrupt.c'), STOCK_INTERRUPT_C);
   return dir;
 }
 
@@ -206,7 +208,7 @@ test('extensions are on by default for tr-plus, and only there', {
   }
 });
 
-test('the private core the firmware compiles against carries the USB register window', {
+test('the private core the firmware compiles against carries the USB register window and the PHI2 exit', {
   skip: process.platform === 'win32' && 'needs /bin/echo as a stand-in for arduino-cli',
 }, () => {
   const dir = stubSdk();
@@ -229,6 +231,7 @@ test('the private core the firmware compiles against carries the USB register wi
     for (const file of USB_RX_CACHE_FILES) {
       assert.match(fs.readFileSync(path.join(privateCore, file), 'utf8'), /\tarm_dcache_delete\(rx_buffer/, file);
     }
+    assert.match(fs.readFileSync(path.join(privateCore, 'interrupt.c'), 'utf8'), /asm volatile \("nop\.w":::"memory"\);/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
