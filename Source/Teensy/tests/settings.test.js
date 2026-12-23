@@ -212,6 +212,15 @@ test('a byte the C64 writes to a register is stored whole, bits no setting claim
   assert.deepEqual(run('TR+', `c64 ${mirror} ${0xa5}`, `eeprom ${address}`, 'get reset_detect', 'get freezer_reu'), [String(0xa5), '0', '1']);
 });
 
+test('the IO1 handler saves every register the catalog mirrors', () => {
+  const table = readSource(path.join(FIRMWARE_ROOT, 'Settings/SettingsCatalog.h'));
+  const handler = readSource(path.join(COMMON, 'IO_Handlers/IOH_TeensyROM.c'));
+  const [saved] = handler.match(/case rwRegNextIOHndlr:(?:(?!break;)[\s\S])*MirrorRegToSave = Address;/) ?? [];
+  assert.ok(saved, 'no case group sets MirrorRegToSave');
+  const mirrored = new Set(table.match(/\brwReg\w+/g));
+  assert.deepEqual([...mirrored].filter((reg) => !new RegExp(String.raw`case ${reg}\b`).test(saved)), []);
+});
+
 test('a board that stored 0 for the mouse divider reads it as the default, until it is set', { skip }, () => {
   const { mirror, address } = catalog('TR+').find(({ key }) => key === 'usb_mouse_divider');
   const OTHER_BITS = 0x60;   // the freezer REU turned off, and the unused bit 5
