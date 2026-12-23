@@ -34,12 +34,13 @@ static const SettingChoice SpecialIOChoices[] PROGMEM =
 {
    {IOH_None,             "none",            "None"},
    {IOH_Swiftlink,        "swiftlink",       "Swift-Turbo/Modem"},
-   {IOH_MIDI_Datel,       "midi_datel",      "MIDI Datel"},
-   {IOH_MIDI_Sequential,  "midi_sequential", "MIDI Sequential"},
-   {IOH_MIDI_Passport,    "midi_passport",   "MIDI Passport"},
-   {IOH_MIDI_NamesoftIRQ, "midi_namesoft",   "MIDI Namesoft"},
+   {IOH_SwiftlinkLite,    "swiftlink_noweb", "Swift-Turbo No Web"},
+   {IOH_MIDI_Datel,       "midi_datel",      "MIDI:Datel/Siel"},
+   {IOH_MIDI_Sequential,  "midi_sequential", "MIDI:Sequential"},
+   {IOH_MIDI_Passport,    "midi_passport",   "MIDI:Passport/Sent"},
+   {IOH_MIDI_NamesoftIRQ, "midi_namesoft",   "MIDI:Namesoft IRQ"},
 #ifdef Fab04_REU
-   {IOH_REU,              "reu",             "REU"},
+   {IOH_REU,              "reu",             "512KB REU"},
 #endif
 #ifdef Fab04_KernalReplace
    {IOH_KernalReplace,    "kernal_replace",  "Kernal Replace"},
@@ -49,11 +50,13 @@ static const SettingChoice SpecialIOChoices[] PROGMEM =
    {IOH_REU_TRPage,       "reu_usb",         "REU+USB Mouse/Disk"},
 #endif
    {IOH_GeoRAM,           "georam",          "GeoRAM"},
-   {IOH_USBMouse,         "usb_mouse",       "USB Mouse"},
+   {IOH_USBMouse,         "usb_mouse",       "USB Mouse In"},
 #ifdef USB_MIDI_SERIAL_KEYBOARD
-   {IOH_UsbKbd,           "usb_keyboard",    "USB Keyboard"},
+   {IOH_UsbKbd,           "usb_keyboard",    "USB Keyboard Out"},
 #endif
 };
+static_assert(sizeof(SpecialIOChoices)/sizeof(SpecialIOChoices[0]) == LastSelectableIOH + 1,
+              "SpecialIOChoices must list every selectable handler in enumIOHandlers");
 
 static const SettingChoice HostSerialChoices[] PROGMEM =
 {

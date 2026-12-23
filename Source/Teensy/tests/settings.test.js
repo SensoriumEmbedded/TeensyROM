@@ -20,9 +20,10 @@ const NOT_CI = ['', '0', 'false'];
 const inCi = !NOT_CI.includes(process.env.CI ?? '');
 const skip = !commandExists('c++') && !inCi && 'c++ is not on PATH';
 
+const RELEASE_USB_TYPE = '-DUSB_MIDI_SERIAL_KEYBOARD';   // tools/lib/usb-keyboard.mjs
 const BOARDS = {
-  TR: [],
-  'TR+': ['-DFab04_REU', '-DFab04_KernalReplace', '-DFab04_Freezers', '-DFab04_BiDirReset', '-DFab04_SpecialButton'],
+  TR: [RELEASE_USB_TYPE],
+  'TR+': [RELEASE_USB_TYPE, '-DFab04_REU', '-DFab04_KernalReplace', '-DFab04_Freezers', '-DFab04_BiDirReset', '-DFab04_SpecialButton'],
 };
 const FLAG = { launch: 1, reboot: 2, inverted: 4, signed: 8, absent: 16 };
 const WIDTH = { word: 2, ipv4: 4, mac: 6 };
@@ -56,6 +57,19 @@ function numericCommands() {
     assert.ok(body, `no ${name}`);
     return body[0];
   }).join('\n');
+}
+
+function handlerNames() {
+  const dir = path.join(COMMON, 'IO_Handlers');
+  const source = fs.readdirSync(dir).filter((file) => file.endsWith('.c')).map((file) => readSource(path.join(dir, file))).join('\n');
+  return new Map([...source.matchAll(/^stcIOHandlers IOHndlr_(\w+)\s*=\s*\{\s*"([^"]*)"/gm)].map(([, handler, name]) => [handler, name]));
+}
+
+// [enumIOHandlers name, menu name] of each handler the Settings menu can select, whatever the board
+function selectableHandlers() {
+  const names = handlerNames();
+  const list = readText(path.join(COMMON, 'IOHandlers.h')).split('stcIOHandlers* IOHandler[]')[1].split('*not* manually selectable')[0];
+  return [...list.matchAll(/&IOHndlr_(\w+),\s*\/\/(IOH_\w+)/g)].map(([, handler, id]) => [id, names.get(handler)]);
 }
 
 const harnesses = {};
@@ -177,6 +191,12 @@ for (const board of Object.keys(BOARDS)) {
     refused('special_io', 255, 6);
   });
 }
+
+test('special_io lists every handler the menu can select, under the name the menu shows', () => {
+  const table = readSource(path.join(FIRMWARE_ROOT, 'Settings/SettingsCatalog.h')).match(/SpecialIOChoices\[\] PROGMEM =\s*\{([\s\S]*?)^\};/m)[1];
+  const rows = [...table.matchAll(/\{(IOH_\w+),\s*"\w+",\s*"([^"]*)"\}/g)].map(([, id, label]) => [id, label]);
+  assert.deepEqual(rows, selectableHandlers());
+});
 
 test('an inverted setting is on while its stored bit is clear', { skip }, () => {
   const { eepAdPwrUpDefaults, eepAdPwrUpDefaults3 } = SHARED_BYTES;
