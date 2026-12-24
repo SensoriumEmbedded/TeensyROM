@@ -35,6 +35,9 @@ __attribute__((always_inline)) inline void DataPortWriteWaitDMA(uint8_t Data)
    CORE_PIN10_PORTSET = RegBits;
    CORE_PIN10_PORTCLEAR = ~RegBits & GP7_DataMask;
 
+   WaitUntil_nS(nS_DMARWDelay);   //the VIC's own read has to be over first
+   SetRWOutWrite;
+
    WaitUntil_nS(nS_DMADataHold);  // nS_DataHold = 390 (err), 470 OK, 430 OK(?)
    //not checking Phi2 state due to tight timing and early in cycle call can cause early exit
 
@@ -641,10 +644,9 @@ bool DMAByte(uint8_t *Data)
    }
    else
    {  //Write Cycle:
-      SetRWOutWrite;    // <---- set this first/quickly!
       SetAddrBufsOut;   //set address buffers to output
       SetAddrPortDirOut;//set address ports to output 
-      DataPortWriteWaitDMA(*Data);
+      DataPortWriteWaitDMA(*Data);  //takes R/W low
       SetRWInput; //set R/*W back to input
    }
    

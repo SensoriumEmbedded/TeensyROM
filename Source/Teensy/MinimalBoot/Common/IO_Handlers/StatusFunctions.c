@@ -130,7 +130,7 @@ FLASHMEM void C64TODfromRTC()
    //else IO1[rRegLastHourBCD] =DecToBCD(secsSince1970); //default to AM (bit 7 == 0)
 
    //better, uses existing code...
-   int8_t tz = (int8_t)IO1[rwRegTimezone]; //time zone to signed
+   int8_t tz = SettingGet(stgTimezone);
    time_t t = Teensy3Clock.get() + (int16_t)tz*30*60; //read the RTC time, offset timezone (sign extended, 30 min increments)
    tmElements_t tm;  // time elements
    breakTime(t, tm); // break seconds down to elements
@@ -204,8 +204,8 @@ FLASHMEM void RTCAdjust()
 
 FLASHMEM void WriteEEPROM()
 {
-   Printf_dbg("Wrote $%02x to EEP addr %d\n", eepDataToWrite, eepAddrToWrite);
-   EEPROM.write(eepAddrToWrite, eepDataToWrite);
+   Printf_dbg("Saving IO1 reg %d = $%02x\n", MirrorRegToSave, IO1[MirrorRegToSave]);
+   SettingsSaveMirror(MirrorRegToSave);
 }
 
 //A handler whose string the C64 reads through the pre-selected contract ends here: what
@@ -335,8 +335,6 @@ FLASHMEM void MakeIPSSBfromEEPAddr(uint32_t EEPAddress)
 FLASHMEM void MakeFilenameStr()
 {
    //Get filename/value from EEPROM (selected in IO1[wRegControl])
-   uint16_t invalU16;
-
    switch (IO1[wRegControl])
    {
       case rCtlMakeKernalStrWAIT:
@@ -372,16 +370,14 @@ FLASHMEM void MakeFilenameStr()
       }
          break;
       case rCtlMakeEthIPAcqTypeWAIT:
-         if (EEPROM.read(eepAdDHCPEnabled)) sprintf(SerialStringBuf, "DHCP");
+         if (SettingGet(stgDHCP)) sprintf(SerialStringBuf, "DHCP");
          else sprintf(SerialStringBuf, "Static");
          break;
       case rCtlMakeEthDHCPTOWAIT:
-         EEPROM.get(eepAdDHCPTimeout, invalU16);
-         sprintf(SerialStringBuf, "%dmS", invalU16);
+         sprintf(SerialStringBuf, "%dmS", (int)SettingGet(stgDHCPTimeout));
          break;
       case rCtlMakeEthDHCPRespTOWAIT:
-         EEPROM.get(eepAdDHCPRespTO, invalU16);
-         sprintf(SerialStringBuf, "%dmS", invalU16);
+         sprintf(SerialStringBuf, "%dmS", (int)SettingGet(stgDHCPResponseTimeout));
          break;
       case rCtlMakeEthStatIPWAIT:
          MakeIPSSBfromEEPAddr(eepAdMyIP);
@@ -795,7 +791,7 @@ FLASHMEM void SetAutoLaunch()
       return;
    }
 
-   SendMsgPrintfln("Auto Launch file updated\r  * Currently %sabled\r  * See Settings menu to enable/disable\r", ((EEPROM.read(eepAdPwrUpDefaults2) & rpud2TRAutoLaunch) ? "En":"Dis"));
+   SendMsgPrintfln("Auto Launch file updated\r  * Currently %sabled\r  * See Settings menu to enable/disable\r", (SettingGet(stgAutolaunch) ? "En":"Dis"));
 
    EEPwriteStr(eepAdAutolaunchName, PathMsg);  //set autolaunch filename in EEPROM:
 
@@ -803,8 +799,7 @@ FLASHMEM void SetAutoLaunch()
 
 FLASHMEM void ClearAutoLaunch()
 {  //no longer used (old settings menu)
-   uint newval = EEPROM.read(eepAdPwrUpDefaults2) & ~rpud2TRAutoLaunch;  //disable auto Launch
-   EEPROM.write(eepAdPwrUpDefaults2, newval);
+   SettingSet(stgAutolaunch, false);
 }
 
 FLASHMEM void SetBackgroundSID()

@@ -110,7 +110,7 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        //   field with its @VM1 marker and machine pair, boot indicator:
                                        //   see VMHostABI.h). Changing it stops every installed .TRH.
                                        //   Never 0xffff, which is what blank EEPROM reads as.
-#define eepSettingsVer      0x6415     // MINOR: new defaults, or any other field moved, resized or
+#define eepSettingsVer      0x6416     // MINOR: new defaults, or any other field moved, resized or
                                        //   redefined. Resets settings; hosts keep running.
                                        // Tell the extension host authors before a release that
                                        //   changes either version.
@@ -133,6 +133,7 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        // 12: 4/12/26  New Default SID, unused/future space init to 0
                                        // 14: 5/8/26   MaxPathLength=256(from 300), EEP mapping refactor
                                        // 15: 6/22/26  Def time color Orange->LtRed, MIDI Settings
+                                       // 16: 12/18/26 Swift-Turbo No Web added to IO Handlers list
 #define eepMagicNum         (((uint32_t)eepLayoutVer << 16) | eepSettingsVer)
 enum InternalEEPROMmap
 {
@@ -165,7 +166,17 @@ enum InternalEEPROMmap
    eepAdPwrUpDefaults3= 4234, // (1:uint8_t)    power up default reg3, see bit mask defs RegPowerUpDefaultMasks3
    
    // 4235-4240: currently used by MPE.TRH for its desktop settings. Avoid them, or tell John S before reusing them.
-   eepAdNext          = 4235, // Next address to be used
+   eepAdMPESettings   = 4235, // (6)            MPE.TRH; 0 on a settings reset, as is everything from here on
+   // All but the REU size of these are reserved for selecting more than one Special IO, and nothing reads them yet:
+   eepAdMultiIOMask1  = 4241, // (1:uint8_t)    Special IO enabled: 01 MIDI, 02 SwiftLink, 04 REU, 08 GeoRAM, 10 USB Mouse In, 20 TDrive
+   eepAdMultiIOMask2  = 4242, // (1:uint8_t)    Special IO enabled: 01 Debug, 02 Kernal Replace, 04 USB Keyboard Out
+   eepAdMultiIOCfg1   = 4243, // (1:uint8_t)    07 MIDI: 0 Datel/Siel, 1 Sequential, 2 Passport/Sentech, 3 Namesoft IRQ
+                              //                18 SwiftLink: 00 SwiftLink/Turbo, 08 No Web
+                              //                e0 TDrive: 20 always use the agent on the C64, 40 DMA enabled
+   eepAdMultiIOCfg2   = 4244, // (1:uint8_t)    0f REU/GeoRAM size, see RegMultiIOCfg2Masks (GeoRAM: 0 and 7-9 only)
+   eepAdTDriveSD      = 4245, // (1:uint8_t)    1f TDrive's device number for the SD card: 0 auto, or 8-30
+   eepAdTDriveUSB     = 4246, // (1:uint8_t)    1f TDrive's device number for the USB drive: 0 auto, or 8-30
+   eepAdNext          = 4247, // Next address to be used
    eepAdUnused        = eepAdNext, // Reserved for future use, initialized to 0
    eepAdUnusedSize    = (4284-eepAdUnused), //Max size = 4284 (emulated in flash)
 };
@@ -447,14 +458,20 @@ const uint8_t OutputPins[] = {
 //   (mean 14) later than the value.  PAL is its old value + 14, the drive point it was tuned at, and is
 //   not re-measured.  The NTSC C64 data setup and hold are their old values + 14 for the same reason: they
 //   are measured from the drive point, which moved 14 earlier.
-#define Def_nS_DMASetupPAL  454  //400 delay from Phi2 falling to RW/Addr setup
-#define Def_nS_DMASetupNTSC 430  //380    too early will mess up VIC cycle (screen noise), too late will not set up R/W & addr lines fast enough (Write error)
+#define Def_nS_DMASetupPAL  454  //400 delay from Phi2 falling to Addr setup
+#define Def_nS_DMASetupNTSC 430  //380    too early will mess up VIC cycle (screen noise), too late will not set up the addr lines fast enough (Write error)
                                  //   5/18/26: 440 not working for Rat NTSC for remote mem, reduced to 430
                                  //   11/11/26, NTSC C64 (Kawari) + TR+, fine wait, REU stash/fetch loop: Phi2 reads high
                                  //   from about 415, writes clean 310-430, fail from 440 (2 pages in 2,670) and 450 (254).
                                  //   The coarse 430 drove at 439-450 and lost the first byte of an REU fetch.
 
-//Both are measured from StartCycCnt, which DMAByte() re-latches nS_DMASetup after Phi2 falling, not from Phi2 rising
+//The rest are measured from StartCycCnt, which DMAByte() re-latches nS_DMASetup after Phi2 falling, not from Phi2 rising
+#define Def_nS_DMARWDelay        30  //when R/W goes low on a DMA write, counted from the setup point like the values below; the
+                                     //   address and data go out first.  Too early, and it goes low while the VIC is still
+                                     //   reading: 12/22/26, on an NTSC C64 (250407), R/W low 400-425 after Phi2 fell changed bits in
+                                     //   the RAM cells the VIC was refreshing, wherever the DMA itself wrote.  430, the DMA setup, was
+                                     //   right at the edge of that.  Clean there from 10 up,
+                                     //   but 60 loses room at the late end (setup 480-495 fails now and then), 30 does not.
 #define Def_nS_DMADataSetupPAL  390  //delay to latching the data bus on a DMA read, too soon = bad reads
 #define Def_nS_DMADataSetupNTSC 404  //   9/9/26: swept 310-450 on a flat NTSC C128 + TR+, clean at 350+, left at 390
 #define Def_nS_DMADataHoldPAL   430  //delay to releasing the data bus on a DMA write.  390 (err), 470 OK, 430 OK(?)
@@ -512,6 +529,7 @@ uint32_t nS_VICDHold  = Def_nS_VICDHold;
 uint32_t nS_DMAAssert = Def_nS_DMAAssert;
 uint32_t nS_DMABAWait = Def_nS_DMABAWait;
 uint32_t nS_DMASetup  = Def_nS_DMASetupPAL;
+uint32_t nS_DMARWDelay   = Def_nS_DMARWDelay;
 uint32_t nS_DMADataSetup = Def_nS_DMADataSetupPAL;
 uint32_t nS_DMADataHold  = Def_nS_DMADataHoldPAL;
 uint32_t Cyc_KernProp = Def_Cyc_KernProp;

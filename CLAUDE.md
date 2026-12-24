@@ -92,7 +92,8 @@ history; this is the list to hold in your head.
 - **The main loop is single-threaded.** A blocking call in a command handler
   stalls ASID playback, NFC and TCP for as long as it blocks.
 - **Hand-synced lists.** `enumIOHandlers` (`Menu_Regs.h`) and `IOHandler[]`
-  (`IOHandlers.h`) must keep the same order. `Menu_Regs.i` is generated from
+  (`IOHandlers.h`) must keep the same order, and a selectable handler needs a
+  row in `SpecialIOChoices` (`SettingsCatalog.h`) too. `Menu_Regs.i` is generated from
   `Menu_Regs.h`; edit only the `.h`.
 - **Teensyduino 1.61.0**, not 1.62.0.
 - **C128 timing differs.** PAL, NTSC and NTSC C128 each have their own DMA

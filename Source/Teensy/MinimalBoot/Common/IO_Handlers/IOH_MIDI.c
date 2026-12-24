@@ -257,65 +257,65 @@ FLASHMEM void MIDIinHndlrInit()
    // connect MIDI USB Host & Device input handlers, if enabled
    //   not catching F4, F5, F7 (end of SysEx), and FD         
    //reg1:
-   if(IO1[rwRegMIDISettings] & rMIDISetNoteOffOnEn)
+   if(SettingGet(stgMIDINoteOnOff))
    {
       usbHostMIDI.setHandleNoteOff             (HWEOnNoteOff);             // 8x
       usbHostMIDI.setHandleNoteOn              (HWEOnNoteOn);              // 9x
       usbDevMIDI.setHandleNoteOff              (HWEOnNoteOff);             // 8x
       usbDevMIDI.setHandleNoteOn               (HWEOnNoteOn);              // 9x
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetAfterTouchPolyEn)
+   if(SettingGet(stgMIDIPolyAftertouch))
    {
       usbHostMIDI.setHandleAfterTouchPoly      (HWEOnAfterTouchPoly);      // Ax
       usbDevMIDI.setHandleAfterTouchPoly       (HWEOnAfterTouchPoly);      // Ax
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetControlChangeEn)
+   if(SettingGet(stgMIDIControlChange))
    {
       usbHostMIDI.setHandleControlChange       (HWEOnControlChange);       // Bx
       usbDevMIDI.setHandleControlChange        (HWEOnControlChange);       // Bx //was disabled as apps like cakewalk write controls to 0 on stop, mess up cynthcart settings 
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetProgramChangeEn)
+   if(SettingGet(stgMIDIProgramChange))
    {
       usbHostMIDI.setHandleProgramChange       (HWEOnProgramChange);       // Cx
       usbDevMIDI.setHandleProgramChange        (HWEOnProgramChange);       // Cx //was disabled as apps like cakewalk write programs on start/stop, mess up Sta64 settings 
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetAfterTouchEn)
+   if(SettingGet(stgMIDIAftertouch))
    {
       usbHostMIDI.setHandleAfterTouch          (HWEOnAfterTouch);          // Dx
       usbDevMIDI.setHandleAfterTouch           (HWEOnAfterTouch);          // Dx
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetPitchChangeEn)
+   if(SettingGet(stgMIDIPitchBend))
    {
       usbHostMIDI.setHandlePitchChange         (HWEOnPitchChange);         // Ex
       usbDevMIDI.setHandlePitchChange          (HWEOnPitchChange);         // Ex //was disabled as apps like cakewalk write pitch to 0 on stop and crash cynthcart
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetSystemExclusiveEn)
+   if(SettingGet(stgMIDISysEx))
    {
       usbHostMIDI.setHandleSystemExclusive     (HWEOnSystemExclusive);     // F0
       usbDevMIDI.setHandleSystemExclusive      (HWEOnSystemExclusive);     // F0
    }
-   if(IO1[rwRegMIDISettings] & rMIDISetTimeCodeQuarterFrameEn)
+   if(SettingGet(stgMIDITimeCode))
    {
       usbHostMIDI.setHandleTimeCodeQuarterFrame(HWEOnTimeCodeQuarterFrame);// F1
       usbDevMIDI.setHandleTimeCodeQuarterFrame (HWEOnTimeCodeQuarterFrame);// F1
    }
    //reg2:
-   if(IO1[rwRegMIDISettings2] & rMIDISet2SongPositionEn)
+   if(SettingGet(stgMIDISongPosition))
    {
       usbHostMIDI.setHandleSongPosition        (HWEOnSongPosition);        // F2
       usbDevMIDI.setHandleSongPosition         (HWEOnSongPosition);        // F2
    }
-   if(IO1[rwRegMIDISettings2] & rMIDISet2SongSelectEn)
+   if(SettingGet(stgMIDISongSelect))
    {
       usbHostMIDI.setHandleSongSelect          (HWEOnSongSelect);          // F3
       usbDevMIDI.setHandleSongSelect           (HWEOnSongSelect);          // F3
    }
-   if(IO1[rwRegMIDISettings2] & rMIDISet2TuneRequestEn)
+   if(SettingGet(stgMIDITuneRequest))
    {
       usbHostMIDI.setHandleTuneRequest         (HWEOnTuneRequest);         // F6
       usbDevMIDI.setHandleTuneRequest          (HWEOnTuneRequest);         // F6
    }
-   if(IO1[rwRegMIDISettings2] & rMIDISet2RealTimeSystemEn)
+   if(SettingGet(stgMIDIRealTime))
    {
       usbHostMIDI.setHandleRealTimeSystem      (HWEOnRealTimeSystem);      // F8-FF (except FD)
       usbDevMIDI.setHandleRealTimeSystem       (HWEOnRealTimeSystem);      // F8-FF (except FD)
