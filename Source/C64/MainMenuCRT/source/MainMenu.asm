@@ -1077,6 +1077,8 @@ SetC64TODfromRTC:
    sta wRegControl+IO1Port
    jsr WaitForTRDots 
    
+   lda #0
+   sta TODTenthSecBCD ;at xx:59:59.9 the CIA carries into an hour written over it
    lda rRegLastHourBCD+IO1Port
    sta TODHoursBCD  ;stop TOD regs incrementing
    lda rRegLastMinBCD+IO1Port

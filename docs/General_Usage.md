@@ -223,6 +223,11 @@
     * `d/D` RTC Hours down/up
     * `e/E` RTC Minutes down/up
     * `f/F` RTC Seconds down/up
+    * `g/G` RTC Year down/up (2000 to 2099)
+    * `h/H` RTC Month down/up
+    * `i/I` RTC Day down/up
+
+The local date is shown beside the RTC Adjustment heading. A clock that is behind the firmware's build date when the TeensyROM powers on or reboots is moved up to that date, so a board with no battery and no network still starts close to the right year.
 
 ### 7. Info: General
   * Current Ethernet IP Values: IP Address, Gateway IP, Subnet Mask

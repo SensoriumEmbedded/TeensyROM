@@ -78,11 +78,31 @@ ShowTimeRTCSettings:
    jsr SendChar
    lda #' '
    jsr SendChar
-  
-   
+
+ShowRTCDate:
+   lda #rCtlMakeRTCDateStrWAIT
+   ldx #8 ;row
+   ldy #18 ;col
+   jsr PrintFileName
+   ;the PM flag the date was made with: the C64's clock can already be past midnight here
+   lda rRegLastHourBCD+IO1Port
+   and #$80
+   sta smcShownPmFlag+1
+
 WaitTimeRTCMenuKey:
-   jsr DisplayTime   
-   jsr GetIn    
+   jsr DisplayTime
+   lda TODHoursBCD ;latches time in regs (stops incrementing)
+   ldx TODTenthSecBCD ;releases latch
+   and #$80
+smcShownPmFlag
+   cmp #$00
+   beq +
+   ;noon or midnight by the C64's clock, which can run up to a second ahead of the RTC:
+   ;taking the RTC's time as well as its date repeats this until the RTC gets there too
+   lda #rCtlC64TODfromRTCWAIT
+   jmp DoRTCAdjust
+
++  jsr GetIn    
    beq WaitTimeRTCMenuKey
 
 +  cmp #'a'  ;12/24 hour clock
@@ -135,7 +155,7 @@ DoRTCAdjust
    sta wRegControl+IO1Port
    jsr WaitForTRWaitMsg   
    jsr SetC64TODfromRTC_Preloaded ;rsRTCAdjust also loads time regs   
-   jmp WaitTimeRTCMenuKey  
+   jmp ShowRTCDate
 
 +  cmp #'d'  ;RTC Hours Decrement
    bne +
@@ -162,10 +182,39 @@ DoRTCAdjust
    lda #rCtlRTCAdj_Sec_Dn_WAIT
    jmp DoRTCAdjust
 
-   
++  cmp #'G'  ;RTC Year Increment
+   bne +
+   lda #rCtlRTCAdj_Year_Up_WAIT
+   jmp DoRTCAdjust
+
++  cmp #'g'  ;RTC Year Decrement
+   bne +
+   lda #rCtlRTCAdj_Year_Dn_WAIT
+   jmp DoRTCAdjust
+
++  cmp #'H'  ;RTC Month Increment
+   bne +
+   lda #rCtlRTCAdj_Mon_Up_WAIT
+   jmp DoRTCAdjust
+
++  cmp #'h'  ;RTC Month Decrement
+   bne +
+   lda #rCtlRTCAdj_Mon_Dn_WAIT
+   jmp DoRTCAdjust
+
++  cmp #'I'  ;RTC Day Increment
+   bne +
+   lda #rCtlRTCAdj_Day_Up_WAIT
+   jmp DoRTCAdjust
+
++  cmp #'i'  ;RTC Day Decrement
+   bne +
+   lda #rCtlRTCAdj_Day_Dn_WAIT
+   jmp DoRTCAdjust
+
 +  jsr CheckCommonKeys ;won't return if page changed or exit
    jmp WaitTimeRTCMenuKey   
-   
+
 MsgTimeRTCMenu:
    !tx EscC,EscSourcesColor, ChrRvsOn, " Config: Time Format/Real Time Clock ", ChrReturn, ChrReturn
    !tx EscC,EscTimeColor,  " Format/Location:", ChrReturn
@@ -176,6 +225,9 @@ MsgTimeRTCMenu:
    !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "c", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor,   "Synch RTC via Ethernet now", ChrReturn   
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "d/D", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Hours   Down/Up", ChrReturn
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "e/E", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Minutes Down/Up", ChrReturn
-   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f/F", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Seconds Down/Up", ChrReturn, ChrReturn, ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f/F", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Seconds Down/Up", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "g/G", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Year    Down/Up", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "h/H", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Month   Down/Up", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "i/I", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RTC Day     Down/Up", ChrReturn
  
    !tx 0 

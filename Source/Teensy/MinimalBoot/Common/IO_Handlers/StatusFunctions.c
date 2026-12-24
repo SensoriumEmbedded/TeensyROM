@@ -144,11 +144,17 @@ FLASHMEM void C64TODfromRTC()
    Printf_dbg ("TOD Time: %02x:%02x:%02x %sm\n", (IO1[rRegLastHourBCD] & 0x7f) , IO1[rRegLastMinBCD], IO1[rRegLastSecBCD], (IO1[rRegLastHourBCD] & 0x80) ? "p" : "a");
 }
 
+FLASHMEM time_t TimezoneSecs()
+{
+   return (int8_t)IO1[rwRegTimezone] * 30 * 60;
+}
+
 FLASHMEM void RTCAdjust()
 {
    //Adjust RTC up/down manually
 
    time_t adj = 0; //default to no adjustment
+   int Months = 0;
 
    switch (IO1[wRegControl])
    {
@@ -170,9 +176,28 @@ FLASHMEM void RTCAdjust()
       case rCtlRTCAdj_Sec_Dn_WAIT:
          adj = -1;
          break;
+      case rCtlRTCAdj_Year_Up_WAIT:
+         Months = 12;
+         break;
+      case rCtlRTCAdj_Year_Dn_WAIT:
+         Months = -12;
+         break;
+      case rCtlRTCAdj_Mon_Up_WAIT:
+         Months = 1;
+         break;
+      case rCtlRTCAdj_Mon_Dn_WAIT:
+         Months = -1;
+         break;
+      case rCtlRTCAdj_Day_Up_WAIT:
+         adj = SECS_PER_DAY;
+         break;
+      case rCtlRTCAdj_Day_Dn_WAIT:
+         adj = -SECS_PER_DAY;
+         break;
    }
 
    time_t t = Teensy3Clock.get() + adj; //read the RTC time, add adjustment
+   if (Months) t = ShiftMonths(t + TimezoneSecs(), Months) - TimezoneSecs();
    Teensy3Clock.set(t); // set the RTC
    C64TODfromRTC(); //also update IO1 current time regs
 }
@@ -190,7 +215,7 @@ FLASHMEM void WriteEEPROM()
 //One copy, because the two lines are the contract rather than an implementation detail
 //of any one handler.
 //
-//All three handlers behind an rCtlMake*StrWAIT call it, and in none of them is it
+//Every handler behind an rCtlMake*StrWAIT calls it, and in none of them is it
 //defense in depth for a hypothetical future caller -- it is what the caller on the other
 //side of the wait is already relying on.  Pg_InfoOther.asm used to open-code the select
 //for the build info row, exactly as Pg_InstalledExt.asm did for MakeExtHostStr; both
@@ -252,6 +277,26 @@ FLASHMEM void RTCBackupCheck()
    SRC_SRSR = (SRC_SRSR & SRC_SRSR_TEMPSENSE_RST_B) | SRC_SRSR_IPP_RESET_B;
    RTCBackupRAMWord = RTCBackupMagic;
    arm_dcache_flush((void *)&RTCBackupRAMWord, sizeof(uint32_t)); //RAM2 is cached, and a reset drops what has not been written through
+}
+
+//Without a battery the clock restarts in 2019 at every power-on.
+//After RTCBackupCheck, which knows a lost backup by that date.
+FLASHMEM void RTCSetMinimumDate()
+{
+   time_t Clock = Teensy3Clock.get();
+   time_t Earliest = NoEarlierThanBuild(Clock, BuildDateMidnight(__DATE__));
+   if (Earliest != Clock) Teensy3Clock.set(Earliest);
+}
+
+FLASHMEM void MakeRTCDateStr()
+{
+   //The Settings page redraws the date when its clock's AM/PM differs from this read's.
+   //Read before the date: midnight in between then redraws it, not leaves it a day old.
+   C64TODfromRTC();
+   tmElements_t tm;
+   breakTime(Teensy3Clock.get() + TimezoneSecs(), tm);
+   snprintf(SerialStringBuf, sizeof SerialStringBuf, PSTR("%04d-%02d-%02d"), tmYearToCalendar(tm.Year), tm.Month, tm.Day);
+   SelectSerialStringBuf();
 }
 
 //Builds into the caller's buffer.  The C64 reads SerialStringBuf one byte per access
@@ -1611,6 +1656,7 @@ void (*StatusFunction[])() = //match RegStatusTypes order
    &DeleteFileCheck,     // rsDeleteFileCheck
    &DeleteSelectedFile,  // rsDeleteFile
    &PlaySidInHost,       // rsOpenInHost
+   &MakeRTCDateStr,      // rsMakeRTCDateStr
 };
 static_assert(sizeof(StatusFunction) / sizeof(StatusFunction[0]) == rsNumStatusTypes,
               "StatusFunction[] / RegStatusTypes count mismatch");

@@ -120,8 +120,8 @@ test('every rCtlMake*StrWAIT handler leaves the C64 string read selected and rew
   // SerialStringBuf and rewound. MakeExtHostStr did not, and the Installed
   // Extensions row printed the tail of the banner's version string -- blank, because
   // the byte one past its terminator happened to be zero. Both pages that used to
-  // open-code the select around that gap now call PrintFileName instead, so for all
-  // three handlers this is load-bearing rather than defense in depth.
+  // open-code the select around that gap now call PrintFileName instead, so for every
+  // handler this is load-bearing rather than defense in depth.
   //
   // The handler set is derived from the dispatch rather than listed here: that is
   // what makes a new rCtlMake* control code whose handler forgets the close fail.
@@ -132,9 +132,9 @@ test('every rCtlMake*StrWAIT handler leaves the C64 string read selected and rew
     /case\s+(rCtlMake\w*)[^:]*:\s*(?:IO1\[wRegControl\]\s*=\s*Data\s*;\s*)?IO1\[rwRegStatus\]\s*=\s*(rs\w+)\s*;/g,
   )].map(({ 1: control, 2: status }) => ({ control, status }));
 
-  // rCtlMakeInfoStrWAIT, rCtlMakeExtHostStrWAIT, and the rCtlMakeStrWAIT_First..Last
+  // rCtlMakeInfoStrWAIT, rCtlMakeExtHostStrWAIT, rCtlMakeRTCDateStrWAIT, and the rCtlMakeStrWAIT_First..Last
   // range. A dispatch that stops matching is a rename, not a reason to pass.
-  assert.equal(routes.length, 3, `expected 3 rCtlMake* routes, found ${routes.length}`);
+  assert.equal(routes.length, 4, `expected 4 rCtlMake* routes, found ${routes.length}`);
 
   // rs code -> handler, from the trailing comment on each StatusFunction[] entry.
   const handlers = new Map([...statusSource.matchAll(/&(\w+)\s*,\s*\/\/\s*(rs\w+)/g)]
@@ -196,7 +196,7 @@ test('only the C64 status dispatch selects the C64 string read', () => {
     .map(({ 1: fn }) => fn)
     .filter(fn => fn !== 'SelectSerialStringBuf')
     .filter(fn => /\bSelectSerialStringBuf\s*\(\s*\)\s*;/.test(functionBody(statusSource, fn)));
-  assert.deepEqual(selecting.sort(), ['MakeBuildInfoStr', 'MakeExtHostStr', 'MakeFilenameStr']);
+  assert.deepEqual(selecting.sort(), ['MakeBuildInfoStr', 'MakeExtHostStr', 'MakeFilenameStr', 'MakeRTCDateStr']);
 
   for (const fn of selecting) {
     assert.ok(handlers.has(fn), `${fn} selects the C64 string read but is not a StatusFunction[] entry`);

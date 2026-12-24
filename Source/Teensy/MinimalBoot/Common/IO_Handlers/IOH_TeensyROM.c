@@ -20,6 +20,7 @@
 
 //IO Handler for TeensyROM
 
+#include "../ClockDate.h"
 #include "../MenuItemName.h"
 
 void IO1Hndlr_TeensyROM(uint8_t Address, bool R_Wn);
@@ -984,11 +985,15 @@ void IO1Hndlr_TeensyROM(uint8_t Address, bool R_Wn)
                case rCtlOpenInHostWAIT:
                   IO1[rwRegStatus] = rsOpenInHost; //work this in the main code
                   break;
+               case rCtlMakeRTCDateStrWAIT:
+                  IO1[rwRegStatus] = rsMakeRTCDateStr; //work this in the main code
+                  break;
                case rCtlMakeStrWAIT_First ... rCtlMakeStrWAIT_Last:
                   IO1[wRegControl] = Data; //preserve for later use
                   IO1[rwRegStatus] = rsMakeFilenameStr; //work this in the main code
                   break;
                case rCtlRTCAdjWAIT_First...rCtlRTCAdjWAIT_Last:
+               case rCtlRTCDateAdjWAIT_First...rCtlRTCDateAdjWAIT_Last:
                   IO1[wRegControl] = Data; //preserve for later use
                   IO1[rwRegStatus] = rsRTCAdjust; //work this in the main code
                   break;
