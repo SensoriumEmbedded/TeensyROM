@@ -6,6 +6,7 @@
 * Runs on the TR and the TR+, with firmware 0.9.0.1 or later.
 * The USB mouse is not a 1351 mouse: only GEOS, with the TR mouse driver the TeensyROM adds, sees it.
 * On a C128, GEOS 128 starts the same way: see [GEOS 128 on the TeensyROM](GEOS128_Usage.md).
+* On a TR+, GDOS64, a present-day GEOS, starts too: see [GDOS64 on the TeensyROM+](GDOS64_Usage.md).
 
 ## Starting GEOS 64
 1. Put your GEOS 64 boot disk image in `/GEOS64` on the SD card. See [SD card setup](#sd-card-setup).

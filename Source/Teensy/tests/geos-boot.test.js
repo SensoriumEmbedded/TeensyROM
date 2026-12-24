@@ -88,39 +88,46 @@ function stockDriver128() {
 
 const START_AT_IN_BODY = 0x1000;
 const START_DATE = [0xa9, 0x17, 0x8d, 0x18, 0x85, 0xa9, 0x03, 0x8d, 0x17, 0x85, 0xa9, 0x5c, 0x8d, 0x16, 0x85];
-const LOOP_END = [0xca, 0xd0, 0xe4];
 const START_CLOCK = [0xad, 0x0f, 0xdc, 0x29, 0x7f, 0x8d, 0x0f, 0xdc, 0xa9, 0x81, 0x8d, 0x0b, 0xdc, 0xa9, 0x00, 0x8d, 0x0a, 0xdc, 0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc];
-const START_UP = [...START_DATE, ...LOOP_END, ...START_CLOCK];
-const CLOCK_AT = START_DATE.length + LOOP_END.length;
+const START_UP = [...START_DATE, ...START_CLOCK];
+const CLOCK_AT = START_DATE.length;
 
 const CRB = 0xdc0f;
 const ALARM_SELECT = 0x80;
 const TOD_TENTHS = 0xdc08;
 const TOD_HOURS = 0xdc0b;
 const PM = 0x80;
+const UNKNOWN_INDEX = 0x5a;
 
-// Runs the start-up clock code the way a 6526 takes it: X is zero from the loop before it unless given, writes go
-// to the alarm while CRB selects it, and writing hour 12 flips AM/PM. Returns the TOD registers it sets, tenths
-// first; other stores land in memory.
-function runClock(code, { x = 0, memory = {} } = {}) {
+// Runs the start-up clock code the way a 6526 takes it: writes go to the alarm while CRB selects it, and writing
+// hour 12 flips AM/PM. Returns the TOD registers it sets, tenths first; CRB and other stores land in memory.
+function runClock(code, memory = {}, crb = ALARM_SELECT) {
   let a = 0;
-  let crb = ALARM_SELECT;
+  let x = UNKNOWN_INDEX;
+  let y = UNKNOWN_INDEX;
   const tod = [];
   const write = (address, value) => {
-    if (address === CRB) crb = value;
+    if (address === CRB) memory[CRB] = crb = value;
     else if (address < TOD_TENTHS || address > TOD_HOURS) memory[address] = value;
     else if (crb & ALARM_SELECT) assert.fail(`$${address.toString(16)} written while CRB selects the alarm`);
+    else if (address === TOD_TENTHS) tod[0] = value & 0x0f;
     else tod[address - TOD_TENTHS] = address === TOD_HOURS && (value & 0x1f) === 0x12 ? value ^ PM : value;
   };
   for (let pc = 0; pc < code.length; ) {
     const op = code[pc];
     const word = code[pc + 1] | (code[pc + 2] << 8);
     if (op === 0xa9) (a = code[pc + 1]), (pc += 2);
-    else if (op === 0xa2) (x = code[pc + 1]), (pc += 2);
     else if (op === 0x29) (a &= code[pc + 1]), (pc += 2);
     else if (op === 0xad && word === CRB) (a = crb), (pc += 3);
     else if (op === 0x8d) write(word, a), (pc += 3);
-    else if (op === 0x8e) write(word, x), (pc += 3);
+    else if (op === 0xea) pc += 1;
+    else if (op === 0xa2) (x = code[pc + 1]), (pc += 2);
+    else if (op === 0xa0) (y = code[pc + 1]), (pc += 2);
+    else if (op === 0x84) write(code[pc + 1], y), (pc += 2);
+    else if (op === 0x85) write(code[pc + 1], a), (pc += 2);
+    else if (op === 0x9d) write(word + x, a), (pc += 3);
+    else if (op === 0xca) (x = (x - 1) & 0xff), (pc += 1);
+    else if (op === 0x10) pc += 2 + (x & 0x80 ? 0 : code.readInt8(pc + 1));
     else assert.fail(`unexpected opcode $${op.toString(16)}`);
   }
   return tod;
@@ -236,7 +243,7 @@ function withHarness(body) {
       // the boot file as the disk holds it, load address first, and the ROM in front of it
       return { ...r, prg: out.subarray(at - 2), rom: out.subarray(0, at - 2), boot: out.subarray(at), image };
     };
-    body(launch);
+    body(launch, dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -309,8 +316,7 @@ test('the boot PRG starts GEOS with the given date and time', { skip }, () => {
 
     assert.match(r.out, /clock=1/);
     assert.deepEqual([at[1], at[6], at[11]], [21, 10, 26], 'day, month, year');
-    assert.deepEqual([...at.subarray(START_DATE.length, CLOCK_AT)], LOOP_END);
-    assert.deepEqual(runClock(at.subarray(CLOCK_AT)), [0x00, 0x00, 0x07, PM | 0x03], '3:07 PM');
+    assert.deepEqual(runClock(at.subarray(CLOCK_AT)), [0x02, 0x42, 0x07, PM | 0x03], '3:07:42 PM');
   });
 });
 
@@ -318,17 +324,63 @@ test('the TOD holds noon and midnight as 12 PM and 12 AM', { skip }, () => {
   withHarness((launch) => {
     const place = 2 + LOAD_ADDRESS - BASIC_START + START_AT_IN_BODY + CLOCK_AT;
     for (const [hour, held] of [[12, PM | 0x12], [0, 0x12], [11, 0x11], [23, PM | 0x11]]) {
-      const r = launch(standardDisk(undefined, START_UP), [hour, 30]);
+      const r = launch(standardDisk(undefined, START_UP), [hour, 30, 0]);
       assert.equal(r.status, 0, r.err);
       assert.deepEqual(runClock(r.prg.subarray(place, place + START_CLOCK.length)), [0x00, 0x00, 0x30, held], `${hour}:30`);
     }
   });
 });
 
+const GDOS_DATE = [0xa9, 0x16, 0x8d, 0x16, 0x85, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0xa9, 0x01, 0x8d, 0x18, 0x85];
+const GDOS_CLOCK = [
+  0xa9, 0x81, 0x8d, 0x0b, 0xdc, 0xa9, 0x00, 0x8d, 0x0a, 0xdc, 0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,
+  0xa9, 0x30, 0x85, 0x01, 0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa, 0xa9, 0x00, 0x8d, 0xc5, 0x88,
+];
+const NOP = 0xea;
+
+function setGdosClock(prg, time) {
+  let result;
+  withHarness((_launch, dir) => {
+    const [input, output] = [path.join(dir, 'in.prg'), path.join(dir, 'out.prg')];
+    fs.writeFileSync(input, prg);
+    const r = run([path.join(dir, 'harness'), 'gdos', input, output, ...time.map(String)]);
+    assert.equal(r.status, 0, r.err);
+    result = { out: r.out, prg: fs.readFileSync(output) };
+  });
+  return result;
+}
+
+test('a GDOS64 start program gets the date and time, and does the rest as before', { skip }, () => {
+  const prg = Buffer.from([0x01, 0x08, ...GDOS_CLOCK, NOP, ...GDOS_DATE, NOP]);
+  const at = 2;
+  for (const [hour, held] of [[15, PM | 0x03], [12, PM | 0x12], [0, 0x12]]) {
+    const r = setGdosClock(prg, [hour, 47, 38]);
+    assert.match(r.out, /clock=1/);
+    assert.equal(r.prg.length, prg.length);
+    const [stock, patched] = [{}, {}];
+    runClock(prg.subarray(at, at + GDOS_CLOCK.length), stock, 0);
+    const tod = runClock(r.prg.subarray(at, at + GDOS_CLOCK.length), patched, 0);
+    assert.deepEqual(tod, [0x00, 0x38, 0x47, held], `${hour}:47:38`);
+    assert.deepEqual(patched, stock);
+    const date = {};
+    runClock(r.prg.subarray(at + GDOS_CLOCK.length + 1, prg.length - 1), date);
+    assert.deepEqual(date, { 0x8516: 26, 0x8517: 10, 0x8518: 21 });
+  }
+});
+
+test('a PRG with only one of the GDOS64 runs is left alone', { skip }, () => {
+  for (const run of [GDOS_CLOCK, GDOS_DATE]) {
+    const prg = Buffer.from([0x01, 0x08, ...run]);
+    const r = setGdosClock(prg, [15, 7, 42]);
+    assert.match(r.out, /clock=0/);
+    assert.equal(r.prg.equals(prg), true);
+  }
+});
+
 test('a boot file without the known start-up code keeps the date and time it has', { skip }, () => {
   withHarness((launch) => {
     const place = 2 + LOAD_ADDRESS - BASIC_START;
-    for (const startUp of [[], [...START_DATE, ...START_CLOCK]]) {
+    for (const startUp of [[], [...START_DATE, ...START_CLOCK.slice(1)]]) {
       const r = launch(standardDisk(undefined, startUp));
       assert.match(r.out, /clock=0/);
       assert.equal(r.prg.subarray(place, place + DRIVER_AT_IN_BODY).equals(bootFile(undefined, startUp).body.subarray(0, DRIVER_AT_IN_BODY)), true);
@@ -421,16 +473,16 @@ test('the GEOS 128 boot image is the boot file with the TR disk driver in place 
   });
 });
 
-test('GEOS 128 starts with the given date and time, whatever X holds', { skip }, () => {
+test('GEOS 128 starts with the given date and time', { skip }, () => {
   withHarness((launch) => {
     const startAt = 2 + GEOS128.startUpAt;
-    for (const [hour, minute, held] of [[0, 5, 0x12], [12, 30, PM | 0x12], [23, 59, PM | 0x11], [15, 7, PM | 0x03]]) {
-      const r = launch(geos128Disk(), [hour, minute], '128');
+    for (const [hour, minute, second, held] of [[0, 5, 0, 0x12], [12, 30, 9, PM | 0x12], [23, 59, 59, PM | 0x11], [15, 7, 30, PM | 0x03]]) {
+      const r = launch(geos128Disk(), [hour, minute, second], '128');
       assert.match(r.out, /clock=1/);
       const memory = {};
-      const tod = runClock(r.prg.subarray(startAt, startAt + START_UP_128.length), { x: 0x5a, memory });
-      assert.deepEqual(tod, [0x00, 0x00, parseInt(String(minute), 16), held], `${hour}:${minute}`);
-      assert.deepEqual(memory, { 0x88c5: 0, ...DATE }, 'the store before the run, then year, month, day');
+      const tod = runClock(r.prg.subarray(startAt, startAt + START_UP_128.length), memory);
+      assert.deepEqual(tod, [second % 10, parseInt(String(second), 16), parseInt(String(minute), 16), held], `${hour}:${minute}:${second}`);
+      assert.deepEqual(memory, { 0x88c5: 0, [CRB]: 0, ...DATE }, 'the store before the run, CRB as GEOS set it, then year, month, day');
     }
   });
 });
@@ -438,7 +490,7 @@ test('GEOS 128 starts with the given date and time, whatever X holds', { skip },
 test('a GEOS 128 boot file without its start-up code keeps the date and time it has', { skip }, () => {
   withHarness((launch) => {
     const startAt = 2 + GEOS128.startUpAt;
-    for (const startUp of [START_UP_128.slice(5), START_UP]) {
+    for (const startUp of [START_UP_128.slice(6), START_UP]) {
       const r = launch(geos128Disk(startUp), [], '128');
       assert.equal(r.status, 0, r.err);
       assert.match(r.out, /clock=0/, 'GEOS 64\'s runs are not GEOS 128\'s');

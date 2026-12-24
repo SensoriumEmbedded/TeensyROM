@@ -119,13 +119,29 @@ FLASHMEM static bool GeosCopyFile(const char *From, const char *To)
 }
 
 // TimeLib's year() and friends run from boot with no sync provider set, so the RTC is read directly
-FLASHMEM static struct GeosDate GeosToday()
+FLASHMEM static struct GeosDate GeosDateIn(uint32_t Seconds)
 {
    int8_t Timezone = SettingGet(stgTimezone);
    tmElements_t Now;
 
-   breakTime(Teensy3Clock.get() + (int16_t)Timezone * 30 * 60, Now);
-   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute };
+   breakTime(Teensy3Clock.get() + Seconds + (int16_t)Timezone * 30 * 60, Now);
+   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second };
+}
+
+FLASHMEM static struct GeosDate GeosToday()
+{
+   return GeosDateIn(0);
+}
+
+// From here to GDOS64's clock code takes 1.2 s, measured on an NTSC C128 in C64 mode, and the RTC is read in whole
+// seconds, which loses half of one on average
+#define GdosSecondsToClockStart 2
+
+FLASHMEM void GdosStartClock(uint8_t *Prg, uint32_t Size)
+{
+   struct GeosDate Now = GeosDateIn(GdosSecondsToClockStart);
+
+   if (Gdos64SetClock(Prg, Size, &Now)) SendMsgPrintfln(PSTR("Set the GDOS64 clock"));
 }
 
 FLASHMEM static bool GeosPatchFile(const struct GeosLauncher *Launcher, const char *Path, char *Error, size_t ErrorSize)
