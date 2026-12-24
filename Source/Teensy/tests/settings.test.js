@@ -45,6 +45,8 @@ function firmwareDefs() {
   return [
     define('MaxPathLength'),
     define('TxMsgMaxSize', swiftlink),
+    ...['eepBMTitleSize', 'eepBMURLSize', 'eepNumBookmarks', 'eepAdBMTitle', 'eepAdBMURL'].map((name) => define(name, swiftlink)),
+    ...['eepLayoutVer', 'eepSettingsVer', 'eepMagicNum'].map((name) => define(name)),
     enumeration('InternalEEPROMmap'),
     enumeration('PokeColors'),
   ].join('\n');
@@ -277,6 +279,117 @@ test('the registers hold the bytes as they are stored', { skip }, () => {
   for (const { key, mirror, address } of catalog('TR+').filter((setting) => setting.mirror)) {
     assert.deepEqual(run('TR+', `poke ${address} ${0x5a}`, 'load', `reg ${mirror}`), [String(0x5a)], key);
   }
+});
+
+const settingsVersion = Number(firmwareDefs().match(/eepSettingsVer\s+(\w+)/)[1]);
+const LAYOUT = 0xfeed;
+const magic = (settings, layout = LAYOUT) => (layout * 0x10000 + settings).toString(16);
+const CURRENT_MAGIC = magic(settingsVersion);
+const MAGIC_BYTES = [0, 1, 2, 3].map((address) => `eeprom ${address}`);
+const storedMagic = (bytes) => bytes.reduceRight((value, byte) => value * 256 + Number(byte), 0).toString(16);
+const SPECIAL_IO = 6;
+
+// special_io by its stored number, as each eepSettingsVer had it. A new handler may follow the last
+// one; any other change of a number needs a new eepSettingsVer, with a row here and in SettingsVersions.
+const SPECIAL_IO_NUMBERS = {
+  0x6415: {
+    TR: ['none', 'swiftlink', 'midi_datel', 'midi_sequential', 'midi_passport', 'midi_namesoft', 'debug', 'georam', 'usb_mouse'],
+    'TR+': ['none', 'swiftlink', 'midi_datel', 'midi_sequential', 'midi_passport', 'midi_namesoft', 'reu', 'kernal_replace', 'debug',
+      'reu_usb', 'georam', 'usb_mouse'],
+  },
+  0x6416: {
+    TR: ['none', 'swiftlink', 'swiftlink_noweb', 'midi_datel', 'midi_sequential', 'midi_passport', 'midi_namesoft', 'debug', 'georam',
+      'usb_mouse', 'usb_keyboard'],
+    'TR+': ['none', 'swiftlink', 'swiftlink_noweb', 'midi_datel', 'midi_sequential', 'midi_passport', 'midi_namesoft', 'reu',
+      'kernal_replace', 'debug', 'reu_usb', 'georam', 'usb_mouse', 'usb_keyboard'],
+  },
+};
+
+for (const board of Object.keys(BOARDS)) {
+  const specialIONumbers = () => new Map(catalog(board).find(({ key }) => key === 'special_io').choices.map(({ key, value }) => [key, value]));
+
+  test(`${board}: a Special IO number changes only with eepSettingsVer`, { skip }, () => {
+    const pinned = SPECIAL_IO_NUMBERS[settingsVersion]?.[board];
+    assert.ok(pinned, `no SPECIAL_IO_NUMBERS row for 0x${settingsVersion.toString(16)}`);
+    const numbers = specialIONumbers();
+    assert.deepEqual(pinned.map((key) => numbers.get(key)), pinned.map((_, number) => number));
+  });
+
+  for (const [version, names] of Object.entries(SPECIAL_IO_NUMBERS)) {
+    test(`${board}: settings version 0x${Number(version).toString(16)} keeps the Special IO that was chosen`, { skip }, () => {
+      const numbers = specialIONumbers();
+      for (const [stored, key] of names[board].entries()) {
+        assert.deepEqual(
+          run(board, `poke ${SPECIAL_IO} ${stored}`, `magic ${magic(Number(version))}`, 'upgrade', `eeprom ${SPECIAL_IO}`),
+          ['kept', String(numbers.get(key))],
+          key,
+        );
+      }
+    });
+  }
+}
+
+test('an update from 0x6415 keeps every other byte', { skip }, () => {
+  const others = Array.from({ length: 4284 }, (_, address) => address).filter((address) => address >= 4 && address !== SPECIAL_IO);
+  const readAll = others.map((address) => `eeprom ${address}`);
+  const pokes = others.filter((address) => address < 163 || address >= 1663).map((address) => `poke ${address} ${(address * 7) & 0xff}`);
+  const bookmarks = [0, 1, 2, 3, 4].map((num) => `text ${163 + 300 * num + 75} http://example.com:80/${num}`);
+  const setUp = [...pokes, ...bookmarks, 'magic feed6415'];
+  const [result, ...after] = run('TR+', ...setUp, 'upgrade', ...readAll, ...MAGIC_BYTES);
+  assert.equal(result, 'kept');
+  assert.deepEqual(after.slice(0, -4), run('TR+', ...setUp, ...readAll));
+  assert.equal(storedMagic(after.slice(-4)), CURRENT_MAGIC);
+});
+
+test('an update from 0x6415 moves FrogFind bookmarks to the address that answers, and leaves other sites alone', { skip }, () => {
+  const moved = {
+    'http://www.frogfind.com/read.php?a=http://legiblenews.com/': 'http://frogfind.com/read?a=http://legiblenews.com/',
+    'http://frogfind.de/read.php?lg=en-us&a=http://legiblenews.com/': 'http://frogfind.com/read?a=http://legiblenews.com/',
+    'http://frogfind.de:80/read.php?lg=en-us&a=http%3a//site.org/read.php%3fid%3d1': 'http://frogfind.com:80/read?a=http%3a//site.org/read.php%3fid%3d1',
+    'http://FrogFind.de:80/?lg=en-us&q=c64': 'http://frogfind.com:80/?q=c64',
+    'http://www.frogfind.com:80/?q=c64': 'http://frogfind.com:80/?q=c64',
+    'http://frogfind.de/read.php?lg=en-us&a=http://www.cbc.ca/lite/news': 'http://frogfind.com/read?a=http://www.cbc.ca/lite/news',
+    'http://frogfind.de/read.php?lg=en-us&a=http%3a//www.cbc.ca/lite/news': 'http://frogfind.com/read?a=http%3a//www.cbc.ca/lite/news',
+    'http://frogfind.com:80/read?a=http://site.org/read.php?lg=en-us&id=1': 'http://frogfind.com:80/read?a=http://site.org/read.php?lg=en-us&id=1',
+    'http://www.frogfind.de': 'http://frogfind.com',
+    'http://frogfind.de.site.org/read.php?a=1': 'http://frogfind.de.site.org/read.php?a=1',
+    'http://site.org:80/read.php?a=http://frogfind.de/read.php?lg=en-us&a=1': 'http://site.org:80/read.php?a=http://frogfind.de/read.php?lg=en-us&a=1',
+  };
+  const lastBookmarkURL = 163 + 300 * 4 + 75;
+  for (const [before, after] of Object.entries(moved)) {
+    assert.deepEqual(run('TR+', `text ${lastBookmarkURL} ${before}`, 'magic feed6415', 'upgrade', `readtext ${lastBookmarkURL}`), ['kept', after]);
+  }
+});
+
+test('an update from 0x6415 leaves a FrogFind bookmark that would outgrow its space, and the title after it', { skip }, () => {
+  const [firstURL, secondTitle] = [163 + 75, 163 + 300];
+  const longest = 'http://frogfind.de:80/?q='.padEnd(224, 'x');
+  assert.deepEqual(
+    run('TR+', `text ${firstURL} ${longest}`, `text ${secondTitle} Next`, 'magic feed6415', 'upgrade', `readtext ${firstURL}`, `readtext ${secondTitle}`),
+    ['kept', longest, 'Next'],
+  );
+});
+
+test('settings of an unknown, newer or blank version, or another layout, are not kept and nothing is written', { skip }, () => {
+  for (const stored of ['ffffffff', magic(0x6414), magic(settingsVersion + 1), magic(0x6415, LAYOUT + 1), magic(settingsVersion, LAYOUT - 1)]) {
+    const [result, ...bytes] = run('TR+', `poke ${SPECIAL_IO} 5`, `magic ${stored}`, 'upgrade', `eeprom ${SPECIAL_IO}`, ...MAGIC_BYTES);
+    assert.deepEqual([result, bytes[0], storedMagic(bytes.slice(1))], ['reset', '5', stored]);
+  }
+});
+
+test('losing power during an update never applies a step twice', { skip }, () => {
+  const [OLD, NEW] = ['2', '3'];   // midi_datel in 0x6415 and in 0x6416
+  const outcomes = new Set();
+  let writes = 0;
+  for (let finished = false; !finished; writes++) {
+    const [, ...magicBytes] = run('TR+', `poke ${SPECIAL_IO} ${OLD}`, 'magic feed6415', `cutpower ${writes}`, 'upgrade', ...MAGIC_BYTES);
+    finished = storedMagic(magicBytes) === CURRENT_MAGIC;
+    const [, result, stored] = run('TR+', `poke ${SPECIAL_IO} ${OLD}`, 'magic feed6415', `cutpower ${writes}`, 'upgrade', 'power', 'upgrade',
+      `eeprom ${SPECIAL_IO}`);
+    if (result === 'kept') assert.equal(stored, NEW, `power lost after ${writes} writes`);
+    outcomes.add(result);
+  }
+  assert.deepEqual([...outcomes].sort(), ['kept', 'reset']);
 });
 
 const TYPE_TEXT = {

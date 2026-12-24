@@ -110,8 +110,10 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        //   field with its @VM1 marker and machine pair, boot indicator:
                                        //   see VMHostABI.h). Changing it stops every installed .TRH.
                                        //   Never 0xffff, which is what blank EEPROM reads as.
-#define eepSettingsVer      0x6416     // MINOR: new defaults, or any other field moved, resized or
-                                       //   redefined. Resets settings; hosts keep running.
+#define eepSettingsVer      0x6416     // MINOR: any other field moved, resized or redefined, or new
+                                       //   defaults everyone should get. Needs a row in
+                                       //   SettingsUpgrade.c, which keeps the settings or resets
+                                       //   them; hosts keep running.
                                        // Tell the extension host authors before a release that
                                        //   changes either version.
                                        // 01: 6/22/23  net settings added
@@ -137,7 +139,7 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
 #define eepMagicNum         (((uint32_t)eepLayoutVer << 16) | eepSettingsVer)
 enum InternalEEPROMmap
 {
-   eepAdMagicNum      =    0, // (4:uint32_t)   Mismatch indicates internal EEPROM needs initialization. LAYOUT FIELD: moving it needs a new eepLayoutVer
+   eepAdMagicNum      =    0, // (4:uint32_t)   Mismatch: the main image upgrades or resets the settings. LAYOUT FIELD: moving it needs a new eepLayoutVer
    eepAdPwrUpDefaults =    4, // (1:uint8_t)    power up default reg, see bit mask defs RegPowerUpDefaultMasks
    eepAdTimezone      =    5, // (1:int8_t)     signed char for timezone: UTC +14/-12 
    eepAdNextIOHndlr   =    6, // (1:uint8_t)    default IO handler to load upon TR exit

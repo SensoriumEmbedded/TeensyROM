@@ -52,6 +52,7 @@
 #include "Settings/Settings.h"
 #include "MinimalBoot/Common/IOHandlers.h"
 #include "Settings/Settings.c"
+#include "Settings/SettingsUpgrade.c"
 #include "MinimalBoot/Common/MachineDetect.h"
 
 uint8_t RAM_Image[RAM_ImageSize]; //Main RAM1 file storage buffer
@@ -174,9 +175,7 @@ void setup()
    
    myusbHost.begin(); // Start USBHost_t36, HUB(s) and USB devices.
 
-   uint32_t MagNumRead;
-   EEPROM.get(eepAdMagicNum, MagNumRead);
-   if (MagNumRead != eepMagicNum) SetEEPDefaults();
+   if (!SettingsUpgrade()) SetEEPDefaults();
 
    IO1 = (uint8_t*)calloc(IO1Size, sizeof(uint8_t)); //allocate IO1 space and init to 0
    IO1[rwRegStatus]        = rsReady;

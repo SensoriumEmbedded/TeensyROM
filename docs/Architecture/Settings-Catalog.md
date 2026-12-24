@@ -10,10 +10,27 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 ## Adding a setting
 
-1. Place it in EEPROM: free bits of a `eepAdPwrUpDefaults` byte, or new bytes from the unused area in `InternalEEPROMmap`. Both hold zero on boards already in use, so zero has to mean the default, with `sfZeroIsDefault` if the default is not zero; otherwise the EEPROM version must change (see the version comment in `Common_Defs.h`).
+1. Place it in EEPROM: free bits of a `eepAdPwrUpDefaults` byte, or new bytes from the unused area in `InternalEEPROMmap`. Both hold zero on boards already in use, so zero has to mean the default, with `sfZeroIsDefault` if the default is not zero; otherwise the settings version must change (see below).
 2. Add its id to `SettingId` and its entry to `SettingDefs[]`, in the same position. A text default goes in `SettingTextDefaults[]`.
 3. If the C64 edits it through a new register, add that register to the group in `IO1Hndlr_TeensyROM()` that requests `rsWriteEEPROM`.
 4. Run `UPDATE_SETTINGS_CATALOG=1 node --test Source/Teensy/tests/settings.test.js` to update the list below, then `npm test`.
+
+## Changing the settings version
+
+`eepSettingsVer` in `Common_Defs.h` says what the stored bytes mean. The main image compares it with the stored version at every start, in `SettingsUpgrade()`:
+
+| Stored version | Settings |
+|---|---|
+| The firmware's own | kept as they are |
+| An older one, with an upgrade function for every version since | upgraded and kept |
+| An older one the table doesn't list, or with a `NULL` on the way | reset to the defaults |
+| A newer one (after a downgrade), a blank EEPROM, or another `eepLayoutVer` | reset to the defaults |
+
+A new version is needed when a stored byte moves, changes size or changes meaning, which includes a renumbered `enumIOHandlers` entry. A new setting whose zero means the default doesn't need one, nor does a handler added after the last selectable one.
+
+Each version has a row in `SettingsVersions[]` in `SettingsUpgrade.c`, and the firmware doesn't build without the newest. The row names the function that turns the version before's settings into the new ones, or `NULL` if they can't be kept. Write the function whenever the old bytes still say what the user chose; `NULL` resets every user's settings, their network setup included. Numbers in an upgrade function are the ones the old version stored, never the enum's names, which may move again.
+
+If the Special IO numbers change, add the new version's list to `SPECIAL_IO_NUMBERS` in `settings.test.js`.
 
 ## Keys
 
