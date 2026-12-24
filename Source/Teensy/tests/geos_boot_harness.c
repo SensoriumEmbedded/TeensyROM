@@ -4,7 +4,8 @@
 // HOUR:MINUTE (15:07 if not given), and writes both. Prints "changed=<0|1> clock=<0|1> mouse=<0|1>", the last whether
 // the TR mouse driver on the disk was brought up to date, and for GEOS 128
 // " boot=<offset>,<size>" where BOOT's image lies in OUT; exits 1 with the refusal on stderr. REGS_PAGE (hex) is the
-// block device's page the GEOS 128 boot ROM is built for, beside GeoRAM if not set.
+// block device's page the GEOS 128 boot ROM is built for, beside GeoRAM if not set. ORIGINAL is the disk IN.d81 was
+// copied from.
 #include <stdlib.h>
 
 #include "../GEOS/GeosTargets.h"
@@ -12,7 +13,7 @@
 #define MAX_IMAGE 822400
 #define MAX_PRG   (128 * 1024)
 
-static uint8_t Image[MAX_IMAGE + 1], Prg[MAX_PRG];
+static uint8_t Image[MAX_IMAGE + 1], OriginalImage[MAX_IMAGE + 1], Prg[MAX_PRG];
 static size_t Size;
 
 // Like the SD card's file, a block past the image's end can be neither read nor written
@@ -33,10 +34,10 @@ static bool WriteBlock(void *Context, uint32_t Offset, const uint8_t *Block)
 int main(int argc, char **argv)
 {
    struct GeosDate Now = { 26, 10, 21, 15, 7 };
-   static struct GeosDisk Disk;
+   static struct GeosDisk Disk, Original;
    uint32_t Length, BootSize = 0;
    const uint8_t *Boot = NULL;
-   const char *RegsPage = getenv("REGS_PAGE");
+   const char *RegsPage = getenv("REGS_PAGE"), *OriginalPath = getenv("ORIGINAL");
    bool Is128, Changed, Refreshed, ClockSet, Built;
    FILE *File;
 
@@ -55,7 +56,16 @@ int main(int argc, char **argv)
    Disk.Read = ReadBlock;
    Disk.Write = WriteBlock;
    GeosDiskOpen(&Disk, Size);
-   Built = GeosRefreshDriver(&Disk, &Refreshed) && GeosPrepareConfigure(&Disk, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
+   if (OriginalPath)
+   {
+      if (!(File = fopen(OriginalPath, "rb"))) return 2;
+      Original.Target = Disk.Target;
+      Original.Context = OriginalImage;
+      Original.Read = ReadBlock;
+      GeosDiskOpen(&Original, fread(OriginalImage, 1, sizeof OriginalImage, File));
+      fclose(File);
+   }
+   Built = GeosRefreshDriver(&Disk, &Refreshed) && GeosPrepareConfigure(&Disk, OriginalPath ? &Original : NULL, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
                                      Prg, sizeof Prg, &Boot, &BootSize, &ClockSet)
                  : GeosBuildBootPrg(&Disk, &Now, Prg, sizeof Prg, &Length, &ClockSet));
    if (!Built)

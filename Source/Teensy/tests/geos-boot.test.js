@@ -141,6 +141,10 @@ function bootFile(driver = stockDriver(), startUp = [], layout = GEOS64) {
   return { file, body };
 }
 
+const BAM_ENTRY = 6;
+const TRACKS_PER_SIDE = TRACKS / 2;
+const bamEntry = (track) => offsetOf(DIR_TRACK, 1 + Math.floor((track - 1) / TRACKS_PER_SIDE)) + 0x10 + BAM_ENTRY * ((track - 1) % TRACKS_PER_SIDE);
+
 class Disk {
   constructor() {
     this.image = Buffer.alloc(TRACKS * SECTORS_PER_TRACK * SECTOR);
@@ -151,6 +155,14 @@ class Disk {
     this.image[header + 1] = FIRST_DIR_SECTOR;
     this.slotsPerSector = SECTOR / DIR_SLOT;
     this.image[offsetOf(DIR_TRACK, FIRST_DIR_SECTOR) + 1] = 0xff;
+    for (let track = 1; track <= TRACKS; track++) {
+      if (track !== DIR_TRACK) this.image.fill(0xff, bamEntry(track), bamEntry(track) + BAM_ENTRY).writeUInt8(SECTORS_PER_TRACK, bamEntry(track));
+    }
+  }
+
+  allocate(track, sector) {
+    this.image[bamEntry(track)]--;
+    this.image[bamEntry(track) + 1 + (sector >> 3)] &= ~(1 << (sector & 7));
   }
 
   addFile(name, data, geosType = 0) {
@@ -194,6 +206,7 @@ class Disk {
       this.image[o] = last ? 0 : FIRST_FILE_TRACK + Math.floor(next / SECTORS_PER_TRACK);
       this.image[o + 1] = last ? chunk.length + 1 : next % SECTORS_PER_TRACK;
       chunk.copy(this.image, o + 2);
+      this.allocate(track, n % SECTORS_PER_TRACK);
     });
     return { track: FIRST_FILE_TRACK + Math.floor(sectors[0] / SECTORS_PER_TRACK), sector: sectors[0] % SECTORS_PER_TRACK };
   }
@@ -236,7 +249,7 @@ function withHarness(body) {
       // the boot file as the disk holds it, load address first, and the ROM in front of it
       return { ...r, prg: out.subarray(at - 2), rom: out.subarray(0, at - 2), boot: out.subarray(at), image };
     };
-    body(launch);
+    body(launch, dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -511,20 +524,27 @@ test('the GEOS 128 boot ROM reaches the block device on the page the launch puts
   });
 });
 
-// CONFIGURE as the stock disks have it: record 0 its code from $0406, with the drive-type probe in it, and record 4
-// the 1581 driver it installs for drive A, shorter than the driver area
-const STOCK_PROBE = [0xa9, 0xe5, 0x85, 0x03, 0xa9, 0x80, 0x85, 0x02, 0x20, 0x1e, 0x0c];
-const TR_PROBE = [0xa9, 0x00, 0xae, 0x89, 0x84, 0xe0, 0x08, 0xd0, 0x02, 0xa9, 0x03, 0x60];
-const PROBE_AT = { 64: 0x0c33 - 0x0406, 128: 0x0b7f - 0x0406 };
+// CONFIGURE as the stock disks have it: record 0 its code from $0406, and records 2 to 5 the drivers, 4 the 1581's,
+// shorter than the driver area
+const CONFIGURE_HEADER = path.join(FIRMWARE_ROOT, 'GEOS/TRConfigure.h');
+const OLD_PROBE = [0xa9, 0x00, 0xae, 0x89, 0x84, 0xe0, 0x08, 0xd0, 0x02, 0xa9, 0x03, 0x60];
+const RUNS = Object.fromEntries(['64', '128'].map((version) => {
+  const bytes = arrayIn(CONFIGURE_HEADER);
+  const rows = fs.readFileSync(CONFIGURE_HEADER, 'utf8').matchAll(new RegExp(`\\{ (0x[0-9a-f]+), sizeof (Geos${version}[A-Z][a-z]+),`, 'g'));
+  return [version, [...rows].map(([, at, name]) => ({ at: parseInt(at, 16), code: bytes(name), stock: bytes(`${name}Stock`) }))];
+}));
 const RECORD_0_SIZE = 3504;
 const RECORD_4_SIZE = { 64: 3179, 128: 2997 };
-const PROBE_RECORD = 0;
+const CODE_RECORD = 0;
 const DRIVER_RECORD = 4;
+const TR_RECORD = 6;
+const SLOT_BLOCKS = 30;
+const BYTES_PER_BLOCK = SECTOR - 2;
 
-function configure(version, { probes = [PROBE_AT[version]], driver } = {}) {
+function configure(version, { without = -1, driver } = {}) {
   const code = Buffer.alloc(RECORD_0_SIZE);
   for (let i = 0; i < code.length; i++) code[i] = (i * 7 + 3) & 0xff;
-  for (const at of probes) Buffer.from(STOCK_PROBE).copy(code, at);
+  RUNS[version].forEach(({ at, stock }, i) => i !== without && Buffer.from(stock).copy(code, at));
   const stock = (version === '128' ? stockDriver128() : stockDriver()).subarray(0, RECORD_4_SIZE[version]);
   return [code, ...[1, 2, 3].map((n) => Buffer.alloc(300 * n, n)), driver ?? stock, Buffer.alloc(1782, 5)];
 }
@@ -533,8 +553,53 @@ const STOCK_CONFIGURE = { 64: 'CONFIGURE', 128: '128 CONFIGURE' };
 const diskFor = (version) => (version === '128' ? geos128Disk() : standardDisk());
 const bootDriver = (version, r) => r.prg.subarray(version === '128' ? 2 + GEOS128.driverAt : 2 + LOAD_ADDRESS - BASIC_START + DRIVER_AT_IN_BODY);
 
+function setUpCode(version, code) {
+  const wanted = Buffer.from(code);
+  for (const run of RUNS[version]) Buffer.from(run.code).copy(wanted, run.at);
+  return wanted;
+}
+
+function indexOf(disk, slot, image = disk.image) {
+  return offsetOf(image[slot + SLOT_FIRST], image[slot + SLOT_FIRST + 1]);
+}
+
+function chainSectors(image, track, sector) {
+  const at = [];
+  while (track) {
+    at.push(offsetOf(track, sector));
+    [track, sector] = [image[at.at(-1)], image[at.at(-1) + 1]];
+  }
+  return at;
+}
+
+function overwriteRecord(disk, slot, i, data, image) {
+  const entry = indexOf(disk, slot, image) + 2 + 2 * i;
+  chainSectors(image, image[entry], image[entry + 1]).forEach((at, n) => {
+    data.subarray(n * BYTES_PER_BLOCK, (n + 1) * BYTES_PER_BLOCK).copy(image, at + 2);
+  });
+}
+
+// What firmware 0.9.1 left: its probe in record 0, and its driver over record 4
+function oldSetUp(version) {
+  const original = diskFor(version);
+  const records = configure(version);
+  const slot = original.addVlir(STOCK_CONFIGURE[version], records, AUTO_EXEC);
+  return { original, records, slot, copyFrom(trDriver) {
+    const image = Buffer.from(original.image);
+    const code = Buffer.from(records[CODE_RECORD]);
+    Buffer.from(OLD_PROBE).copy(code, RUNS[version][0].at);
+    overwriteRecord(original, slot, CODE_RECORD, code, image);
+    overwriteRecord(original, slot, DRIVER_RECORD, trDriver, image);
+    return image;
+  } };
+}
+
+function fillDisk(image) {
+  for (let track = 1; track <= TRACKS; track++) image.fill(0, bamEntry(track), bamEntry(track) + BAM_ENTRY);
+}
+
 for (const version of ['64', '128']) {
-  test(`GEOS ${version}: the stock CONFIGURE is set up to find the TR's drive and runs, installing the TR's driver for drive A`, { skip }, () => {
+  test(`GEOS ${version}: the stock CONFIGURE runs, with the TR's driver beside the stock 1581's`, { skip }, () => {
     withHarness((launch) => {
       const disk = diskFor(version);
       const records = configure(version);
@@ -544,14 +609,16 @@ for (const version of ['64', '128']) {
       assert.equal(first.status, 0, first.err);
       assert.match(first.out, /changed=1/);
       assert.equal(first.image[slot + SLOT_GEOS_TYPE], AUTO_EXEC);
-      const code = disk.record(slot, PROBE_RECORD, first.image);
-      const probe = Buffer.from(records[PROBE_RECORD]);
-      Buffer.from(TR_PROBE).copy(probe, PROBE_AT[version]);
-      assert.equal(code.equals(probe), true, 'the probe answers for the TR, and nothing else in record 0 changes');
-      const driver = disk.record(slot, DRIVER_RECORD, first.image);
+      assert.equal(disk.record(slot, CODE_RECORD, first.image).equals(setUpCode(version, records[CODE_RECORD])), true, 'only the TR runs of code change');
+      for (const i of [1, 2, 3, 4, 5]) assert.equal(disk.record(slot, i, first.image).equals(records[i]), true, `record ${i}`);
+      const driver = disk.record(slot, TR_RECORD, first.image);
       assert.equal(driver.length, RECORD_4_SIZE[version]);
       assert.equal(driver.equals(bootDriver(version, first).subarray(0, driver.length)), true, 'the TR transport, as the boot image has it');
-      for (const i of [1, 2, 3, 5]) assert.equal(disk.record(slot, i, first.image).equals(records[i]), true, `record ${i}`);
+
+      const entry = indexOf(disk, slot, first.image) + 2 + 2 * TR_RECORD;
+      const added = chainSectors(first.image, first.image[entry], first.image[entry + 1]);
+      for (const at of added) assert.equal(disk.image.subarray(at, at + SECTOR).every((b) => b === 0), true, 'took free sectors');
+      assert.equal(first.image.readUInt16LE(slot + SLOT_BLOCKS), disk.image.readUInt16LE(slot + SLOT_BLOCKS) + added.length);
 
       const again = launch({ image: first.image }, [], version);
       assert.match(again.out, /changed=0/);
@@ -559,83 +626,126 @@ for (const version of ['64', '128']) {
     });
   });
 
-  test(`GEOS ${version}: a copy whose stock CONFIGURE was put aside gets it set up and running again`, { skip }, () => {
+  test(`GEOS ${version}: a copy from firmware 0.9.1 gets the stock 1581 driver back from the original disk`, { skip }, () => {
+    withHarness((launch, dir) => {
+      const { original, records, slot, copyFrom } = oldSetUp(version);
+      const fresh = launch(original, [], version);
+      const image = copyFrom(bootDriver(version, fresh).subarray(0, RECORD_4_SIZE[version]));
+      const file = path.join(dir, 'original.d81');
+      fs.writeFileSync(file, original.image);
+
+      const alone = launch({ image }, [], version);
+      assert.equal(alone.status, 0, alone.err);
+      assert.equal(alone.image.equals(image), true, 'without the original it is left as it was');
+      assert.equal(alone.image[slot + SLOT_GEOS_TYPE], AUTO_EXEC, 'and still runs');
+
+      const renamed = path.join(dir, 'renamed.d81');
+      fs.writeFileSync(renamed, image);
+      assert.equal(launch({ image }, [], version, { ORIGINAL: renamed }).image.equals(image), true, 'an original that is itself such a copy has no stock driver to give');
+
+      const another = diskFor(version);
+      another.addVlir(STOCK_CONFIGURE[version], configure(version, { driver: stockDriver().subarray(0, RECORD_4_SIZE[version] - 1) }), AUTO_EXEC);
+      const replaced = path.join(dir, 'replaced.d81');
+      fs.writeFileSync(replaced, another.image);
+      assert.equal(launch({ image }, [], version, { ORIGINAL: replaced }).image.equals(image), true, 'nor has an original whose 1581 driver is not the one this copy had');
+
+      const upgraded = launch({ image }, [], version, { ORIGINAL: file });
+      assert.equal(upgraded.status, 0, upgraded.err);
+      for (const i of [0, 1, 2, 3, 4, 5, 6]) {
+        assert.equal(original.record(slot, i, upgraded.image).equals(original.record(slot, i, fresh.image)), true, `record ${i} as in a new copy`);
+      }
+
+      const full = Buffer.from(image);
+      fillDisk(full);
+      const kept = launch({ image: full }, [], version, { ORIGINAL: file });
+      assert.equal(kept.status, 0, kept.err);
+      assert.equal(kept.image.equals(full), true, 'with no room for the driver it is left as it was');
+
+      const cut = Buffer.from(image);
+      overwriteRecord(original, slot, CODE_RECORD, records[CODE_RECORD], cut);
+      const healed = launch({ image: cut }, [], version, { ORIGINAL: file });
+      assert.equal(healed.image.equals(upgraded.image), true, 'one whose set-up was cut short is finished');
+    });
+  });
+
+  test(`GEOS ${version}: a copy's older TR disk driver is replaced in place by the firmware's`, { skip }, () => {
     withHarness((launch) => {
       const disk = diskFor(version);
-      const slot = disk.addVlir(STOCK_CONFIGURE[version], configure(version), SYSTEM_FILE);
+      const slot = disk.addVlir(STOCK_CONFIGURE[version], configure(version), AUTO_EXEC);
+      const first = launch(disk, [], version);
+      const old = Buffer.from(first.image);
+      const older = Buffer.from(disk.record(slot, TR_RECORD, old));
+      older[TURBO_START - DRIVER_AREA + 0x20] ^= 0xff;
+      overwriteRecord(disk, slot, TR_RECORD, older, old);
+      const r = launch({ image: old }, [], version);
+      assert.match(r.out, /changed=1/);
+      assert.equal(r.image.equals(first.image), true);
+    });
+  });
+
+  test(`GEOS ${version}: a stock CONFIGURE that was put aside runs again, and one with no room for the driver is put aside`, { skip }, () => {
+    withHarness((launch) => {
+      const disk = diskFor(version);
+      const records = configure(version);
+      const slot = disk.addVlir(STOCK_CONFIGURE[version], records, SYSTEM_FILE);
       const r = launch(disk, [], version);
       assert.equal(r.status, 0, r.err);
       assert.equal(r.image[slot + SLOT_GEOS_TYPE], AUTO_EXEC);
-      assert.equal(disk.record(slot, PROBE_RECORD, r.image).subarray(PROBE_AT[version], PROBE_AT[version] + TR_PROBE.length).equals(Buffer.from(TR_PROBE)), true);
+
+      const full = Buffer.from(disk.image);
+      full[slot + SLOT_GEOS_TYPE] = AUTO_EXEC;
+      fillDisk(full);
+      const aside = launch({ image: full }, [], version);
+      assert.equal(aside.status, 0, aside.err);
+      full[slot + SLOT_GEOS_TYPE] = SYSTEM_FILE;
+      assert.equal(aside.image.equals(full), true, 'nothing but its type changes');
     });
   });
 
   test(`GEOS ${version}: a CONFIGURE that is not the stock one, or not as the stock one is laid out, is put aside untouched`, { skip }, () => {
     withHarness((launch) => {
-      const disk = diskFor(version);
       const other = version === '128' ? '64' : '128';
+      const stock = configure(version);
       const shortDriver = (version === '128' ? stockDriver128() : stockDriver()).subarray(0, READ_BLOCK - DRIVER_AREA - 1);
-      const notADriver = Buffer.from(configure(version)[DRIVER_RECORD]);
+      const notADriver = Buffer.from(stock[DRIVER_RECORD]);
       notADriver[TYPE_BYTE] = 0;
-      const odd = [
-        ['the other version', STOCK_CONFIGURE[other], configure(version)],
-        ['another configuration program', 'CONFIG 2.0r', configure(version)],
-        ['no probe', STOCK_CONFIGURE[version], configure(version, { probes: [] })],
-        ['the probe twice', STOCK_CONFIGURE[version], configure(version, { probes: [PROBE_AT[version], 0x100] })],
-        ['record 4 not a driver', STOCK_CONFIGURE[version], configure(version, { driver: notADriver })],
-        ['record 4 ending before ReadBlock', STOCK_CONFIGURE[version], configure(version, { driver: shortDriver })],
-      ].map(([why, name, records]) => ({ why, records, slot: disk.addVlir(name, records, AUTO_EXEC) }));
-      const r = launch(disk, [], version);
-      assert.equal(r.status, 0, r.err);
-      for (const { why, records, slot } of odd) {
-        assert.equal(r.image[slot + SLOT_GEOS_TYPE], SYSTEM_FILE, why);
-        records.forEach((data, i) => assert.equal(disk.record(slot, i, r.image).equals(data), true, `${why}: record ${i}`));
-      }
-
-      const plain = diskFor(version);
-      const sequential = plain.addFile(STOCK_CONFIGURE[version], configure(version)[PROBE_RECORD], AUTO_EXEC);
-      assert.equal(launch(plain, [], version).image[sequential + SLOT_GEOS_TYPE], SYSTEM_FILE, 'a sequential file');
-
-      const more = diskFor(version);
-      const pinned = Buffer.from(configure(version)[DRIVER_RECORD]);
+      const pinned = Buffer.from(stock[DRIVER_RECORD]);
       pinned.writeUInt16LE(READ_BLOCK - 1, 2 * 10);
-      const stillOdd = [
-        ['the probe too near the end of record 0 for the TR probe', configure(version, { probes: [RECORD_0_SIZE - STOCK_PROBE.length + 2] })],
-        ['a vector the transport leaves alone pointing into it', configure(version, { driver: pinned })],
-        ['laid out as the stock one but sequential', configure(version)],
-      ].map(([why, records]) => ({ why, records, slot: more.addVlir(STOCK_CONFIGURE[version], records, AUTO_EXEC) }));
-      more.image[stillOdd[2].slot + SLOT_STRUCTURE] = 0;
-      const m = launch(more, [], version);
-      assert.equal(m.status, 0, m.err);
-      for (const { why, records, slot } of stillOdd) {
-        assert.equal(m.image[slot + SLOT_GEOS_TYPE], SYSTEM_FILE, why);
-        records.forEach((data, i) => assert.equal(more.record(slot, i, m.image).equals(data), true, `${why}: record ${i}`));
+      const name = STOCK_CONFIGURE[version];
+      const withCode = (code) => [code, ...stock.slice(1)];
+      const odd = [
+        ['the other version', STOCK_CONFIGURE[other], stock],
+        ['another configuration program', 'CONFIG 2.0r', stock],
+        ...RUNS[version].map((_, i) => [`code run ${i} not the stock one`, name, configure(version, { without: i })]),
+        ['record 0 ending inside the drive detection', name, withCode(stock[CODE_RECORD].subarray(0, RUNS[version][0].at + 20))],
+        ['record 0 far too long', name, withCode(Buffer.concat([stock[CODE_RECORD], Buffer.alloc(100000)]))],
+        ['record 4 not a driver', name, configure(version, { driver: notADriver })],
+        ['record 4 ending before ReadBlock', name, configure(version, { driver: shortDriver })],
+        ['record 4 longer than the driver area', name, configure(version, { driver: Buffer.concat([stockDriver(), Buffer.alloc(9000)]) })],
+        ['a record 6 of its own', name, [...stock, Buffer.alloc(stock[DRIVER_RECORD].length, 6)]],
+        ['a record 6 of its own, a disk driver', name, [...stock, stock[DRIVER_RECORD]]],
+        ['a vector the transport leaves alone pointing into it', name, configure(version, { driver: pinned })],
+      ];
+      for (const [why, called, records] of odd) {
+        const disk = diskFor(version);
+        const slot = disk.addVlir(called, records, AUTO_EXEC);
+        const r = launch(disk, [], version);
+        assert.equal(r.status, 0, `${why}: ${r.err}`);
+        disk.image[slot + SLOT_GEOS_TYPE] = SYSTEM_FILE;
+        assert.equal(r.image.equals(disk.image), true, why);
       }
-    });
-  });
-
-  test(`GEOS ${version}: a set-up cut short after the driver was written is put aside next time`, { skip }, () => {
-    withHarness((launch) => {
-      const disk = diskFor(version);
-      const records = configure(version);
-      const slot = disk.addVlir(STOCK_CONFIGURE[version], records, AUTO_EXEC);
-      const first = launch(disk, [], version);
-      assert.equal(first.status, 0, first.err);
-
-      const cut = { image: Buffer.from(first.image) };
-      const index = offsetOf(cut.image[slot + SLOT_FIRST], cut.image[slot + SLOT_FIRST + 1]);
-      let at = offsetOf(cut.image[index + 2 + 2 * PROBE_RECORD], cut.image[index + 3 + 2 * PROBE_RECORD]);
-      for (let done = 0; ; done += SECTOR - 2) {
-        records[PROBE_RECORD].copy(cut.image, at + 2, done, done + (cut.image[at] ? SECTOR - 2 : cut.image[at + 1] - 1));
-        if (!cut.image[at]) break;
-        at = offsetOf(cut.image[at], cut.image[at + 1]);
+      const emptyRecord = diskFor(version);
+      const emptySlot = emptyRecord.addVlir(name, stock, AUTO_EXEC);
+      emptyRecord.image[indexOf(emptyRecord, emptySlot) + 3 + 2 * TR_RECORD] = 0xff;
+      const left = launch(emptyRecord, [], version);
+      emptyRecord.image[emptySlot + SLOT_GEOS_TYPE] = SYSTEM_FILE;
+      assert.equal(left.image.equals(emptyRecord.image), true, 'an empty record 6 of its own');
+      for (const structure of ['a sequential file', 'laid out as the stock one but sequential']) {
+        const disk = diskFor(version);
+        const slot = structure === 'a sequential file' ? disk.addFile(name, stock[CODE_RECORD], AUTO_EXEC) : disk.addVlir(name, stock, AUTO_EXEC);
+        disk.image[slot + SLOT_STRUCTURE] = 0;
+        assert.equal(launch(disk, [], version).image[slot + SLOT_GEOS_TYPE], SYSTEM_FILE, structure);
       }
-      const driver = disk.record(slot, DRIVER_RECORD, cut.image);
-      const r = launch(cut, [], version);
-      assert.equal(r.status, 0, r.err);
-      assert.equal(r.image[slot + SLOT_GEOS_TYPE], SYSTEM_FILE);
-      assert.equal(disk.record(slot, PROBE_RECORD, r.image).equals(records[PROBE_RECORD]), true);
-      assert.equal(disk.record(slot, DRIVER_RECORD, r.image).equals(driver), true);
     });
   });
 
@@ -645,7 +755,7 @@ for (const version of ['64', '128']) {
       const records = configure(version);
       const slot = disk.addVlir(STOCK_CONFIGURE[version], records, AUTO_EXEC);
       const index = offsetOf(disk.image[slot + SLOT_FIRST], disk.image[slot + SLOT_FIRST + 1]);
-      let at = offsetOf(disk.image[index + 2 + 2 * PROBE_RECORD], disk.image[index + 3 + 2 * PROBE_RECORD]);
+      let at = offsetOf(disk.image[index + 2 + 2 * CODE_RECORD], disk.image[index + 3 + 2 * CODE_RECORD]);
       while (disk.image[at]) at = offsetOf(disk.image[at], disk.image[at + 1]);
       disk.image[at + 1] = 0;
 
