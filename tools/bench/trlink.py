@@ -346,8 +346,8 @@ class Link:
         self.ack('version', timeout)
         return self.text(timeout=timeout, total=total).strip()
 
-    def peek(self, addr, length):
-        self.drain(0.3)
+    def peek(self, addr, length, settle=0.3):
+        self.drain(settle)
         self.wr(to_board(READ_C64_MEM) + to_board(addr) + to_board(length))
         value, text = self.status(6)
         if value is None:
@@ -360,8 +360,8 @@ class Link:
             raise SystemExit(f'read of ${addr:04X}: got {len(data)} of {length} bytes')
         return data
 
-    def poke(self, addr, data):
-        self.drain(0.3)
+    def poke(self, addr, data, settle=0.3):
+        self.drain(settle)
         data = bytes(data)
         self.wr(to_board(WRITE_C64_MEM) + to_board(addr) + to_board(len(data)) + data)
         value, _ = self.status(6)
