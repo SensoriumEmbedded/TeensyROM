@@ -328,6 +328,8 @@ A CRT file sets the mode from its cartridge type when it launches:
   * The TeensyLoader application doesn't check, so take care to load the right file with it
   * Firmware older than 0.4 can't update from SD/USB (0.5.8 for Ethernet); use the TeensyLoader method once
 
+  An update from v0.8 or later keeps your settings. Going back to an older version may reset them to the defaults.
+
   There are multiple ways to update the TeensyROM firmware, choose one of the following:
 
 ### **From SD Card or USB Thumb Drive**
