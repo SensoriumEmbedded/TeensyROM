@@ -55,6 +55,8 @@ struct GeosTarget
    uint8_t ClockRunCount;
    uint16_t ResetKey;      // where the boot file holds the C128's reset key, or 0
    const char *ConfigureName;
+   const struct GeosCodeRun *ConfigureRuns;
+   uint8_t ConfigureRunCount;
 };
 
 struct GeosBootDisk { bool HasDeskTop, HasDriver; };

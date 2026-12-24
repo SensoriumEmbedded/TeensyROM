@@ -18,6 +18,9 @@
 #define GEOS_VLIR            1
 #define GEOS_PROBE_RECORD    0
 #define GEOS_DRIVER_RECORD   4
+#define GEOS_TR_RECORD       6
+#define GEOS_CONFIGURE_CODE_MAX 0x1000
+#define GEOS_INDEX_ENTRY(Record) (2 + 2 * (Record))
 #define GEOS_BASIC_START     0x0801
 #define GEOS_MEMORY_END      0x10000
 #define GEOS_DEVICE_8        8
@@ -41,6 +44,16 @@ struct GeosDiskDriver
    const uint16_t *Relocations;
    uint16_t RelocationCount;
    const uint16_t *Entries;
+};
+
+// Code that goes into CONFIGURE's record 0, and how the stock code it replaces starts
+struct GeosCodeRun
+{
+   uint16_t At;
+   uint8_t Size;
+   const uint8_t *Code;
+   uint8_t StockSize;
+   const uint8_t *Stock;
 };
 
 static uint16_t GeosWord(const uint8_t *At) { return At[0] | At[1] << 8; }
@@ -121,10 +134,8 @@ FLASHMEM static bool GeosReplaceTransport(uint8_t *Driver, const struct GeosDisk
    return true;
 }
 
-// CONFIGURE's drive-type probe, which asks each IEC device what drive it is
-static const uint8_t GeosStockProbe[] PROGMEM = { 0xa9, 0xe5, 0x85, 0x03, 0xa9, 0x80, 0x85, 0x02, 0x20 };
-// What the TR puts over it: drive A, at device 8, is a 1581, and no other drive is there
-static const uint8_t GeosTRProbe[] PROGMEM = { 0xa9, 0x00, 0xae, 0x89, 0x84, 0xe0, 0x08, 0xd0, 0x02, 0xa9, 0x03, 0x60 };
+// What firmware 0.9.1 put over CONFIGURE's drive detection: a 1581 at device 8, and no other drive
+static const uint8_t GeosOldProbe[] PROGMEM = { 0xa9, 0x00, 0xae, 0x89, 0x84, 0xe0, 0x08, 0xd0, 0x02, 0xa9, 0x03, 0x60 };
 
 // Finds Pattern once in Body; NULL when it is absent or ambiguous
 FLASHMEM static uint8_t *GeosFindOnce(uint8_t *Body, uint32_t Length, const uint8_t *Pattern, uint32_t Size)
@@ -205,47 +216,181 @@ static bool GeosNameContains(const uint8_t *Name, const char *Part)
    return false;
 }
 
-// Whether Entry is the target's stock CONFIGURE, set up for the TR now or before: its probe answers what the TR has
-// and the 1581 driver it installs for drive A is the TR's. The driver goes first, so a write cut short leaves the
-// stock probe, and next time the driver no longer looks stock and the file is put aside instead.
-FLASHMEM static bool GeosSetUpConfigure(struct GeosDisk *Disk, const d64_entry_t *Entry, const uint8_t *Slot, uint8_t *Scratch,
-                                        uint32_t Capacity, bool *Ours, bool *Changed)
+// A chain of its own for Data, on sectors GeosSetUpConfigure has made sure are free
+FLASHMEM static bool GeosAddChain(struct GeosDisk *Disk, const uint8_t *Data, uint32_t Length, uint8_t *FirstTrack, uint8_t *FirstSector)
 {
-   const char *Name = Disk->Target->ConfigureName;
-   uint8_t Index[GEOS_SECTOR_SIZE], *Driver, *At;
-   uint8_t ProbeTrack, ProbeSector, DrivenTrack, DrivenSector;
-   uint32_t ProbeLength, DriverLength;
+   uint8_t Block[GEOS_SECTOR_SIZE], Track = *FirstTrack, Sector = *FirstSector, NextTrack, NextSector;
+
+   if (d64_alloc_next(&Disk->Image, &Track, &Sector)) return GeosFailed(Disk, PSTR("the image could not be written"));
+   *FirstTrack = Track;
+   *FirstSector = Sector;
+   for (uint32_t Done = 0; Done < Length; Done += GEOS_DATA_PER_BLOCK, Track = NextTrack, Sector = NextSector)
+   {
+      uint32_t Left = Length - Done, Used = Left < GEOS_DATA_PER_BLOCK ? Left : GEOS_DATA_PER_BLOCK;
+
+      NextTrack = Track;
+      NextSector = Sector;
+      if (Left > Used && d64_alloc_next(&Disk->Image, &NextTrack, &NextSector)) return GeosFailed(Disk, PSTR("the image could not be written"));
+      memset(Block, 0, sizeof Block);
+      Block[0] = Left > Used ? NextTrack : 0;
+      Block[1] = Left > Used ? NextSector : Used + 1;
+      memcpy(Block + 2, Data + Done, Used);
+      if (d64_block_write(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be written"));
+   }
+   return true;
+}
+
+FLASHMEM static bool GeosHolds(const uint8_t *Body, uint32_t Length, uint32_t At, const uint8_t *Bytes, uint32_t Size)
+{
+   return At + Size <= Length && !memcmp(Body + At, Bytes, Size);
+}
+
+// Whether a CONFIGURE's record 0 is the stock one with each run of code either still stock or already the TR's
+FLASHMEM static bool GeosKnowsConfigure(const struct GeosTarget *Target, const uint8_t *Code, uint32_t Length, bool *OldProbe)
+{
+   *OldProbe = GeosHolds(Code, Length, Target->ConfigureRuns[0].At, GeosOldProbe, sizeof GeosOldProbe);
+   for (uint8_t i = 0; i < Target->ConfigureRunCount; i++)
+   {
+      const struct GeosCodeRun *Run = &Target->ConfigureRuns[i];
+      if (Run->At + Run->Size > Length) return false;
+      if (i == 0 && *OldProbe) continue;
+      if (!GeosHolds(Code, Length, Run->At, Run->Stock, Run->StockSize) && !GeosHolds(Code, Length, Run->At, Run->Code, Run->Size)) return false;
+   }
+   return true;
+}
+
+// The TR's driver has one routine for both vectors, where a stock disk drive's has two
+FLASHMEM static bool GeosIsTRDriver(const uint8_t *Driver)
+{
+   return GeosWord(Driver + 2 * VecExitTurbo) == GeosWord(Driver + 2 * VecPurgeTurbo);
+}
+
+// CONFIGURE's record 4, if it holds a disk driver whose code the TR's can go over
+FLASHMEM static bool GeosReadConfigureDriver(struct GeosDisk *Disk, const uint8_t *Index, uint8_t *Out, uint32_t Capacity,
+                                             uint32_t *Length, bool *IsDriver)
+{
+   const uint8_t *First = Index + GEOS_INDEX_ENTRY(GEOS_DRIVER_RECORD);
    uint16_t ReadBlock;
+
+   *IsDriver = false;
+   if (!First[0]) return true;
+   if (!GeosReadChain(Disk, First[0], First[1], Disk->Target->ConfigureName, Out, Capacity, Length)) return false;
+   if (*Length <= GEOS_TYPE_BYTE || *Length > GEOS_DRIVER_SIZE || !GeosIsDriverAt(Out)) return true;
+   ReadBlock = GeosWord(Out + 2 * VecReadBlock);
+   *IsDriver = ReadBlock >= GEOS_DRIVER_AREA && ReadBlock <= GEOS_DRIVER_AREA + *Length;
+   return true;
+}
+
+// The stock 1581 driver from the disk the copy was made from, for a copy that firmware 0.9.1 put the TR's driver over
+FLASHMEM static bool GeosOriginalDriver(struct GeosDisk *Original, uint8_t *Out, uint32_t Length)
+{
+   uint8_t Index[GEOS_SECTOR_SIZE];
+   uint32_t Found;
+   d64_entry_t Entry;
+   bool IsDriver;
+
+   if (!Original || !GeosCheckDisk(Original) || d64_find(&Original->Image, Original->Target->ConfigureName, &Entry) != 1) return false;
+   if (d64_block_read(&Original->Image, Entry.track, Entry.sector, Index)) return false;
+   return GeosReadConfigureDriver(Original, Index, Out, GEOS_DRIVER_SIZE, &Found, &IsDriver) && IsDriver && Found == Length &&
+          !GeosIsTRDriver(Out);
+}
+
+FLASHMEM static bool GeosRewriteIfChanged(struct GeosDisk *Disk, const uint8_t *First, const uint8_t *Now, const uint8_t *Wanted,
+                                          uint32_t Length, bool *Changed)
+{
+   if (!memcmp(Now, Wanted, Length)) return true;
+   *Changed = true;
+   return GeosRewriteChain(Disk, First[0], First[1], Wanted);
+}
+
+// Makes CONFIGURE's record 6 the TR's driver, Wanted, adding the record if there is none. Done stays false, and
+// nothing is written, when the disk has no room or a record 6 that is not the TR's.
+FLASHMEM static bool GeosSetTRRecord(struct GeosDisk *Disk, const d64_entry_t *Entry, uint8_t *Index, uint8_t *Slot,
+                                     const uint8_t *Wanted, uint32_t Length, uint8_t *Scratch, uint32_t Capacity, bool *Changed, bool *Done)
+{
+   uint8_t *First = Index + GEOS_INDEX_ENTRY(GEOS_TR_RECORD);
+   const uint32_t Blocks = (Length + GEOS_DATA_PER_BLOCK - 1) / GEOS_DATA_PER_BLOCK;
+   uint32_t Found;
+   uint16_t FileBlocks;
+   int Free;
+
+   *Done = false;
+   if (First[0])
+   {
+      if (!GeosReadChain(Disk, First[0], First[1], Disk->Target->ConfigureName, Scratch, Capacity, &Found)) return false;
+      if (Found != Length || !GeosIsDriverAt(Scratch) || !GeosIsTRDriver(Scratch)) return true;
+      return *Done = GeosRewriteIfChanged(Disk, First, Scratch, Wanted, Length, Changed);
+   }
+   Free = d64_blocks_allocatable(&Disk->Image);
+   if (Free < 0) return GeosFailed(Disk, PSTR("the image could not be read"));
+   if (First[1] || (uint32_t)Free < Blocks) return true;
+   First[0] = Entry->track;
+   First[1] = Entry->sector;
+   if (!GeosAddChain(Disk, Wanted, Length, &First[0], &First[1])) return false;
+   if (d64_block_write(&Disk->Image, Entry->track, Entry->sector, Index)) return GeosFailed(Disk, PSTR("the image could not be written"));
+   FileBlocks = GeosWord(Slot + SlotBlocks) + Blocks;
+   GeosPutWord(Slot + SlotBlocks, FileBlocks);
+   return *Changed = *Done = true;
+}
+
+// Sets up the target's stock CONFIGURE: record 6 gets the TR's driver, record 4 keeps or gets back the stock 1581
+// driver, and the code in record 0 installs the TR's for the TR's drive alone and asks the bus about the others.
+// Record 0 goes last, so a write cut short leaves code that asks for no record 6. Ours is false for any other
+// CONFIGURE, which stays as it was; one from firmware 0.9.1 that cannot be brought up to date still runs as it did.
+FLASHMEM static bool GeosSetUpConfigure(struct GeosDisk *Disk, struct GeosDisk *Original, const d64_entry_t *Entry, uint8_t *Slot,
+                                        uint8_t *Scratch, uint32_t Capacity, bool *Ours, bool *Changed)
+{
+   const struct GeosTarget *Target = Disk->Target;
+   const char *Name = Target->ConfigureName;
+   uint8_t Index[GEOS_SECTOR_SIZE], *First, *Code, *Wanted, *Stock, *TRDriver, *Driver, *Free;
+   uint32_t CodeLength, DriverLength;
+   bool OldProbe, IsDriver, Done, RunsAsItIs;
 
    *Ours = false;
    if (Slot[SlotStructure] != GEOS_VLIR || strcmp(Entry->name, Name)) return true;
    if (d64_block_read(&Disk->Image, Entry->track, Entry->sector, Index)) return GeosFailed(Disk, PSTR("the image could not be read"));
-   ProbeTrack = Index[2 + 2 * GEOS_PROBE_RECORD];
-   ProbeSector = Index[3 + 2 * GEOS_PROBE_RECORD];
-   DrivenTrack = Index[2 + 2 * GEOS_DRIVER_RECORD];
-   DrivenSector = Index[3 + 2 * GEOS_DRIVER_RECORD];
-   if (!ProbeTrack || !DrivenTrack) return true;
-   if (!GeosReadChain(Disk, ProbeTrack, ProbeSector, Name, Scratch, Capacity, &ProbeLength)) return false;
-   if (GeosFindOnce(Scratch, ProbeLength, GeosTRProbe, sizeof GeosTRProbe)) return *Ours = true;
-   At = GeosFindOnce(Scratch, ProbeLength, GeosStockProbe, sizeof GeosStockProbe);
-   if (!At || At + sizeof GeosTRProbe > Scratch + ProbeLength) return true;
+   First = Index + GEOS_INDEX_ENTRY(GEOS_PROBE_RECORD);
+   if (!First[0]) return true;
+   Code = Scratch;
+   if (!GeosReadChain(Disk, First[0], First[1], Name, Code, Capacity, &CodeLength)) return false;
+   if (CodeLength > GEOS_CONFIGURE_CODE_MAX || !GeosKnowsConfigure(Target, Code, CodeLength, &OldProbe)) return true;
 
-   Driver = Scratch + ProbeLength;
-   if (!GeosReadChain(Disk, DrivenTrack, DrivenSector, Name, Driver, Capacity - ProbeLength, &DriverLength)) return false;
-   if (DriverLength <= GEOS_TYPE_BYTE || !GeosIsDriverAt(Driver)) return true;
-   ReadBlock = GeosWord(Driver + 2 * VecReadBlock);
-   if (ReadBlock < GEOS_DRIVER_AREA || ReadBlock > GEOS_DRIVER_AREA + DriverLength) return true;
-   if (!GeosReplaceTransport(Driver, Disk->Target->DiskDriver)) return true;
-   GeosCopyFromFlash(At, GeosTRProbe, sizeof GeosTRProbe);
-   if (!GeosRewriteChain(Disk, DrivenTrack, DrivenSector, Driver) || !GeosRewriteChain(Disk, ProbeTrack, ProbeSector, Scratch)) return false;
-   *Changed = true;
-   return *Ours = true;
+   Wanted = Code + CodeLength;
+   Stock = Wanted + CodeLength;
+   TRDriver = Stock + GEOS_DRIVER_SIZE;
+   Driver = TRDriver + GEOS_DRIVER_SIZE;
+   Free = Driver + GEOS_DRIVER_SIZE;
+   if (!GeosReadConfigureDriver(Disk, Index, Driver, Capacity - (Driver - Scratch), &DriverLength, &IsDriver)) return false;
+   if (!IsDriver) return true;
+   RunsAsItIs = OldProbe && GeosIsTRDriver(Driver);
+   memcpy(Stock, Driver, DriverLength);
+   if (GeosIsTRDriver(Driver) && !GeosOriginalDriver(Original, Stock, DriverLength))
+   {
+      *Ours = RunsAsItIs;
+      return true;
+   }
+   memcpy(TRDriver, Stock, DriverLength);
+   if (!GeosReplaceTransport(TRDriver, Target->DiskDriver)) return true;
+
+   if (!GeosSetTRRecord(Disk, Entry, Index, Slot, TRDriver, DriverLength, Free, Capacity - (Free - Scratch), Changed, &Done)) return false;
+   if (!Done)
+   {
+      *Ours = RunsAsItIs;
+      return true;
+   }
+   if (!GeosRewriteIfChanged(Disk, Index + GEOS_INDEX_ENTRY(GEOS_DRIVER_RECORD), Driver, Stock, DriverLength, Changed)) return false;
+   memcpy(Wanted, Code, CodeLength);
+   for (uint8_t i = 0; i < Target->ConfigureRunCount; i++)
+   {
+      GeosCopyFromFlash(Wanted + Target->ConfigureRuns[i].At, Target->ConfigureRuns[i].Code, Target->ConfigureRuns[i].Size);
+   }
+   return *Ours = GeosRewriteIfChanged(Disk, First, Code, Wanted, CodeLength, Changed);
 }
 
-// Keeps GEOS's configuration files from probing a drive that is not there: the stock CONFIGURE is set up to find
-// the TR and run, and every other one stops being auto-executed. Scratch holds CONFIGURE's records meanwhile.
-// Returns whether anything changed.
-static inline bool GeosPrepareConfigure(struct GeosDisk *Disk, uint8_t *Scratch, uint32_t Capacity, bool *Changed)
+// Has GEOS's stock CONFIGURE run at start-up, set up for the TR, and every other configuration file stop being
+// auto-executed, since it would look for a disk drive where the TR is. Original is the disk this one was copied
+// from, or NULL. Scratch holds CONFIGURE's records meanwhile.
+static inline bool GeosPrepareConfigure(struct GeosDisk *Disk, struct GeosDisk *Original, uint8_t *Scratch, uint32_t Capacity, bool *Changed)
 {
    d64_dir_t Dir;
    d64_entry_t Entry;
@@ -256,15 +401,15 @@ static inline bool GeosPrepareConfigure(struct GeosDisk *Disk, uint8_t *Scratch,
    if (d64_dir_first(&Disk->Image, &Dir)) return GeosFailed(Disk, PSTR("the image could not be read"));
    while ((Result = d64_dir_next(&Disk->Image, &Dir, &Entry)) > 0)
    {
-      uint8_t *Slot = Dir.buf + Entry.dir_slot * GEOS_DIR_ENTRY_SIZE, Type = Slot[SlotGeosType];
+      uint8_t *Slot = Dir.buf + Entry.dir_slot * GEOS_DIR_ENTRY_SIZE, Type = Slot[SlotGeosType], Before[GEOS_DIR_ENTRY_SIZE];
       bool Ours;
       if (!(Slot[SlotType] & CBM_TYPE_MASK)) continue;
       if (Type != GEOS_AUTO_EXEC && Type != GEOS_SYSTEM_FILE) continue;
       if (!GeosNameContains(Slot + SlotName, GEOS_CONFIG_NAME)) continue;
-      if (!GeosSetUpConfigure(Disk, &Entry, Slot, Scratch, Capacity, &Ours, Changed)) return false;
-      Type = Ours ? GEOS_AUTO_EXEC : GEOS_SYSTEM_FILE;
-      if (Slot[SlotGeosType] == Type) continue;
-      Slot[SlotGeosType] = Type;
+      memcpy(Before, Slot, sizeof Before);
+      if (!GeosSetUpConfigure(Disk, Original, &Entry, Slot, Scratch, Capacity, &Ours, Changed)) return false;
+      Slot[SlotGeosType] = Ours ? GEOS_AUTO_EXEC : GEOS_SYSTEM_FILE;
+      if (!memcmp(Before, Slot, sizeof Before)) continue;
       if (d64_block_write(&Disk->Image, Entry.dir_t, Entry.dir_s, Dir.buf)) return GeosFailed(Disk, PSTR("the image could not be written"));
       *Changed = true;
    }
