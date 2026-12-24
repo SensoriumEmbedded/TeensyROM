@@ -80,7 +80,7 @@ export function header() {
     + '#define PROGMEM\n'
     + '#endif\n\n'
     + `#define GEOS128_BOOT_CHIP_SIZE ${hex4(CHIP_MASK + 1)}\n`
-    + `#define GEOS128_BOOT_PARAMS    ${hex4(labels.loaderRom - ROML)}   // load address, page count, entry: words in ROML\n`
+    + `#define GEOS128_BOOT_PARAMS    ${hex4(labels.loaderRom - ROML)}   // load address, page count, entry, MMU setting: words in ROML\n`
     + `#define GEOS128_BOOT_VECTORS   ${hex4((labels.return - ROMH) & CHIP_MASK)}   // in ROMH\n`
     + cArray('Geos128BootRoml', code)
     + cArray('Geos128BootVectors', vectors)

@@ -125,7 +125,7 @@ FLASHMEM static struct GeosDate GeosToday()
    tmElements_t Now;
 
    breakTime(Teensy3Clock.get() + (int16_t)Timezone * 30 * 60, Now);
-   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute };
+   return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second };
 }
 
 FLASHMEM static bool GeosPatchFile(const struct GeosLauncher *Launcher, const char *Path, char *Error, size_t ErrorSize)
@@ -294,7 +294,7 @@ FLASHMEM static bool GeosStart(const struct GeosLauncher *Launcher, const char *
       return false;
    }
    GeosDiskOn(Launcher, &Image, &Disk);
-   Built = GeosRefreshDriver(&Disk, &Changed) && GeosPrepareConfigure(&Disk, RAM_Image, RAM_ImageSize, &Changed) &&
+   Built = GeosRefreshDriver(&Disk, &Changed) && Launcher->Target.PrepareDisk(&Disk, RAM_Image, RAM_ImageSize, &Changed) &&
            (Launcher->Machine == GeosC128
          ? GeosBuildC128Boot(&Disk, &Now, GeosIOHandler() == IOH_GeoRAM ? GEOS_REGS_BESIDE_GEORAM : GEOS_REGS_BESIDE_REU, RAM_Image, RAM_ImageSize, &Boot, &Length, &ClockSet)
          : GeosBuildBootPrg(&Disk, &Now, RAM_Image, RAM_ImageSize, &Length, &ClockSet));

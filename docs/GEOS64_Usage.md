@@ -20,7 +20,7 @@
   * The TeensyROM finds the boot disk by what is on it, not by its name: the image must hold `DESK TOP` and the boot file `GEOBOOT`.
   * D81 images only: the image with the deskTop and the applications on one disk.
   * Don't end the name in `-TR` (`GEOS-TR.D81`): that name is kept for the copy described below, and is skipped.
-  * Versions that name their deskTop differently (Gateway, Wheels) are not found.
+  * Versions that name their deskTop differently (such as Gateway) are not found. Wheels starts from its own folder: see [Wheels on the TeensyROM](Wheels_Usage.md).
 * If the folder holds more than one boot disk, the first one found is used. Only the first 8 `.D81` files in the folder are checked.
 
 ## The -TR copy

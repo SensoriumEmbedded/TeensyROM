@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// geos_boot_harness 64|128 IN.d81 OUT OUT.d81 [HOUR MINUTE]: builds the GEOS 64 boot PRG, or the GEOS 128 boot ROM
+// geos_boot_harness 64|128|wheels64|wheels128 IN.d81 OUT OUT.d81 [HOUR MINUTE SECOND]: builds the GEOS 64 boot PRG, or the GEOS 128 boot ROM
 // and the boot image behind it, from the disk, sets up its CONFIGURE files, sets the clock to 2026-10-21 at
-// HOUR:MINUTE (15:07 if not given), and writes both. Prints "changed=<0|1> clock=<0|1> mouse=<0|1>", the last whether
+// that time (15:07:42 if not given), and writes both. Prints "changed=<0|1> clock=<0|1> mouse=<0|1>", the last whether
 // the TR mouse driver on the disk was brought up to date, and for GEOS 128
 // " boot=<offset>,<size>" where BOOT's image lies in OUT; exits 1 with the refusal on stderr. REGS_PAGE (hex) is the
 // block device's page the GEOS 128 boot ROM is built for, beside GeoRAM if not set.
@@ -32,30 +32,34 @@ static bool WriteBlock(void *Context, uint32_t Offset, const uint8_t *Block)
 
 int main(int argc, char **argv)
 {
-   struct GeosDate Now = { 26, 10, 21, 15, 7 };
+   struct GeosDate Now = { 26, 10, 21, 15, 7, 42 };
    static struct GeosDisk Disk;
    uint32_t Length, BootSize = 0;
    const uint8_t *Boot = NULL;
+   const struct GeosLauncher *Launcher;
    const char *RegsPage = getenv("REGS_PAGE");
    bool Is128, Changed, Refreshed, ClockSet, Built;
    FILE *File;
 
-   if ((argc != 5 && argc != 7) || !(File = fopen(argv[2], "rb"))) return 2;
-   Is128 = !strcmp(argv[1], "128");
-   if (argc == 7)
+   if ((argc != 5 && argc != 8) || !(File = fopen(argv[2], "rb"))) return 2;
+   Launcher = !strcmp(argv[1], "64") ? &Geos64Launcher : !strcmp(argv[1], "128") ? &Geos128Launcher
+            : !strcmp(argv[1], "wheels64") ? &Wheels64Launcher : &Wheels128Launcher;
+   Is128 = Launcher->Machine == GeosC128;
+   if (argc == 8)
    {
       Now.Hour = atoi(argv[5]);
       Now.Minute = atoi(argv[6]);
+      Now.Second = atoi(argv[7]);
    }
    Size = fread(Image, 1, sizeof Image, File);
    fclose(File);
 
-   Disk.Target = Is128 ? &Geos128Launcher.Target : &Geos64Launcher.Target;
+   Disk.Target = &Launcher->Target;
    Disk.Context = Image;
    Disk.Read = ReadBlock;
    Disk.Write = WriteBlock;
    GeosDiskOpen(&Disk, Size);
-   Built = GeosRefreshDriver(&Disk, &Refreshed) && GeosPrepareConfigure(&Disk, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
+   Built = GeosRefreshDriver(&Disk, &Refreshed) && Disk.Target->PrepareDisk(&Disk, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
                                      Prg, sizeof Prg, &Boot, &BootSize, &ClockSet)
                  : GeosBuildBootPrg(&Disk, &Now, Prg, sizeof Prg, &Length, &ClockSet));
    if (!Built)

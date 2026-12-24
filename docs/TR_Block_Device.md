@@ -81,7 +81,7 @@ Do not write ADDR0, ADDR1, PAGE or TOKEN, or the window, while STATUS is `$80`. 
 | 1 | flags; bit 0 set when the image can be written |
 | 2..4 | blocks in the image, 24 bits, low byte first |
 
-The boot image is what a launch that cannot start from a PRG hands its boot code: GEOS 128's C128 boot ROM pulls `GEOBOOT128`, with the TR driver already in it, through `BOOT`. The firmware sets it when it mounts the disk image, and it goes with that image. A launch that mounts an image without one leaves `BOOT` failing with `$E1`, and `BOOT` past the boot image's end fails with `$E2`.
+The boot image is what a launch that cannot start from a PRG hands its boot code: the C128 boot ROM pulls `GEOBOOT128`, or Wheels 128's `128SYSTEM1`, with the TR driver already in it, through `BOOT`. The firmware sets it when it mounts the disk image, and it goes with that image. A launch that mounts an image without one leaves `BOOT` failing with `$E1`, and `BOOT` past the boot image's end fails with `$E2`.
 
 Any other CMD fails with `$E6`.
 

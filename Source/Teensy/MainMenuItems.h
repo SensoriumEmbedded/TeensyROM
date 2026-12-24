@@ -197,6 +197,8 @@ StructMenuItem dirUtilities[] =
      rtFilePrg  , IOH_TR_BASIC     , (char*)"Segment+Dot Matrix Digital Clock" , (uint8_t*)shclock_tr_prg             , sizeof(shclock_tr_prg) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 64"                        , (uint8_t*)&Wheels64Launcher          , sizeof(Wheels64Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 128                 +C128" , (uint8_t*)&Wheels128Launcher         , sizeof(Wheels128Launcher) ,
 //     rtFilePrg  , IOH_Swiftlink    , (char*)"V-1541.19k.sl         +SwiftLink ", (uint8_t*)v1541wrap_prg              , sizeof(v1541wrap_prg) ,
 #ifdef USB_MIDI_SERIAL_KEYBOARD   //the tools/build-firmware.mjs USB type, not an Arduino IDE build
      rtFilePrg  , IOH_UsbKbd       , (char*)"PETSKEY: C64 keys as USB keyboard", (uint8_t*)PETSKEY_prg                , sizeof(PETSKEY_prg) ,
