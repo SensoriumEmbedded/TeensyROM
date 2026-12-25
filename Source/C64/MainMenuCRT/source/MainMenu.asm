@@ -316,7 +316,32 @@ HighlightCurrent:
    
 WaitForJSorKey:     
    jsr DisplayTime
-   ;Check joystick first:
+   ;USB mouse: the Teensy counts left clicks and wheel steps while the menu runs. A click
+   ;  selects, as Return does: clicks that came while busy count as one. Each wheel step
+   ;  moves the cursor one item, as CRSR Up/Down do
+   lda rRegMenuClicks+IO1Port
+smcMenuClicks
+   cmp #0
+   beq +
+   sta smcMenuClicks+1
+   jsr SelectItem
+   jmp HighlightCurrent
+
++  lda rRegMenuWheel+IO1Port
+   sec
+smcMenuWheel
+   sbc #0
+   beq ++
+   bmi +   ;the count went down: turned toward you
+   inc smcMenuWheel+1
+   jsr CursorUp
+   jmp HighlightCurrent
+
++  dec smcMenuWheel+1
+   jsr CursorDown
+   jmp HighlightCurrent
+
+++ ;Check joystick first:
    lda CIA1_RegA  
    ;and CIA1_RegB  keyboard input scan interferes with this port
    lsr
@@ -634,6 +659,12 @@ ListMenuItemsChangeInit:  ;changing menu source.  Prep: Load acc with menu to ch
    sta rWRegCurrMenuWAIT+IO1Port  ;must wait on a write (load dir)
    jsr WaitForTRWaitMsg
 ListMenuItems:
+   ;a new listing drops mouse clicks and wheel steps not yet acted on, including any made
+   ;  on another screen or while a program ran
+   lda rRegMenuClicks+IO1Port
+   sta smcMenuClicks+1
+   lda rRegMenuWheel+IO1Port
+   sta smcMenuWheel+1
    jsr PrintBanner ;OptionColor
    
    ldx #23 ;row

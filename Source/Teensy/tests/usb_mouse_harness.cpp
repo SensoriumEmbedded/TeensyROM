@@ -6,6 +6,9 @@
 //   poll           the main loop's PollUSBMouse
 //   init           InitUSBMouse, as the handler starts
 //   divider N      the USB mouse divider setting, which init reads
+//   menuinit       InitUSBMouseMenu, as the TR menu's handler starts
+//   menupoll       the TR menu's main loop's PollUSBMouseMenu, printing the wheel and click
+//                  counts it keeps in the menu's registers
 //   r OFFSET       an IO read, printing the byte driven or "open"
 //   io1 r|w OFFSET a read or write through IOH_USBMouse's IO1 handler, printing as r does
 //   io2 r|w OFFSET the same through its IO2 handler
@@ -120,6 +123,9 @@ static bool FailSpuriously(volatile uint32_t *Word, uint32_t *Expected)
    return true;
 }
 
+// IOH_TeensyROM's IO1 registers rRegMenuWheel and rRegMenuClicks
+static volatile uint8_t MenuWheel, MenuClicks;
+
 int main()
 {
    char Line[64];
@@ -135,6 +141,12 @@ int main()
          usbHostMouse.Wheel = Wheel;
          usbHostMouse.Buttons = Value;
          usbHostMouse.Available = true;
+      }
+      else if (!strncmp(Line, "menuinit", 8)) InitUSBMouseMenu();
+      else if (!strncmp(Line, "menupoll", 8))
+      {
+         PollUSBMouseMenu(&MenuWheel, &MenuClicks);
+         printf("%02x %02x\n", MenuWheel, MenuClicks);
       }
       else if (!strncmp(Line, "unplug", 6)) usbHostMouse.Plugged = false;
       else if (!strncmp(Line, "plug", 4)) usbHostMouse.Plugged = true;

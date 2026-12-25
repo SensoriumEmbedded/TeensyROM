@@ -544,6 +544,7 @@ void M2SOnPitchChange(uint8_t channel, int pitch)
 FLASHMEM void InitHndlr_TeensyROM()
 {
    IO1[rwRegNextIOHndlr] = EEPROM.read(eepAdNextIOHndlr);  //in case it was over-ridden by .crt
+   InitUSBMouseMenu();
    //MIDI handlers for MIDI2SID:
    if(SettingGet(stgMIDINoteOnOff))
    {
@@ -1023,4 +1024,5 @@ void PollingHndlr_TeensyROM()
    }
    usbHostMIDI.read();
    usbDevMIDI.read();
+   PollUSBMouseMenu(&IO1[rRegMenuWheel], &IO1[rRegMenuClicks]);
 }

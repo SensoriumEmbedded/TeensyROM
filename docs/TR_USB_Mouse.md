@@ -59,3 +59,6 @@ Writes to them do nothing. At the older base beside GeoRAM and the REU, the bloc
 ## Feature byte
 * `+7` reads `$00`. Each bit is kept for a later addition, which will set it, so a driver can tell that the addition is there before using it. Ignore bits you don't know.
 * Read it only when bit 7 of `+2` is set.
+
+## At the TR menu
+While the TR menu is on screen, the mouse works its file list: each notch of the wheel moves the cursor up or down one item, as CRSR Up and Down do, and a left click is Return. The menu reads two counts the firmware keeps in its own registers, `$DE3E` (wheel notches, away from the user positive) and `$DE3F` (left presses), each running and wrapping at 256. They count only while the menu's own handler, the TeensyROM Special IO, is active, and the menu drops what was counted before it last listed a page, so a turn made on another screen does not move the cursor when you come back.
