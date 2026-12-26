@@ -218,6 +218,10 @@ FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
 
    if (!R_Wn || (Address & 0xe000) != 0xe000 || !GP9_BA(ReadGPIO9)) return false;  //continue with cycle processing
 
+   //While /DMA holds the CPU with no transfer running, the floating address lines look like a read of $E000-$FFFF.
+   //Serving it asserts /GAME and drives the bus with nobody reading, and bits of the C64's RAM change.
+   if (DMA_State != DMA_S_DisableReady && DMA_State < DMA_S_BeginStartStates) return false;
+
    // CPU read access from address $E000..$FFFF
 #ifndef KERNAL_MONITOR_ONLY
    //HIRAM known to be RAM (no write to $00/$01 since it was sensed): the C64's own RAM answers, so leave /GAME and the
