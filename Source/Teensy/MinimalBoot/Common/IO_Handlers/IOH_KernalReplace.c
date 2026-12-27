@@ -219,11 +219,10 @@ FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
    if (!R_Wn || (Address & 0xe000) != 0xe000 || !GP9_BA(ReadGPIO9)) return false;  //continue with cycle processing
 
    //While /DMA holds the CPU with no transfer running, the floating address lines look like a read of $E000-$FFFF.
-   //Serving it asserts /GAME and drives the bus with nobody reading, and bits of the C64's RAM change.
-   //A release asked for without CloseDMA (a pause, an aborted transfer) is still held until isrPHI2 makes it, on the
-   //first cycle declined here; with /DMA high the same state is a running CPU's, whose read is served.
-   if (DMA_State != DMA_S_DisableReady &&
-       (DMA_State < DMA_S_BeginStartStates || (DMA_State == DMA_S_StartDisable && DMAIsAsserted))) return false;
+   //Serving it asserts /GAME and drives the bus with nobody reading; while it did, host access changed bits of C64 RAM.
+   //The line decides, not the state: a host access to a paused C64 goes back to the start states with /DMA low, and a
+   //release asked for without CloseDMA is held until isrPHI2 makes it.  With /DMA high the CPU runs and its read is served.
+   if (DMA_State != DMA_S_DisableReady && DMAIsAsserted) return false;
 
    // CPU read access from address $E000..$FFFF
 #ifndef KERNAL_MONITOR_ONLY
