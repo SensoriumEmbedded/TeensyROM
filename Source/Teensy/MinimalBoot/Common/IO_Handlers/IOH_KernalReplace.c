@@ -207,6 +207,8 @@ FASTRUN bool KDS_Slow(uint16_t Address, bool R_Wn)
 
 //______________________________________________________________________________________________
 
+void DMAStartStepServedRead(); //ISRs.c
+
 //The C64's check (Skoe sense).  It runs ahead of every IO1/IO2 answer while hooked, so its common cycle carries nothing
 //  for the DMA sense: a C128 hooks KernalCheckDMA instead, which comes here once its own tests are done.
 FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
@@ -216,11 +218,21 @@ FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
 
    if (!R_Wn || (Address & 0xe000) != 0xe000 || !GP9_BA(ReadGPIO9)) return false;  //continue with cycle processing
 
+   //While /DMA holds the CPU with no transfer running, the floating address lines look like a read of $E000-$FFFF.
+   //Serving it asserts /GAME and drives the bus with nobody reading; while it did, host access changed bits of C64 RAM.
+   //The line decides, not the state: a host access to a paused C64 goes back to the start states with /DMA low, and a
+   //release asked for without CloseDMA is held until isrPHI2 makes it.  With /DMA high the CPU runs and its read is served.
+   if (DMA_State != DMA_S_DisableReady && DMAIsAsserted) return false;
+
    // CPU read access from address $E000..$FFFF
 #ifndef KERNAL_MONITOR_ONLY
    //HIRAM known to be RAM (no write to $00/$01 since it was sensed): the C64's own RAM answers, so leave /GAME and the
    //data bus alone.  Asserting /GAME (Ultimax) here takes the read away from the RAM.
-   if (HIRAM_State == HIRAM_State_RAM) return true;
+   if (HIRAM_State == HIRAM_State_RAM)
+   {
+      if (DMA_State > DMA_S_BeginStartStates) DMAStartStepServedRead();
+      return true;
+   }
 #endif
    
    //prepare modified Address for Skoe HIRAM check (if needed)
@@ -282,7 +294,8 @@ FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
 #endif
    }
    SetGameDeassert;
-    
+
+   if (DMA_State > DMA_S_BeginStartStates) DMAStartStepServedRead(); //isrPHI2 won't see this read
    return true;  //Skip out of phi2 isr
 }
 

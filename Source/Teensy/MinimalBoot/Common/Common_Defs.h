@@ -373,6 +373,7 @@ const uint8_t OutputPins[] = {
 #define SetGameDeassert     CORE_PIN32_PORTSET = CORE_PIN32_BITMASK 
 #define SetDMAAssert        CORE_PIN30_PORTCLEAR = CORE_PIN30_BITMASK  //active low
 #define SetDMADeassert      CORE_PIN30_PORTSET = CORE_PIN30_BITMASK
+#define DMAIsAsserted       (!(CORE_PIN30_PORTREG & CORE_PIN30_BITMASK))  //the output latch: this board holds /DMA low
 #define SetNMIAssert        CORE_PIN25_PORTCLEAR = CORE_PIN25_BITMASK //active low
 #define SetNMIDeassert      CORE_PIN25_PORTSET = CORE_PIN25_BITMASK 
 #define SetIRQAssert        CORE_PIN24_PORTCLEAR = CORE_PIN24_BITMASK //active low

@@ -215,6 +215,33 @@ void DMAWaitAssertReady()
    DMA_State = DMA_AutoRun ? DMA_S_TransferExecuting : DMA_S_TransferReady;
 }
 
+#if defined(Fab04_KernalReplace) && !defined(MinimumBuild)
+//The asynchronous start's step for a CPU read (BA high) that a bus snoop answers itself: isrPHI2 leaves
+//  before its own steps then.  Without it, the reads after a write went unseen and the first one the snoop
+//  did not take passed for the read after the write.  That can be the read of an INC or STA (zp),Y whose
+//  write comes next: DMA was asserted onto that write, and it was lost.
+FASTRUN void DMAStartStepServedRead()
+{
+   switch (DMA_State)
+   {
+      case DMA_S_StartAsynch:
+         DMACycleCount = 0;
+         DMA_State = DMA_S_StartAsynch_Wait_LRd;
+         return;
+      case DMA_S_StartAsynch_Wait_LRd:
+         if (DMACycleCount++ <= DMA_TIMEOUT_CYCLES) return;
+         break; // Timeout, assume read loop and assert
+      case DMA_S_StartAsynch_Wait_LWr:
+         break; //Last was a write, this is a read, assert!
+      default:
+         return;
+   }
+   while(GP6_Phi2(ReadGPIO6)); //assert during the low phase of Phi2, as isrPHI2 does
+   StartCycCnt = ARM_DWT_CYCCNT;
+   DMAWaitAssertReady();
+}
+#endif
+
 //Phi2 rising edge:
 FASTRUN void isrPHI2() 
 {
