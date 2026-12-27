@@ -254,7 +254,9 @@ FLASHMEM static bool GeosKnowsConfigure(const struct GeosTarget *Target, const u
       const struct GeosCodeRun *Run = &Target->ConfigureRuns[i];
       if (Run->At + Run->Size > Length) return false;
       if (i == 0 && *OldProbe) continue;
-      if (!GeosHolds(Code, Length, Run->At, Run->Stock, Run->StockSize) && !GeosHolds(Code, Length, Run->At, Run->Code, Run->Size)) return false;
+      // A write cut short can end inside a run, so the TR's code is told by its start, as the stock code is
+      const uint8_t StartSize = Run->Size < Run->StockSize ? Run->Size : Run->StockSize;
+      if (!GeosHolds(Code, Length, Run->At, Run->Stock, Run->StockSize) && !GeosHolds(Code, Length, Run->At, Run->Code, StartSize)) return false;
    }
    return true;
 }

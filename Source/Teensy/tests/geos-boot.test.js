@@ -35,6 +35,7 @@ const VLIR = 1;
 const SLOT_GEOS_TYPE = 24;
 const PAD = 0xa0;
 const USR_CLOSED = 0x83;
+const POWER_CUT = 3;
 const AUTO_EXEC = 14;
 const SYSTEM_FILE = 4;
 
@@ -241,7 +242,7 @@ function withHarness(body) {
       fs.writeFileSync(path.join(dir, 'in.d81'), disk.image);
       const r = run([path.join(dir, 'harness'), version, path.join(dir, 'in.d81'), path.join(dir, 'out.prg'), path.join(dir, 'out.d81'), ...time.map(String)], env);
       const out = r.status === 0 ? fs.readFileSync(path.join(dir, 'out.prg')) : null;
-      const image = r.status === 0 ? fs.readFileSync(path.join(dir, 'out.d81')) : null;
+      const image = r.status === 0 || r.status === POWER_CUT ? fs.readFileSync(path.join(dir, 'out.d81')) : null;
       const boot = r.out.match(/ boot=(\d+),(\d+)/);
       if (!boot) return { ...r, prg: out, image };
       const [at, size] = [Number(boot[1]), Number(boot[2])];
@@ -594,6 +595,18 @@ function oldSetUp(version) {
   } };
 }
 
+// The disk as a launch leaves it when the power goes after each number of block writes, short of all of them
+function* powerCuts(launch, image, version, env) {
+  for (let writes = 0; ; writes++) {
+    const r = launch({ image }, [], version, { ...env, CUT_AFTER: String(writes) });
+    if (r.status !== POWER_CUT) {
+      assert.equal(r.status, 0, r.err);
+      return;
+    }
+    yield { writes, image: r.image };
+  }
+}
+
 function fillDisk(image) {
   for (let track = 1; track <= TRACKS; track++) image.fill(0, bamEntry(track), bamEntry(track) + BAM_ENTRY);
 }
@@ -665,6 +678,24 @@ for (const version of ['64', '128']) {
       overwriteRecord(original, slot, CODE_RECORD, records[CODE_RECORD], cut);
       const healed = launch({ image: cut }, [], version, { ORIGINAL: file });
       assert.equal(healed.image.equals(upgraded.image), true, 'one whose set-up was cut short is finished');
+    });
+  });
+
+  test(`GEOS ${version}: a set-up the power cut short after any write is finished by the next launch`, { skip }, () => {
+    withHarness((launch) => {
+      const original = diskFor(version);
+      const slot = original.addVlir(STOCK_CONFIGURE[version], configure(version), AUTO_EXEC);
+      const fresh = launch(original, [], version);
+
+      const holds = (image, records, like) => records.every((i) => original.record(slot, i, image).equals(original.record(slot, i, like)));
+      const runs = (image) => image[slot + SLOT_GEOS_TYPE] === AUTO_EXEC;
+      const unfinished = [];
+      for (const { writes, image } of powerCuts(launch, original.image, version)) {
+        const next = launch({ image }, [], version);
+        assert.equal(next.status, 0, next.err);
+        if (!runs(next.image) || !holds(next.image, [0, 1, 2, 3, 4, 5, 6], fresh.image)) unfinished.push(`${writes} writes`);
+      }
+      assert.deepEqual(unfinished, []);
     });
   });
 

@@ -5,16 +5,27 @@
 // the TR mouse driver on the disk was brought up to date, and for GEOS 128
 // " boot=<offset>,<size>" where BOOT's image lies in OUT; exits 1 with the refusal on stderr. REGS_PAGE (hex) is the
 // block device's page the GEOS 128 boot ROM is built for, beside GeoRAM if not set. ORIGINAL is the disk IN.d81 was
-// copied from.
+// copied from. With CUT_AFTER set, the power goes at the block write after that many: OUT.d81 is the disk as it was
+// left, and the exit code is 3.
 #include <stdlib.h>
 
 #include "../GEOS/GeosTargets.h"
 
 #define MAX_IMAGE 822400
 #define MAX_PRG   (128 * 1024)
+#define POWER_CUT 3
 
 static uint8_t Image[MAX_IMAGE + 1], OriginalImage[MAX_IMAGE + 1], Prg[MAX_PRG];
 static size_t Size;
+static const char *OutPath;
+static long WritesLeft = -1;
+
+static void SaveImage(void)
+{
+   FILE *File = fopen(OutPath, "wb");
+   fwrite(Image, 1, Size, File);
+   fclose(File);
+}
 
 // Like the SD card's file, a block past the image's end can be neither read nor written
 static bool ReadBlock(void *Context, uint32_t Offset, uint8_t *Block)
@@ -27,6 +38,12 @@ static bool ReadBlock(void *Context, uint32_t Offset, uint8_t *Block)
 static bool WriteBlock(void *Context, uint32_t Offset, const uint8_t *Block)
 {
    if (Offset + GEOS_SECTOR_SIZE > Size) return false;
+   if (!WritesLeft)
+   {
+      SaveImage();
+      exit(POWER_CUT);
+   }
+   if (WritesLeft > 0) WritesLeft--;
    memcpy((uint8_t *)Context + Offset, Block, GEOS_SECTOR_SIZE);
    return true;
 }
@@ -37,12 +54,14 @@ int main(int argc, char **argv)
    static struct GeosDisk Disk, Original;
    uint32_t Length, BootSize = 0;
    const uint8_t *Boot = NULL;
-   const char *RegsPage = getenv("REGS_PAGE"), *OriginalPath = getenv("ORIGINAL");
+   const char *RegsPage = getenv("REGS_PAGE"), *OriginalPath = getenv("ORIGINAL"), *CutAfter = getenv("CUT_AFTER");
    bool Is128, Changed, Refreshed, ClockSet, Built;
    FILE *File;
 
    if ((argc != 5 && argc != 7) || !(File = fopen(argv[2], "rb"))) return 2;
    Is128 = !strcmp(argv[1], "128");
+   OutPath = argv[4];
+   if (CutAfter) WritesLeft = atol(CutAfter);
    if (argc == 7)
    {
       Now.Hour = atoi(argv[5]);
@@ -83,8 +102,6 @@ int main(int argc, char **argv)
    File = fopen(argv[3], "wb");
    fwrite(Prg, 1, Length, File);
    fclose(File);
-   File = fopen(argv[4], "wb");
-   fwrite(Image, 1, Size, File);
-   fclose(File);
+   SaveImage();
    return 0;
 }
