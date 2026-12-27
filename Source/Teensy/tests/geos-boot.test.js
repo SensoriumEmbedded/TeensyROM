@@ -682,18 +682,29 @@ for (const version of ['64', '128']) {
   });
 
   test(`GEOS ${version}: a set-up the power cut short after any write is finished by the next launch`, { skip }, () => {
-    withHarness((launch) => {
-      const original = diskFor(version);
-      const slot = original.addVlir(STOCK_CONFIGURE[version], configure(version), AUTO_EXEC);
+    withHarness((launch, dir) => {
+      const { original, records, slot, copyFrom } = oldSetUp(version);
       const fresh = launch(original, [], version);
+      const old = copyFrom(bootDriver(version, fresh).subarray(0, RECORD_4_SIZE[version]));
+      const oldCutShort = Buffer.from(old);
+      overwriteRecord(original, slot, CODE_RECORD, records[CODE_RECORD], oldCutShort);
+      const env = { ORIGINAL: path.join(dir, 'original.d81') };
+      fs.writeFileSync(env.ORIGINAL, original.image);
 
       const holds = (image, records, like) => records.every((i) => original.record(slot, i, image).equals(original.record(slot, i, like)));
       const runs = (image) => image[slot + SLOT_GEOS_TYPE] === AUTO_EXEC;
       const unfinished = [];
-      for (const { writes, image } of powerCuts(launch, original.image, version)) {
-        const next = launch({ image }, [], version);
-        assert.equal(next.status, 0, next.err);
-        if (!runs(next.image) || !holds(next.image, [0, 1, 2, 3, 4, 5, 6], fresh.image)) unfinished.push(`${writes} writes`);
+      for (const [what, start] of [['a new copy', original.image], ['a 0.9.1 copy', old], ['a 0.9.1 copy itself cut short', oldCutShort]]) {
+        for (const { writes, image } of powerCuts(launch, start, version, env)) {
+          const next = launch({ image }, [], version, env);
+          assert.equal(next.status, 0, next.err);
+          if (!runs(next.image) || !holds(next.image, [0, 1, 2, 3, 4, 5, 6], fresh.image)) unfinished.push(`${what}, ${writes} writes`);
+
+          const alone = launch({ image }, [], version);
+          assert.equal(alone.status, 0, alone.err);
+          const whole = holds(alone.image, [CODE_RECORD, DRIVER_RECORD], old) || holds(alone.image, [0, 4, 6], fresh.image);
+          if (runs(alone.image) && !whole) unfinished.push(`${what}, ${writes} writes, run half set up without the original`);
+        }
       }
       assert.deepEqual(unfinished, []);
     });

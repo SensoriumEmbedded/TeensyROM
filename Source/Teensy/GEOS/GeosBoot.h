@@ -176,20 +176,27 @@ FLASHMEM static bool GeosReadChain(struct GeosDisk *Disk, uint8_t Track, uint8_t
    return true;
 }
 
-// Writes Data back over the chain GeosReadChain read it from
+// Writes Data over the bytes a chain's block holds, and leaves the block in Block
+FLASHMEM static bool GeosRewriteBlock(struct GeosDisk *Disk, uint8_t Track, uint8_t Sector, const uint8_t *Data, uint8_t *Block)
+{
+   if (d64_block_read(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be read"));
+   memcpy(Block + 2, Data, GeosBytesInBlock(Block));
+   if (d64_block_write(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be written"));
+   return true;
+}
+
+// Writes Data back over the chain GeosReadChain read it from. The first block goes last: GeosIsTRDriver goes by it, so
+// a driver whose write is cut short is still taken for the one it was.
 FLASHMEM static bool GeosRewriteChain(struct GeosDisk *Disk, uint8_t Track, uint8_t Sector, const uint8_t *Data)
 {
    uint8_t Block[GEOS_SECTOR_SIZE];
 
-   for (uint32_t Done = 0; Track; Done += GEOS_DATA_PER_BLOCK)
+   if (d64_block_read(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be read"));
+   for (uint32_t Done = GEOS_DATA_PER_BLOCK; Block[0]; Done += GEOS_DATA_PER_BLOCK)
    {
-      if (d64_block_read(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be read"));
-      memcpy(Block + 2, Data + Done, GeosBytesInBlock(Block));
-      if (d64_block_write(&Disk->Image, Track, Sector, Block)) return GeosFailed(Disk, PSTR("the image could not be written"));
-      Track = Block[0];
-      Sector = Block[1];
+      if (!GeosRewriteBlock(Disk, Block[0], Block[1], Data + Done, Block)) return false;
    }
-   return true;
+   return GeosRewriteBlock(Disk, Track, Sector, Data, Block);
 }
 
 // A file's bytes, found by name in the directory and followed along its sector chain
@@ -338,7 +345,8 @@ FLASHMEM static bool GeosSetTRRecord(struct GeosDisk *Disk, const d64_entry_t *E
 // Sets up the target's stock CONFIGURE: record 6 gets the TR's driver, record 4 keeps or gets back the stock 1581
 // driver, and the code in record 0 installs the TR's for the TR's drive alone and asks the bus about the others.
 // Record 0 goes last, so a write cut short leaves code that asks for no record 6. Ours is false for any other
-// CONFIGURE, which stays as it was; one from firmware 0.9.1 that cannot be brought up to date still runs as it did.
+// CONFIGURE, which stays as it was; one from firmware 0.9.1 that cannot be brought up to date still runs as it did,
+// unless an earlier try was cut short.
 FLASHMEM static bool GeosSetUpConfigure(struct GeosDisk *Disk, struct GeosDisk *Original, const d64_entry_t *Entry, uint8_t *Slot,
                                         uint8_t *Scratch, uint32_t Capacity, bool *Ours, bool *Changed)
 {
@@ -364,7 +372,8 @@ FLASHMEM static bool GeosSetUpConfigure(struct GeosDisk *Disk, struct GeosDisk *
    Free = Driver + GEOS_DRIVER_SIZE;
    if (!GeosReadConfigureDriver(Disk, Index, Driver, Capacity - (Driver - Scratch), &DriverLength, &IsDriver)) return false;
    if (!IsDriver) return true;
-   RunsAsItIs = OldProbe && GeosIsTRDriver(Driver);
+   // With a record 6 beside the old probe, an upgrade was cut short, and record 4 may be part one driver, part the other
+   RunsAsItIs = OldProbe && GeosIsTRDriver(Driver) && !Index[GEOS_INDEX_ENTRY(GEOS_TR_RECORD)];
    memcpy(Stock, Driver, DriverLength);
    if (GeosIsTRDriver(Driver) && !GeosOriginalDriver(Original, Stock, DriverLength))
    {
