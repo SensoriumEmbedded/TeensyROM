@@ -220,7 +220,10 @@ FASTRUN bool KernalCheck(uint16_t Address, bool R_Wn)
 
    //While /DMA holds the CPU with no transfer running, the floating address lines look like a read of $E000-$FFFF.
    //Serving it asserts /GAME and drives the bus with nobody reading, and bits of the C64's RAM change.
-   if (DMA_State != DMA_S_DisableReady && DMA_State < DMA_S_BeginStartStates) return false;
+   //A release asked for without CloseDMA (a pause, a DMA_AutoRun slice, an aborted transfer) is still held until isrPHI2
+   //makes it, on the first cycle declined here; with /DMA high the same state is a running CPU's, whose read is served.
+   if (DMA_State != DMA_S_DisableReady &&
+       (DMA_State < DMA_S_BeginStartStates || (DMA_State == DMA_S_StartDisable && DMAIsAsserted))) return false;
 
    // CPU read access from address $E000..$FFFF
 #ifndef KERNAL_MONITOR_ONLY
