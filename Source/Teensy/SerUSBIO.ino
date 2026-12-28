@@ -60,11 +60,18 @@
 
 FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
 {  //ThisCmdChannel->available() confirmed before calling
-   CmdChannel = ThisCmdChannel;
-
    if (CurrentIOHandler == IOH_TR_BASIC) return; //special case, handler will take care of serial input
    
-   uint8_t CharIn = CmdChannel->read();
+   uint8_t CharIn = ThisCmdChannel->read();
+
+   //The USB host port carries only the framed 'd' protocol (docs/ControlComms.md): a console
+   //device plugged in there (a Meatloaf, for one) prints text whenever it likes, and a stray
+   //letter in that text must not run a console command, nor claim CmdChannel: the TR's status
+   //messages keep going to whoever last commanded it, not to the console device. The TR's own
+   //USB port and TCP only ever hear a sender that opened them on purpose.
+   if (ThisCmdChannel == &USBHostSerial && CharIn != 0x64) return;
+
+   CmdChannel = ThisCmdChannel;
    switch (CharIn)
    {
       case 0x64: //'d' remote command identifier (first byte)
