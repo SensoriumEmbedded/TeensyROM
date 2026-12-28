@@ -97,7 +97,7 @@ def te_commands(timing, te):
 def dma_cmd(ser, token, payload, what, probe=False):
     if probe:
         #token alone first: a build without the DMA tokens answers it at once, and the payload must not follow,
-        #   since its bytes would run as top-level serial commands ('e' resets the EEPROM)
+        #   since its bytes would run as top-level serial commands ('e' resets the EEPROM on firmware before 'de')
         ser.write(token)
         time.sleep(0.15)  #well inside the firmware's 500mS wait for the payload
         if ser.in_waiting:
@@ -186,7 +186,7 @@ def main():
         timing = dma_timing(ser)
         if args.te is not None or any(v is not None for v in overrides.values()):
             #check before sending anything else: without Dbg_SerTimChg the letters after 't' run as their own
-            #   top-level commands, and 'e' resets the EEPROM to defaults
+            #   top-level commands, and on firmware before 'de', 'e' resets the EEPROM to defaults
             if timing is None:
                 sys.exit("no te/tw/ty in the 't' listing: --te/--ta/--tb/--tw/--ty need a firmware built with "
                           "#define Dbg_SerTimChg in TeensyROM.h, nothing was sent")

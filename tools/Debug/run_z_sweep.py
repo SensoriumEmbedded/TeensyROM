@@ -4,7 +4,7 @@ the output. Unlike the on-device "TR+ C64 Expansion Port Test" menu diagnostic, 
 5 TestDMAPattern() sub-patterns unconditionally -- no short-circuit on the first failure --
 so it always gives the full picture in one shot. --te/--ta/--tb/--tw/--ty all need a firmware
 built with Dbg_SerTimChg -- without it, the letters sent would run as their own unrelated
-top-level serial commands instead ('e' resets the EEPROM to defaults), so when any of them is
+top-level serial commands instead ('e' resets the EEPROM on firmware before 'de'), so when any of them is
 given the script reads the 't' listing first and sends nothing if the build doesn't answer it.
 
 'z' itself needs a firmware built with Dbg_SerDMA: without it the board ignores 'z', and the

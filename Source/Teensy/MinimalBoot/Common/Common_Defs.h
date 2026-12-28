@@ -69,19 +69,21 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
 
 //synch with win app:
 //all commands must start with 0x64
-#define SetColorToken     0x6422
+#define SetColorToken     0x6422  //d"
 #define SetRTCToken       0x6474  //dt
-#define LaunchFileToken   0x6444
-#define PingToken         0x6455
+#define LaunchFileToken   0x6444  //dD
+#define PingToken         0x6455  //dU
 #define PauseSIDToken     0x6466  //df
 #define SetSIDSongToken   0x6488
 #define SIDSpeedLinToken  0x6499
 #define SIDSpeedLogToken  0x649A
-#define SIDVoiceMuteToken 0x6433
-#define C64PauseOnToken   0x6431  // C64 Paused
-#define C64PauseOffToken  0x6430  // C64 Unpaused
+#define SIDVoiceMuteToken 0x6433  //d3
+#define C64PauseOnToken   0x6431  //d1, C64 Paused
+#define C64PauseOffToken  0x6430  //d0, C64 Unpaused
 #define DebugToken        0x6467  //dg
 #define VersionInfoToken  0x6476  //dv
+#define SetEEPDefaultsToken 0x6465  //de
+#define BusAnalysisToken  0x6462  //db
 #define SendFileToken     0x64AA
 #define PostFileToken     0x64BB
 #define CopyFileToken     0x64FF
