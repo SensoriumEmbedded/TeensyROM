@@ -440,6 +440,24 @@ FLASHMEM void FnetLoopPollService()
 }
 #endif
 
+__attribute__((section(".flashmem.EthernetShutdown"))) void EthernetShutdown()
+{  //Stops the Ethernet stack and frees its RAM2. The next EthernetInit() starts it again.
+   //In a section of its own: as FLASHMEM it shares this file's section, and the linker keeps it and Ethernet.end() with no caller.
+   //Every object that holds a socket is reset here: one left out keeps its socket index, which is someone else's socket after the restart.
+   client.stop();
+   client = EthernetClient(); //stop() keeps the index of a socket that was already closed
+   udp.stop();
+#ifdef FeatTCPListen
+   tcpClient.stop();
+   tcpClient = EthernetClient();
+   NetListenEnable = false; //loop() asks tcpServer for a client while this is set
+#endif
+   Ethernet.end();
+#ifdef Fab04_KernalReplace
+   if (FnetLoopPoll) { FnetLoopPoll = false; NVIC_ENABLE_IRQ(IRQ_PIT); } //else a start before the next loop() pass is polled from the PIT and from loop()
+#endif
+}
+
 FLASHMEM void SetUpMainMenuROM()
 {
    PendingfBusSnoop = fBusSnoop = NULL;
