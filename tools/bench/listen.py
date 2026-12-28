@@ -3,7 +3,7 @@
 """Echo the board's serial output.   listen.py [seconds] [hex bytes to send first]
 
   listen.py 10            watch for 10 s (boot banner, CrashReport, updater output)
-  listen.py 6 62          send 'b' (BusAnalysis, a read-only liveness probe) and print the reply
+  listen.py 6 6462        send 'db' (BusAnalysis, a read-only liveness probe) and print the reply
 """
 import sys
 from trlink import Link

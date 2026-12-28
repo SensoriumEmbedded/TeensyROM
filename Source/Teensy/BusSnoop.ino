@@ -10,12 +10,12 @@ FLASHMEM void BusAnalysis()
 {
    if (fBusSnoop!=NULL || PendingfBusSnoop!=NULL)
    {
-      Serial.printf("\nBus Snoop function is busy, aborting\n");
+      CmdChannel->printf("\nBus Snoop function is busy, aborting\n");
       return;
    }
-   Serial.printf("\nTaking max %d samples in %dmS\n", BusSampleMaxSize, BusSampleTimeoutmS);
+   CmdChannel->printf("\nTaking max %d samples in %dmS\n", BusSampleMaxSize, BusSampleTimeoutmS);
 #if !defined(DbgFab0_3plus) && !defined(Fab04_DataBufAlwaysEnabled)
-   Serial.printf("Snooping data bus on C64 writes only (Fab 0.2x)\n");
+   CmdChannel->printf("Snooping data bus on C64 writes only (Fab 0.2x)\n");
 #endif
    
    BusBitCount = (uint32_t*)calloc(NumBusBits*2, sizeof(uint32_t));
@@ -27,16 +27,16 @@ FLASHMEM void BusAnalysis()
    while (BusSampleCount<BusSampleMaxSize && millis()-StartTime<BusSampleTimeoutmS); //wait to fill buffer or timeout
    if (fBusSnoop == &BusCount) fBusSnoop = NULL;  //in case something else took over the snoop function
 
-   Serial.printf("Took %d samples in %dmS\n", BusSampleCount, millis()-StartTime);
-   Serial.printf(" bit     Highs     Lows     Total\n");
+   CmdChannel->printf("Took %d samples in %dmS\n", BusSampleCount, millis()-StartTime);
+   CmdChannel->printf(" bit     Highs     Lows     Total\n");
 
    for(uint8_t BitNum=0; BitNum<NumBusBits; BitNum++)
    {
-      if(BitNum<16) Serial.printf(" A%02d", BitNum);
-      else if(BitNum<24) Serial.printf("  D%d", BitNum-16);
-      else Serial.printf("R/Wn");
+      if(BitNum<16) CmdChannel->printf(" A%02d", BitNum);
+      else if(BitNum<24) CmdChannel->printf("  D%d", BitNum-16);
+      else CmdChannel->printf("R/Wn");
       
-      Serial.printf(" %9d%9d%9d\n", BusBitCount[BitNum*2+1], BusBitCount[BitNum*2], BusBitCount[BitNum*2]+BusBitCount[BitNum*2+1]);
+      CmdChannel->printf(" %9d%9d%9d\n", BusBitCount[BitNum*2+1], BusBitCount[BitNum*2], BusBitCount[BitNum*2]+BusBitCount[BitNum*2+1]);
    }
    
    free(BusBitCount); BusBitCount=NULL;
