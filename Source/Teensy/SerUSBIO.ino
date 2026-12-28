@@ -58,6 +58,13 @@
 #endif
 
 
+#ifdef Dbg_SerMem
+FLASHMEM void CmdChannelPrintln(const char *Msg)
+{
+   CmdChannel->println(Msg);
+}
+#endif
+
 FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
 {  //ThisCmdChannel->available() confirmed before calling
    if (CurrentIOHandler == IOH_TR_BASIC) return; //special case, handler will take care of serial input
@@ -329,7 +336,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          break;       
    #endif
          
-   // f, x
+   // f, g, h, x
    #ifdef Dbg_SerMem 
       case 'f': //show build info+free mem
          {
@@ -377,6 +384,13 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                TotalStructSize, TotalStructSize/1024, (uint32_t)TeensyROMMenu);
             CmdChannel->printf("TeensyROMMenu/sub (%d) Items: %d (%dk) of Flash\n\n", FileCount, TotalSize, TotalSize/1024);
          }
+         break;
+      case 'g': //Ethernet start
+         CmdChannel->println(EthernetInit(CmdChannelPrintln) ? PSTR("Ethernet started") : PSTR("Ethernet start failed"));
+         break;
+      case 'h': //Ethernet shut down: frees its RAM2 (see it with x)
+         EthernetShutdown();
+         CmdChannel->println(PSTR("Ethernet shut down"));
          break;
       case 'x': 
          { 
