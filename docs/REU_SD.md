@@ -1,6 +1,6 @@
 # REU size, and REUs larger than RAM (TR+ only)
 
-The TR+ REU (Special IO **512KB REU**, **REU+USB Mouse/Disk**, and the REU beside Retro Replay, Super Snapshot V5 and Final Cartridge III 101%) is normally as large as the free RAM allows: 128K to 512K. **TR+ REU Size** in the TeensyROM settings page (`F8`, page 2, `i/I`) sets its size instead, up to the 16M the REU's 24 address bits reach, as on the 16M REUs of the Ultimate and other recent devices.
+The TR+ REU (Special IO **512KB REU**, **REU+USB Mouse/Disk**, and the REU beside Retro Replay, Super Snapshot V5 and Final Cartridge III 101%) is normally as large as the free RAM allows: 128K to 512K. **TR+ REU Size** in the TeensyROM settings page (`F8`, page 2, `b/B`) sets its size instead, up to the 16M the REU's 24 address bits reach, as on the 16M REUs of the Ultimate and other recent devices.
 
 | Setting | The REU |
 |---|---|

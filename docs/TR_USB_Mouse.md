@@ -42,7 +42,7 @@ Writes to them do nothing. At the older base beside GeoRAM and the REU, the bloc
 
 ## Movement
 * X and Y are two's-complement bytes, at most 127 either way. Movement adds up between reads, so a larger one comes over several reads.
-* One step is a number of the mouse's USB counts, the USB mouse divider: 1 to 31, set on the Settings menu's TeensyROM General page (`h/H`), 4 unless changed. A higher number makes the pointer slower. The speed also depends on the mouse's resolution: its counts per inch divided by 250 gives the divider that matches 4 on a 1000 counts-per-inch mouse.
+* One step is a number of the mouse's USB counts, the USB mouse divider: 1 to 31, set on the Settings menu's User Interface/Other page (`+`, then `f/F`), 4 unless changed. A higher number makes the pointer slower. The speed also depends on the mouse's resolution: its counts per inch divided by 250 gives the divider that matches 4 on a 1000 counts-per-inch mouse.
 * A changed divider takes effect when the Special IO next starts, at a program's launch.
 * Movement and button presses made before the Special IO started, at the TR menu for instance, are dropped.
 

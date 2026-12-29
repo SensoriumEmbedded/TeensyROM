@@ -34,7 +34,7 @@ A handful of other new hardware additions round out the TR+ feature set.
    * Keep BASIC's `TI`/`TI$` variables and any RTC-aware program (like the included Segment/Dot Matrix Clock) accurate from the moment you power on — no Ethernet re-sync needed once it's set
    * The original TR can get there too, but only via a DIY battery mod.
  * **External Reset Detect** — press an external reset (C64U button, User port,  WOPR, or any other custom reset wiring) and TR+ responds exactly as if you'd pressed the TR menu button, dropping you right back into the menu
-   * Can be turned off in Settings (`f` on page `2`) when you don't want that, such as when getting into C128 BASIC
+   * Can be turned off in Settings (`e` on page `+`) when you don't want that, such as when getting into C128 BASIC
  * **Programmable Alternate Button** — the "Alt" button (to the left of the menu button) is assignable to whatever's most useful when it isn't busy running a freezer cart or REU:
    * **AutoLaunch** (default) — jump straight into your favorite game or utility with one press
    * **Pause/Unpause** — freeze the C64/128 mid-session

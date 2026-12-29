@@ -89,9 +89,9 @@ The NFC loading system makes your TeensyROM enabled C64/128 into an NFC card ins
 * Connect your NFC reader to the USB Host port of the TeensyROM.
   * Alternatively, a powered USB hub can be used.  This allows the NFC reader, USB Thumb drive, and MIDI device(s) to be connected simultaneously.
 * Power up your C64/TeensyROM
-* In the TeensyROM Main Menu, select **F8** to go to the Settings Menu, then **2** for Config: TeensyROM General
-* Press `b` to cycle "USB Host Serial Dev" to "NFC"
-  * We recommend also cycling "Special IO" (`a`/`A`) to "None" to avoid interference.
+* In the TeensyROM Main Menu, select **F8** to go to the Settings Menu, then **+** for Config: User Interface/Other
+* Press `a` to cycle "USB Host Serial Dev" to "NFC"
+  * We recommend also cycling "Special IO" (`a`/`A` on page **2**, Config: TeensyROM General) to "None" to avoid interference.
 * A reboot is required for this to take effect. Either press `F1` to reboot TeensyROM, or power-cycle the C64.
 * This setting stays persistent when the unit is powered down again.
   * We recommend disabling this option when the reader isn't connected to prevent slow start-up.
