@@ -62,7 +62,6 @@ void setup()
    set_arm_clock(816000000);  //slight overclocking, no cooling required
    
    SetLEDOn;  //On for minimal build, off for main init, then on at end of main init
-   Serial.begin(115200);
 #ifdef VM_EXTENSIONS_ENABLED
    // Validity only. Printing is what clears the report, and USB has not
    // enumerated this early, so the main image prints it once it can be read.
@@ -94,6 +93,9 @@ void setup()
    attachInterrupt( digitalPinToInterrupt(BiDir_Reset_PIN), isrButton, FALLING );
 #endif   
    SetResetAssert; //assert reset until main loop()
+   //Only now, because this waits .75 S, or 2 S with a PC connected. A TR+ doesn't hold reset until the line
+   //  above, and an Ultimate 64 that has started looking for its SIDs by then gets cut short.
+   Serial.begin(115200);
 
 #ifdef Fab04_SpecialButton
    pinMode(Special_Btn_In_PIN, INPUT_PULLUP);

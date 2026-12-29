@@ -141,7 +141,12 @@ void setup()
    //  Reset assertion forces both ExRom/Game low (from C64/128)
    SetExROMAssert; //emulate 8k cart ROM
    SetGameDeassert;
-   delay(100);
+   //At power-up an Ultimate 64 looks for its SIDs at this release, and misses any it hasn't got to
+   //  when reset asserts again. That takes it up to ~260mS by its source; 150mS missed an ARMSID.
+   //  RTCBackupCheck() clears the power-on bit, so a return from MinimalBoot gets the short release.
+   //An Ultimate 64 Elite II starts looking about 1 S after power-on. The Serial.begin() waits in both
+   //  images keep this release later than that, so don't remove them without moving it.
+   delay((SRC_SRSR & SRC_SRSR_IPP_RESET_B) ? 400 : 100);
    
    SetResetAssert; //assert reset until main loop()
 
