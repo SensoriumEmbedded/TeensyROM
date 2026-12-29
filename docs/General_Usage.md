@@ -23,6 +23,7 @@
     * `CRSR or Joystick Up/Down` Move cursor up/down the list of files on the currently selected source device
     * `CRSR or Joystick Left/Right` Page up/down the list of files
     * `Return or Joystick Fire button` Select/run the highlighted file or enter sub-directory
+    * `USB mouse wheel and left button` A mouse in the TeensyROM's USB host port works here too: each notch of the wheel moves the cursor up or down one item, and a left click is the same as Return
   * Additional Keyboard commands:
     * `Up Arrow` Up 1 directory level
     * `a-z`  Search current directory for first item beginning with letter pressed
