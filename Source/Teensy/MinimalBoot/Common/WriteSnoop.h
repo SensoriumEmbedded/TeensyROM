@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Wes Biggs, Kelly Fox
 //
-// Captures the C64's writes to chosen addresses, for a host that plays, logs or
+// Captures the C64's writes to chosen addresses, for code that plays, logs or
 // forwards what a program sends to a chip the cartridge port does not select,
-// such as the SID. For a host built with --host-bus-snoop:
+// such as the SID. It needs fBusSnoopLate: the TR+ main image always has it, and
+// an extension host has it when built with --host-bus-snoop.
 //
 //    WriteSnoop<> SidWrites;
 //
