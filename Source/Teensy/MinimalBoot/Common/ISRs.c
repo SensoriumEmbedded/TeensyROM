@@ -320,9 +320,8 @@ FASTRUN void isrPHI2()
    }  //ROMH
    else if (!GP9_IO1n(GPIO_9)) //IO1: DExx address space
    {
-      Address &= 0xFF;
       #ifdef DbgIOTraceLog
-         BigBuf[BigBufCount] = Address; //initialize w/ address
+         BigBuf[BigBufCount] = Address & 0xFF; //initialize w/ address
       #endif
 
       if (IOHandler[CurrentIOHandler]->IO1Hndlr != NULL) IOHandler[CurrentIOHandler]->IO1Hndlr(Address, R_Wn);
@@ -335,13 +334,11 @@ FASTRUN void isrPHI2()
    
    else if (!GP9_IO2n(GPIO_9))  //IO2: DFxx address space
    {
-      Address &= 0xFF;
-
       if (IOHandler[CurrentIOHandler]->IO2Hndlr != NULL) IOHandler[CurrentIOHandler]->IO2Hndlr(Address, R_Wn);
    }
    
    if (IOHandler[CurrentIOHandler]->CycleHndlr != NULL) IOHandler[CurrentIOHandler]->CycleHndlr(R_Wn);
-#if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
+#if defined(Fab04_FullDMACapable) && defined(FeatBusSnoopLate)
    if (fBusSnoopLate != NULL) fBusSnoopLate(Address, R_Wn);
 #endif
    DbgSnoopTap_AfterHandlers(R_Wn);

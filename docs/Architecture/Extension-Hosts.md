@@ -279,6 +279,18 @@ the whole command protocol is exposed to the LAN, unauthenticated.
 | PSRAM | none: not reserved by the map |
 | USB | none: the image is built `USB_DISABLED` |
 
+## Watching the bus
+
+An IO handler sees the cycles a cartridge select line covers. A host that needs others,
+such as the writes to a SID at `$D400`, builds with `--host-bus-snoop`. `isrPHI2` then calls
+the host's `fBusSnoopLate(Address, R_Wn)` after the handlers on every PHI2 cycle, with the
+whole 16-bit address. The hook only observes: the handlers have already answered. It skips
+the cycles that a DMA transfer of the host's own runs in, and those that an `fBusSnoop` takes.
+
+`Common/WriteSnoop.h` is a hook's other half: a filter for the addresses to watch, and a
+queue of `{cycle stamp, address, data}` that `loop()` drains. Its header shows the few lines
+that connect them. With the default sizes it takes about 9 KiB of DTCM.
+
 ## A host that loads no modules
 
 The table above is the default profile, `--host-profile modules`. A host that will
