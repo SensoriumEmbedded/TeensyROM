@@ -149,6 +149,8 @@ FLASHMEM time_t TimezoneSecs()
    return (int8_t)IO1[rwRegTimezone] * 30 * 60;
 }
 
+//Without this, GCC turns the switch into lookup tables in DTCM
+__attribute__((optimize("no-tree-switch-conversion")))
 FLASHMEM void RTCAdjust()
 {
    //Adjust RTC up/down manually
