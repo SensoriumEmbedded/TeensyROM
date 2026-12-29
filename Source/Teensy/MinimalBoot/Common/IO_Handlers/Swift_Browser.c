@@ -817,39 +817,6 @@ FLASHMEM bool isURLFiltered(const stcURLParse *URL)
    return (strcasecmp(HostNoWWW(URL->host), FrogFindHost)==0);
 }
 
-FLASHMEM void MigrateFrogFindBookmarks()
-{  //Bookmarks saved before the move to FrogFindHost point at the retired host: rewrite them.
-   //Runs at each SwiftLink init, but only writes EEPROM for a bookmark that still needs it.
-   char buf[eepBMURLSize];
-   char NewURL[MaxURLHostSize+MaxURLPathSize+MaxURLPathSize+12];
-   stcURLParse URL;
-
-   for (uint8_t BMNum=0; BMNum < eepNumBookmarks; BMNum++)
-   {
-      uint16_t eepAdURL = eepAdBMURL(BMNum);
-      EEPreadStr(eepAdURL, buf);
-      ParseURL(buf, URL);
-      if (strcasecmp(HostNoWWW(URL.host), FrogFindOldHost) != 0) continue;
-
-      if (strcmp(URL.path, FrogFindReadPath) == 0 && strncmp(URL.postpath, "?a=", 3) == 0)
-      {  //old reader link: add the language, and encode the target as 'f' does (raw mode decodes it)
-         const char *Target = URL.postpath+3;
-         char Encoded[eepBMURLSize];
-         if (strstr(Target, "://") != NULL) //not already encoded
-         {
-            if (!CopyEncode(Target, Encoded, sizeof(Encoded))) continue; //won't fit, leave it
-            Target = Encoded;
-         }
-         sprintf(NewURL, "http://" FrogFindHost FrogFindReadPath FrogFindReadQuery "%s", Target);
-      }
-      else sprintf(NewURL, "http://" FrogFindHost "%s%s", URL.path, URL.postpath);
-
-      if (strlen(NewURL) >= eepBMURLSize) continue; //won't fit, leave it
-      EEPwriteStr(eepAdURL, NewURL);
-      Printf_dbg_sw("BM#%d moved to %s\n", BMNum+1, NewURL);
-   }
-}
-
 FLASHMEM bool DLExtension(const char * Filename)
 {
    char * Extension = strrchr(Filename, '.');
@@ -936,7 +903,7 @@ FLASHMEM bool ModWebConnect(stcURLParse *DestURL, char cMod)
          if(!isURLFiltered(DestURL)) WebConnect(DestURL); //go now if already raw
          else
          {  //strip off frogfind
-            char * ptrURL = strstr(DestURL->postpath, "http");  // "?lg=en-us&a=http%3a//"
+            char * ptrURL = strstr(DestURL->postpath, "http");  // "?a=http%3a//"
             if (ptrURL == NULL)
             {
                SendASCIIErrorStrImmediate("Could not remove filter");
@@ -945,6 +912,8 @@ FLASHMEM bool ModWebConnect(stcURLParse *DestURL, char cMod)
             else
             {
                stcURLParse URL;
+               char * ptrKey = strchr(ptrURL, '&'); //FrogFind's own links end "&amp;k=<key>"; a '&' of the target's own is encoded
+               if (ptrKey != NULL) *ptrKey = 0;
                CopyDecode(ptrURL, ptrURL); //target is encoded, by 'f' and in FrogFind's own links
                ParseURL(ptrURL, URL);
                

@@ -65,7 +65,7 @@ test('IOH_USBMouse answers IO2 reads at $DF30-$DF37 only, and never drives a wri
 for (const divider of [1, 3, 4, 31]) {
   test(`divider ${divider}: each read is the floored change in counts over the divider, in both directions`, { skip }, () => {
     const counts = [-1, -2, 5, 7, -9, 2, 30, -61, 1, 33];
-    const lines = [`settings ${divider.toString(16)}`, 'init'];
+    const lines = [`divider ${divider}`, 'init'];
     const expected = [];
     let total = 0;
     for (const c of counts) {
@@ -77,18 +77,13 @@ for (const divider of [1, 3, 4, 31]) {
   });
 }
 
-test('a stored divider of 0 reads as 4, and only bits 4:0 of the settings byte are the divider', { skip }, () => {
-  const got = run(['settings 0', 'init', ...report(40, 0), read(X), 'settings e3', 'init', ...report(30, 0), read(X)]).map(signed);
-  assert.deepEqual(got, [10, 10]);
-});
-
 test('a changed divider takes effect when the handler next starts', { skip }, () => {
-  const got = run(['settings 1', ...report(8, 0), read(X), 'init', ...report(8, 0), read(X)]).map(signed);
+  const got = run(['divider 1', ...report(8, 0), read(X), 'init', ...report(8, 0), read(X)]).map(signed);
   assert.deepEqual(got, [2, 8]);
 });
 
 test('the wheel at +6 counts notches since its last read, signed, with no divider', { skip }, () => {
-  const got = run(['settings 1f', 'init', ...report(0, 0, 0, 3), read(WHEEL), ...report(0, 0, 0, -2), ...report(0, 0, 0, -1), read(WHEEL), read(WHEEL), read(X)]).map(signed);
+  const got = run(['divider 31', 'init', ...report(0, 0, 0, 3), read(WHEEL), ...report(0, 0, 0, -2), ...report(0, 0, 0, -1), read(WHEEL), read(WHEEL), read(X)]).map(signed);
   assert.deepEqual(got, [3, -3, 0, 0]);
 });
 

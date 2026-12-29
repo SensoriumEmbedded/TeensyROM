@@ -35,6 +35,9 @@ __attribute__((always_inline)) inline void DataPortWriteWaitDMA(uint8_t Data)
    CORE_PIN10_PORTSET = RegBits;
    CORE_PIN10_PORTCLEAR = ~RegBits & GP7_DataMask;
 
+   WaitUntil_nS(nS_DMARWDelay);   //the VIC's own read has to be over first
+   SetRWOutWrite;
+
    WaitUntil_nS(nS_DMADataHold);  // nS_DataHold = 390 (err), 470 OK, 430 OK(?)
    //not checking Phi2 state due to tight timing and early in cycle call can cause early exit
 
@@ -641,10 +644,9 @@ bool DMAByte(uint8_t *Data)
    }
    else
    {  //Write Cycle:
-      SetRWOutWrite;    // <---- set this first/quickly!
       SetAddrBufsOut;   //set address buffers to output
       SetAddrPortDirOut;//set address ports to output 
-      DataPortWriteWaitDMA(*Data);
+      DataPortWriteWaitDMA(*Data);  //takes R/W low
       SetRWInput; //set R/*W back to input
    }
    
@@ -678,7 +680,20 @@ void DMATransferISR()
 
       DMA_Count++;
    }
-   DMA_State = DMA_AutoRun ? DMA_S_StartDisable : DMA_S_TransferComplete;
+#ifndef MinimumBuild  //the extension image runs no locked slices, and has little ITCM left
+   if (DMA_AutoRun)
+   {  //Released here, on the fall that ends the last byte's cycle, for the reason in REUReleaseDMA: the Phi2 edges of
+      //the transfer left the interrupt pending, and a release from that stale entry comes well into Phi2 low.
+      while (GP6_Phi2(ReadGPIO6)); //Find phi2 falling
+      SetDMADeassert;
+      LastCycCnt = ARM_DWT_CYCCNT; //or the next isrPHI2, the CPU's first cycle, takes itself for late
+      GPIO6_ISR = CORE_PIN1_BITMASK;  //PHI2_PIN, write-1-to-clear
+      NVIC_CLEAR_PENDING(IRQ_GPIO6789);
+      DMA_State = DMA_S_DisableReady;
+      return;
+   }
+#endif
+   DMA_State = DMA_S_TransferComplete;
 }
 
 #endif

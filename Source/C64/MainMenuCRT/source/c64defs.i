@@ -26,6 +26,11 @@
    Sprite0Color       = $d027 ;Sprite #0 Color
    BorderColorReg     = $d020 
    BackgndColorReg    = $d021
+   ;VDC, the C128's 80 column chip (a C64 has a SID mirror here):
+   VDCAddr            = $d600 ;Write: register select. Read: bit 7 = ready
+   VDCData            = $d601
+   VDCRegMode         = 25    ;Bitmap and attribute enables; the colors (26) come next
+   VDCRegColors       = 26    ;Text and background color
    ;SID:
    SIDLoc             = $d400
    PadlXReg           = $d419 ;Paddle input X

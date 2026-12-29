@@ -23,6 +23,7 @@ export const PAGE_WORDS = [['Settings', ' Settings'], ['Help', ' Help'], ['port 
 // the build tools themselves do not change the hex, and Fab04FeatureCtl.h is a toggle
 // commonly left modified in a working tree (and edited by --yes), so none of those count.
 export const DIRTY_PATHSPEC = ['--', 'Source/', 'tools/BootLinkerFiles/', 'tools/lib/extension-image.mjs',
+  'tools/lib/gpio-irq-exit.mjs',
   ':(exclude)Source/Teensy/MinimalBoot/Common/Fab04FeatureCtl.h'];
 
 export function versionBase(target, trVersion) {

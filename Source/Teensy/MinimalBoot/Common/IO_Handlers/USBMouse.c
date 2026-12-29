@@ -30,8 +30,6 @@
 #define USBMouse_ReadyByte   0xff
 #define USBMouse_ReadyNext   0x100
 
-extern volatile uint8_t* IO1;  //io1 space/regs
-
 static const char USBMouse_ID[] = "TRM";
 static uint8_t USBMouse_Divider = rpud3MouseDividerDefault;  // set by InitUSBMouse
 static int32_t USBMouse_Counts[USBMouse_Axes];   // USB counts, main loop only
@@ -110,8 +108,7 @@ FLASHMEM void InitUSBMouse()
 {
    usbHostMouse.mouseDataClear();
    USBMouse_Buttons = USBMouse_NewRegsFlag;
-   USBMouse_Divider = IO1[rwRegPwrUpDefaults3] & rpud3MouseDividerMask;
-   if (!USBMouse_Divider) USBMouse_Divider = rpud3MouseDividerDefault;
+   USBMouse_Divider = SettingGet(stgMouseDivider);
    USBMouse_UpdateSteps();
    for (uint8_t Axis = 0; Axis < USBMouse_Axes; Axis++)
    {

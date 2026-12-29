@@ -331,7 +331,7 @@ FLASHMEM uint8_t ContRegAction_DmaTest()
 
 FLASHMEM uint8_t ContRegAction_TISet()
 {  //Get the time from RTC, convert to jiffies for readback into TI/TI$   
-   int8_t tz = (int8_t)IO1[rwRegTimezone]; //time zone to signed
+   int8_t tz = SettingGet(stgTimezone);
    
    //read the RTC time, offset timezone, and reduce to seconds since midnight and convert to jiffies
    uint32_t JifsSinceMidnight = (((uint32_t)Teensy3Clock.get() + (int16_t)tz*30*60) % SECS_PER_DAY)*60; 

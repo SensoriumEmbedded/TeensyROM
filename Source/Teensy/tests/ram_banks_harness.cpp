@@ -3,6 +3,9 @@
 // that writes every bank between file writes unless its bus is held, as it does through the IO
 // handlers while GeoRAM or the REU is installed. Arguments:
 //   numbered|replacing   SaveRAMBanks (the REU's save) or SaveRAMBanksReplacing (GeoRAM's)
+//   load                 LoadRAMBanks (the REU's and GeoRAM's start) instead; prints "begins N",
+//                        the times the card was begun (SDFullInit)
+//   [nocard]             the slot is empty
 //   [holdfails]          HoldC64 cannot stop the computer
 //   [writefails]         the card refuses the second bank's write
 //   [paused]             the host has paused the computer before the save
@@ -100,7 +103,10 @@ static RegMenuTypes RegMenuTypeFromFileName(char **ptrptrFileName)
    *ptrptrFileName += strlen("SD:");
    return rmtSD;
 }
-static bool SDFullInit() { return true; }
+static bool NoCard;
+static int Begins;
+static bool SDFullInit() { Begins++; return !NoCard; }
+static bool SDSlotFilled() { return !NoCard; }
 static bool USBFileSystemWait() { return true; }
 static FS *FSfromSourceID(RegMenuTypes) { return &Card; }
 static void FreeDriveDirMenu() {}
@@ -153,6 +159,7 @@ int main(int argc, char **argv)
       HoldFails |= !strcmp(argv[Arg], "holdfails");
       WriteFails |= !strcmp(argv[Arg], "writefails");
       isFrozen |= !strcmp(argv[Arg], "paused");
+      NoCard |= !strcmp(argv[Arg], "nocard");
    }
 
    std::vector<uint8_t> AtStart;
@@ -165,6 +172,12 @@ int main(int argc, char **argv)
    Card.Files["georam.ram"] = std::vector<uint8_t>(3, 0xee);
    Held = isFrozen;
 
+   if (!strcmp(argv[1], "load"))
+   {
+      LoadRAMBanks(Bank, NumBanks, "SD:georam.ram");
+      std::printf("begins %d\n", Begins);
+      return 0;
+   }
    if (Replacing) SaveRAMBanksReplacing(Bank, NumBanks, "SD:georam.ram");
    else SaveRAMBanks(Bank, NumBanks, "SD:reu.reu");
 

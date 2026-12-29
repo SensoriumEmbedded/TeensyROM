@@ -50,6 +50,17 @@ ShowTRSettings:
    lda #rsstNextIOHndlrName
    jsr PrintSerialString
 
+   ldx #12 ;row REU Size
+   ldy #SetValColumn ;col
+   clc
+   jsr SetCursor
+   jsr GetREUSizeIdx
+   asl
+   tax
+   lda TblMsgREUSize,x
+   ldy TblMsgREUSize+1,x
+   jsr PrintString
+
    ldx #14 ;row Host Serial Control
    ldy #SetValColumn ;col
    clc
@@ -270,6 +281,37 @@ smcNewMouseDivider
    jsr WaitForTRWaitMsg
    jmp ShowTRSettings
 
++  cmp #'i'  ;REU Size Increment
+   bne +
+   jsr GetREUSizeIdx
+   tax
+   inx
+   cpx #NumREUSizes
+   bne UpdREUSize
+   ldx #0
+   jmp UpdREUSize
+
++  cmp #'I'  ;REU Size Decrement
+   bne +
+   jsr GetREUSizeIdx
+   tax
+   bne ++
+   ldx #NumREUSizes
+++ dex
+UpdREUSize  ;X = index in TblMsgREUSize
+   txa
+   beq ++   ;Auto is stored as 0
+   clc
+   adc #rmio2RAMSizeMin-1
+++ sta smcNewREUSize+1
+   lda rwRegMultiIOCfg2+IO1Port
+   and #rmio2RAMSizeMaskInv  ;preserve the other bits
+smcNewREUSize
+   ora #0
+   sta rwRegMultiIOCfg2+IO1Port
+   jsr WaitForTRWaitMsg
+   jmp ShowTRSettings
+
 ;+  cmp #'f'  ;Reboot TeensyROM
 ;   bne +
 ;   lda #139  ; 155 default minus bit 4
@@ -291,6 +333,19 @@ GetMouseDivider:  ;A = the USB mouse divider setting, 1-31
 +  rts
 
 
+GetREUSizeIdx:  ;A = the REU size setting's index in TblMsgREUSize
+   lda rwRegMultiIOCfg2+IO1Port
+   and #rmio2RAMSizeMask
+   cmp #rmio2RAMSizeMax+1
+   bcs +
+   sec
+   sbc #rmio2RAMSizeMin-1
+   beq +
+   bcs ++
++  lda #0  ;stored 0 is Auto, and the unused values read as it
+++ rts
+
+
 MsgTRSettings:
    !tx EscC,EscSourcesColor, ChrRvsOn, " Config: TeensyROM General ", ChrReturn, ChrReturn
    
@@ -298,7 +353,8 @@ MsgTRSettings:
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "a/A", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Special IO:", ChrReturn, ChrReturn
 
    !tx EscC,EscSourcesColor,  "  Kernal replace file: ('K' to sel)", ChrReturn, ChrReturn, ChrReturn
-   !tx EscC,EscSourcesColor,  "  REU Pre-load/save file: ('R' to sel)", ChrReturn, ChrReturn, ChrReturn
+   !tx EscC,EscSourcesColor,  "  REU Pre-load/save file: ('R' to sel)", ChrReturn, ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "i/I", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "        TR+ REU Size:", ChrReturn
    ;                           1234567890123456789012345678901234567890
 
    !tx EscC,EscTimeColor,  " User Interface/other:", ChrReturn
@@ -339,3 +395,33 @@ MsgAltBtnActionRebootTR:
    !tx "Reboot TR ", 0
 MsgAltBtnActionNone:
    !tx "None      ", 0
+
+TblMsgREUSize: ;Auto, then rmio2RAMSizeMin to rmio2RAMSizeMax. Up to rmio2RAMSizeMaxRAM is in RAM
+   !word MsgREUSizeAuto
+   !word MsgREUSize128K
+   !word MsgREUSize256K
+   !word MsgREUSize512K
+   !word MsgREUSize1M
+   !word MsgREUSize2M
+   !word MsgREUSize4M
+   !word MsgREUSize8M
+   !word MsgREUSize16M
+NumREUSizes = (* - TblMsgREUSize)/2
+MsgREUSizeAuto:
+   !tx "Auto (RAM)", 0
+MsgREUSize128K:
+   !tx "128K (RAM)", 0
+MsgREUSize256K:
+   !tx "256K (RAM)", 0
+MsgREUSize512K:
+   !tx "512K (RAM)", 0
+MsgREUSize1M:
+   !tx "1MB (SD)  ", 0
+MsgREUSize2M:
+   !tx "2MB (SD)  ", 0
+MsgREUSize4M:
+   !tx "4MB (SD)  ", 0
+MsgREUSize8M:
+   !tx "8MB (SD)  ", 0
+MsgREUSize16M:
+   !tx "16MB (SD) ", 0

@@ -182,9 +182,6 @@ class FakeBoard:
         first = self.take(1)
         if first and first != bytes([COMMAND_PREFIX]):
             self.stray += first
-        if first == b'b':          # the one single-byte command: BusAnalysis
-            self.send(b'bus ok\n')
-            return
         if first != bytes([COMMAND_PREFIX]):
             return
         second = self.take(1)

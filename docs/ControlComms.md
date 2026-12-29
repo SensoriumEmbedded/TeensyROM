@@ -51,6 +51,7 @@ These commands are processed regardless of what handler is active, even if the T
   * DMA memory access (WriteC64Mem, WriteC64Spans, ReadC64Mem) and SampleWatch — TR+ only
   * REU memory access (WriteREU) — TR+ only
   * C64 pause control (C64PauseOn, C64PauseOff)
+  * Console maintenance (SetEEPDefaults, BusAnalysis) — typeable as `de`/`db`; refused from the USB host port
 
 #### Conditionally-Available Commands
 These commands return `FailToken` (`0x9B7F`) followed by `"Busy!\n"` if the TeensyROM is not idle:
@@ -133,6 +134,8 @@ A C64 reset the TeensyROM doesn't see (reset detect disabled in Settings) doesn'
 |*SampleWatchToken  | 0x64F9  | Count the C64's writes to one address (TR+ Only)|
 |*SnoopTapToken     | 0x64F8  | Record bus cycles on chosen pages and send them back (TR+ Only, `DbgSnoopTap` builds only)|
 |DebugToken        | 0x6467  | Internal debug use only |
+|*SetEEPDefaultsToken | 0x6465 | Reset all TR settings to defaults, applied on reboot; refused from the USB host port |
+|*BusAnalysisToken  | 0x6462  | Sample C64 bus activity and print a report; refused from the USB host port |
 
 *- Always available with full FW (others return "Busy!" if not ready for commands)
 
@@ -241,6 +244,33 @@ Verifies TeensyROM connectivity and responsiveness. Useful as a lightweight hear
 | Send | `{strVersionNumber} ready!\n` (e.g., `"TeensyROM v0.7.2.8 ready!\n"`) |
 
 **Handler:** Device responds immediately with version string and ready status; no separate `AckToken` response. A development build's version may end in `-<tag>` and/or `*` (see [Version Info](#version-info)).
+
+---
+
+### Set EEPROM Defaults
+Resets every TeensyROM setting to its default; the defaults take effect on the next reboot. This replaces the former bare `e` console command, so it stays typeable: `d` then `e` at a terminal on the TR's USB serial port.
+
+**Workflow:**
+| Direction | Data |
+|---|---|
+| Receive | `SetEEPDefaultsToken` — `0x6465` |
+| Send | `"--> Setting EEPROM to defaults\n"` |
+| Send | `"Applied upon reboot\n"` |
+
+**Handler:** `SetEEPDefaults()`; no separate `AckToken` response. The command is refused with `FailToken` and nothing else when it arrives on the USB host port, where a connected device's console output could form the token by accident. Firmware that predates this command answers the token with `Unk cmd: 0x6465` at the TeensyROM menu, or with `FailToken` and `Busy!` while another handler is active or from the minimal image; older full firmware accepts the bare `e` from any port instead (the minimal image never had it).
+
+---
+
+### Bus Analysis
+Samples C64 bus activity, up to 100,000 samples within 2 seconds, and prints a report. While it samples, the TeensyROM does not answer the C64 bus, so run it only when nothing that matters is executing. This replaces the former bare `b` console command: `d` then `b` at a terminal.
+
+**Workflow:**
+| Direction | Data |
+|---|---|
+| Receive | `BusAnalysisToken` — `0x6462` |
+| Send | Sampling notice, then the per-bit report — or `"Bus Snoop function is busy, aborting\n"` when the bus-snoop hook is already in use, with nothing sampled |
+
+**Handler:** `BusAnalysis()`; no `AckToken`. Refused with `FailToken` and nothing else on the USB host port. Firmware that predates this command answers the token with `Unk cmd: 0x6462` at the TeensyROM menu, or with `FailToken` and `Busy!` while another handler is active or from the minimal image; older full firmware accepts the bare `b` from any port instead (the minimal image never had it), and prints the report to the USB device port whoever asked.
 
 ---
 
@@ -578,13 +608,15 @@ Writes host data into REU emulation's memory. The C64 bus is not touched and the
 | Receive | Data bytes (per data length) — send these only after the `AckToken` |
 | Send | `AckToken 0x64CC` once every byte has landed; `FailToken 0x9B7F` and a line of text otherwise |
 
-The REU size is 128 KiB to 512 KiB, a power of two: REU emulation takes as much of the heap as it can get when it starts. A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
+The REU size is a power of two from 128 KiB to 16 MiB. With the TR menu's REU size setting on Auto, its default, it is 128 KiB to 512 KiB: REU emulation takes as much of the heap as it can get when it starts. The setting can choose any of those sizes, and one above 512 KiB keeps the REU in a file on the SD card ([REU size, and REUs larger than RAM](REU_SD.md)). A write that runs past the end of the REU is refused before its data is sent. It is not wrapped around to offset 0, as a C64 transfer's REU address is.
 
 A write with length `0` sends no data and gets its final `AckToken` at once. Sent at offset `0`, it is a probe: it tells a sender that the command exists and that REU emulation is running, and gives the REU size, without changing anything.
 
+To an REU kept on the SD card, the data goes into the pages REU emulation holds in RAM, each read in from the card first if it is not there. If a page cannot be read, the board answers `FailToken` and a line of text when the data reaches that page, and discards the rest as below; the bytes before that page are already in REU memory.
+
 If the data stops arriving part way, the board answers `FailToken` and a line of text, never `AckToken`, and goes on discarding what the sender still owes until a second passes with nothing arriving. The bytes that arrived before the stop are already in REU memory. Wait for that second of quiet before sending the next command, or the board may discard it too.
 
-The C64 can start an REU transfer at any time, including part way through a write: its transfer runs at once and sees some of the old bytes and some of the new. A sender whose C64 program fetches from the range being written must keep the program off that range until the final `AckToken`.
+The C64 can start an REU transfer at any time, including part way through a write: its transfer runs at once and sees some of the old bytes and some of the new. To an REU kept on the SD card, a transfer that needs a page not in RAM instead holds the C64 until the write has ended, and then runs. A sender whose C64 program fetches from the range being written must keep the program off that range until the final `AckToken`.
 
 Firmware that predates this command answers the token with `Unk cmd: 0x64fa`, or with `FailToken` and `Busy!`, rather than an `AckToken`. So does the minimal image, and a TeensyROM without the REU (Fab 0.2/0.3) answers `FailToken` and `No REU on this board`. A sender that waits for the first `AckToken` stops there.
 

@@ -60,26 +60,31 @@
 
 FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
 {  //ThisCmdChannel->available() confirmed before calling
-   CmdChannel = ThisCmdChannel;
-
    if (CurrentIOHandler == IOH_TR_BASIC) return; //special case, handler will take care of serial input
    
-   uint8_t CharIn = CmdChannel->read();
+   uint8_t CharIn = ThisCmdChannel->read();
+
+   //The USB host port carries only the framed 'd' protocol (docs/ControlComms.md): a console
+   //device plugged in there (a Meatloaf, for one) prints text whenever it likes, and a stray
+   //letter in that text must not run a console command, nor claim CmdChannel: the TR's status
+   //messages keep going to whoever last commanded it, not to the console device. The TR's own
+   //USB port and TCP only ever hear a sender that opened them on purpose.
+   if (ThisCmdChannel == &USBHostSerial && CharIn != 0x64) return;
+
+   CmdChannel = ThisCmdChannel;
    switch (CharIn)
    {
       case 0x64: //'d' remote command identifier (first byte)
          ProcessCommand();
          break;
-      case 'e': //Reset EEPROM to defaults
-         SetEEPDefaults();
-         CmdChannel->println("Applied upon reboot");
-         break;
-      case 'b': //bus analysis
-         BusAnalysis();
-         break;
    #ifdef Dbg_SerBusLat
       case 'U': //bus latency of USB controller and GPIO accesses
          BusLatency();
+         break;
+   #endif
+   #ifdef Dbg_SerIsrWait
+      case 'W': //whether each PHI2 interrupt starts and ends in time
+         IsrWaitCommand();
          break;
    #endif
          
@@ -477,7 +482,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
    #ifdef Dbg_SerTimChg
       case 't': //timing commands, 2 letters and 3-4 numbers
          CmdChannel->printf("-----\n");
-         {  //the letter can arrive after the 't' too, and read as a top-level command ('e' resets the EEPROM). A bare 't' lists
+         {  //the letter can arrive after the 't' too, and read as a top-level command (before 'de', a stray 'e' reset the EEPROM). A bare 't' lists
             //  after this wait, and host tools take 0.3 S of quiet after the "-----" as the end of the listing: keep it well under
             uint32_t StartTOMillis = millis();
             while(!CmdChannel->available() && (millis() - StartTOMillis) < 100) CmdInputPoll();
@@ -513,6 +518,9 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                break;
             case 'e': //nS_DMASetup change
                GetDigits(3, &nS_DMASetup);
+               break;
+            case 'j': //nS_DMARWDelay change
+               GetDigits(3, &nS_DMARWDelay);
                break;
             case 'w': //nS_DMADataHold change
                GetDigits(3, &nS_DMADataHold);
@@ -563,6 +571,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                nS_RWnReady  = Def_nS_RWnReady;
                nS_DMAAssert = Def_nS_DMAAssert;
                nS_DMABAWait = Def_nS_DMABAWait;
+               nS_DMARWDelay = Def_nS_DMARWDelay;
                Cyc_KernProp = Def_Cyc_KernProp;
                nS_KSenseSample = Def_nS_KSenseSample;
                CmdChannel->printf("Defaults set (%s %s)\n", (IO1[wRegVid_TOD_Clks] & rvtcNTSC) ? "NTSC" : "PAL",
@@ -584,6 +593,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          CmdChannel->printf("\t nS_DMAAssert %03d (ta###)\n", nS_DMAAssert);
          CmdChannel->printf("\t nS_DMABAWait %03d (tb###)\n", nS_DMABAWait);
          CmdChannel->printf("\t nS_DMASetup  %03d (te###)\n", nS_DMASetup);
+         CmdChannel->printf("\t nS_DMARWDelay   %03d (tj###)\n", nS_DMARWDelay);
          CmdChannel->printf("\t nS_DMADataHold  %03d (tw###)\n", nS_DMADataHold);
          CmdChannel->printf("\t nS_DMADataSetup %03d (ty###)\n", nS_DMADataSetup);
          CmdChannel->printf("\t Cyc_KernProp  %02d (tk##)\n", Cyc_KernProp);
@@ -666,7 +676,26 @@ FLASHMEM void ProcessCommand()
          return;
       case FWCheckToken: //Check firmware type
          SendU16(FWFullToken);
-         return;   
+         return;
+      //"de" and "db", typeable at a terminal; refused from the USB host port, where a
+      //console device's own text can form any printable token pair by accident
+      case SetEEPDefaultsToken: //Reset EEPROM settings to defaults
+         if (CmdChannel == &USBHostSerial)
+         {
+            SendU16(FailToken);
+            return;
+         }
+         SetEEPDefaults();
+         CmdChannel->println("Applied upon reboot");
+         return;
+      case BusAnalysisToken: //Sample and report C64 bus activity
+         if (CmdChannel == &USBHostSerial)
+         {
+            SendU16(FailToken);
+            return;
+         }
+         BusAnalysis();
+         return;
    }
 
 
@@ -679,7 +708,7 @@ FLASHMEM void ProcessCommand()
 
    if (CurrentIOHandler != IOH_TeensyROM && !ASIDAllowed)
    {
-      //left unread, the time bytes would each run as a command of their own: 'e' resets EEPROM
+      //left unread, the time bytes would each run as a command of their own: a 0x64 can reset or launch
       uint32_t RefusedTime;
       if (TokenVal == SetRTCToken) GetUInt(&RefusedTime, 4);
       SendU16(FailToken);
@@ -1752,6 +1781,13 @@ FLASHMEM void WriteREUCommand()
    for (uint32_t Done = 0, Run; Done < Len; Done += Run)
    {
       uint8_t *To = REUBankRun(Offset + Done, Len - Done, &Run);
+      if (!To)
+      {  //an SD-backed REU's page that could not be read in from the card
+         SendU16(FailToken);
+         CmdChannel->printf(PSTR("REU page at $%06lx can't be read from the SD card\n"), Offset + Done);
+         DiscardCmdInput(Len - Done, Began, sizeof Head + Len);
+         return;
+      }
       if (!ReceiveSpanBytes(To, Run, Len - Done - Run, Began, sizeof Head + Len)) return;
    }
    SendAckNow();

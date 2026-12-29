@@ -51,6 +51,11 @@ add your handler in the same position (relative to neighboring handlers) in all 
   cartridge type, add a `(uint16_t)Cart_<Name>, IOH_<Name>,` row to `HWID_IOH_Assoc[]`
   (the `Cart_<Name>` constant is usually already `#define`d nearby from CRT-format docs).
 
+If the Settings menu can select the handler (it comes at or before `LastSelectableIOH`), also
+add its row to `SpecialIOChoices` in `Source/Teensy/Settings/SettingsCatalog.h`, with the label
+the same as its `Name`, and run
+`UPDATE_SETTINGS_CATALOG=1 node --test Source/Teensy/tests/settings.test.js`.
+
 **Include-order matters** if your handler references another handler's global (see the
 reused-global pattern below) — your `#include` must come after the file that declares that
 global, since these are all textually included into one translation unit.

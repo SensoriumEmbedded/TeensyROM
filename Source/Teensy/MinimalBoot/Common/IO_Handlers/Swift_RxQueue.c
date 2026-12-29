@@ -179,25 +179,21 @@ FLASHMEM void AddUpdatedToRxQueueLN()
 FLASHMEM void AddDHCPEnDisToRxQueueLN()
 {
    AddToPETSCIIStrToRxQueue(" DHCP: ");
-   if (EEPROM.read(eepAdDHCPEnabled)) AddToPETSCIIStrToRxQueueLN("Enabled");
+   if (SettingGet(stgDHCP)) AddToPETSCIIStrToRxQueueLN("Enabled");
    else AddToPETSCIIStrToRxQueueLN("Disabled");
 }
   
 FLASHMEM void AddDHCPTimeoutToRxQueueLN()
 {
-   uint16_t invalU16;
    char buf[50];
-   EEPROM.get(eepAdDHCPTimeout, invalU16);
-   sprintf(buf, " Init Timeout: %dmS", invalU16);
+   sprintf(buf, " Init Timeout: %dmS", (int)SettingGet(stgDHCPTimeout));
    AddToPETSCIIStrToRxQueueLN(buf);
 }
   
 FLASHMEM void AddDHCPRespTOToRxQueueLN()
 {
-   uint16_t invalU16;
    char buf[50];
-   EEPROM.get(eepAdDHCPRespTO, invalU16);
-   sprintf(buf, " DHCP Response Timeout: %dmS", invalU16);
+   sprintf(buf, " DHCP Response Timeout: %dmS", (int)SettingGet(stgDHCPResponseTimeout));
    AddToPETSCIIStrToRxQueueLN(buf);
 } 
 

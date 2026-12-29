@@ -94,6 +94,8 @@ import { definesMacro } from './lib/source-text.mjs';
 import { patchUsbIrqMasking } from './lib/usb-irq-mask.mjs';
 import { USB_KEYBOARD_PATCHES, USB_KEYBOARD_TYPE } from './lib/usb-keyboard.mjs';
 import { patchUsbRegisterWindow, USB_REGISTER_WINDOW_FILES } from './lib/usb-register-window.mjs';
+import { patchUsbRxCache, USB_RX_CACHE_FILES } from './lib/usb-rx-cache.mjs';
+import { patchGpioIrqExit, dispatcherBarriers, GPIO_DISPATCHER } from './lib/gpio-irq-exit.mjs';
 import { heavyLibcLinked } from './lib/heavy-libc.mjs';
 import { masksInFlash, FLASH_START, FLASH_END } from './lib/flash-masks.mjs';
 import { combineHex, FLASH_BASE, MAIN_BASE, VM_BASE } from './lib/hex.mjs';
@@ -448,6 +450,12 @@ const privateCore = path.join(privateData, 'packages/teensy/hardware/avr', TEENS
     const source = path.join(privateCore, file);
     write(source, patchUsbRegisterWindow(read(source), file));
   }
+  for (const file of USB_RX_CACHE_FILES) {
+    const source = path.join(privateCore, file);
+    write(source, patchUsbRxCache(read(source), file));
+  }
+  const interruptC = path.join(privateCore, 'interrupt.c');
+  write(interruptC, patchGpioIrqExit(read(interruptC)));
 }
 const linkers = path.join(root, 'tools/BootLinkerFiles');
 if (!hostOnly && !(skipMinimalBuild && skipTeensyBuild)) {
@@ -508,7 +516,7 @@ function writeLinkerFiles(suffix, { ld, bootdata } = {}) {
 }
 
 function build(name, { inoPath, fqbn, suffix, elfStem, ld, bootdata, usbType, extraDefs = '', minFreeLocals = 0, checkHeavyLibc = false,
-  failOnFlashMasks = true }) {
+  failOnFlashMasks = true, dispatcherOptional = false }) {
   console.log(`\n[${name}] Building`);
   writeLinkerFiles(suffix, { ld, bootdata });
   const buildDir = path.join(runRoot, name);
@@ -572,6 +580,14 @@ function build(name, { inoPath, fqbn, suffix, elfStem, ld, bootdata, usbType, ex
       'Constraints.md has the reasons, and tools/lib/flash-masks.mjs the core functions allowed.';
     if (failOnFlashMasks) throw new Error(`[${name}] ${detail}`);
     console.warn(`[${name}] warning: ${detail}`);
+  }
+  const barriers = dispatcherBarriers(run(armBin + 'objdump' + exeSuffix, ['-d', `--disassemble=${GPIO_DISPATCHER}`, elf], env),
+    { optional: dispatcherOptional });
+  if (barriers.length) {
+    throw new Error(`[${name}] ${GPIO_DISPATCHER} holds ` +
+      `${barriers.map(([barrier, address]) => `a ${barrier} at 0x${address.toString(16)}`).join(', ')}. ` +
+      'It makes the PHI2 interrupt wait for memory writes the interrupted code left unfinished, past the next bus cycle. ' +
+      'tools/lib/gpio-irq-exit.mjs takes it out of the core and has the reasons.');
   }
   const sizes = run(armBin + 'size' + exeSuffix, ['-A', elf], env);
   write(path.join(runRoot, `${name}.size`), sizes);
@@ -671,6 +687,7 @@ if (withExtensions && !skipExtensionBuild) {
     // A third-party host's own code is its author's to place, but it compiles the shared
     // MinimalBoot sources too, and a mask of theirs inlined into its code still shows this way.
     failOnFlashMasks: stockHost,
+    dispatcherOptional: !stockHost,
   });
 } else if (withExtensions) {
   console.log('\n[extension] Skipped (--skip-extension-build)');
