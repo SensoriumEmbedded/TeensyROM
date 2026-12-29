@@ -419,8 +419,6 @@ FLASHMEM void HandleExecution()
          LOROM_Image = NULL;
          HIROM_Image = MenuSelCpy.Code_Image;
          CartLoaded=true;
-         NVIC_DISABLE_IRQ(IRQ_ENET); //disable ethernet interrupt when emulating VIC cycles
-         NVIC_DISABLE_IRQ(IRQ_PIT);
          EmulateVicCycles = true;
          break;
       case rtBin8kLo:
@@ -464,6 +462,11 @@ FLASHMEM void HandleExecution()
       BootComplete = true; //C64 resets straight into the cart; when started without the menu (autolaunch, relaunch from MinimalBoot) nothing else sets it
       doReset=true;
       IOHandlerSelectInit();
+      if (EmulateVicCycles) //checked after the handler init: EasyFlash can load as 8kHi, but clears it
+      {
+         NVIC_DISABLE_IRQ(IRQ_ENET); //disable ethernet interrupt when emulating VIC cycles
+         NVIC_DISABLE_IRQ(IRQ_PIT);
+      }
    }
 
 }
