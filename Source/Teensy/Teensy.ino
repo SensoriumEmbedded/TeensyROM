@@ -38,6 +38,7 @@
 #include "LoadedListing.h"
 #include "GEOS/GeosTargets.h"
 #include "Unzip/Unzip.h"
+#include "FileOps/FileOps.h"
 #include "MainMenuItems.h"
 #ifdef VM_EXTENSIONS_ENABLED
    // Before IOHandlers.h: PollingHndlr_TeensyROM is where the record is shown.

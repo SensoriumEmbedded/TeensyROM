@@ -27,11 +27,34 @@ PrintSerialString:
    ;load Acc with RegSerialStringSelect # that will be serialized out from TR port
    sta rwRegSerialString+IO1Port   ;selects message and resets to start of string
 PrintSerialStringLoaded: ;message already selected
--  lda rwRegSerialString+IO1Port
-   beq +
+SerStrNextChar:
+   lda rwRegSerialString+IO1Port
+   beq SerStrDone
+   cmp #EscC
+   beq SerStrEscape
+SerStrSendChar:
    jsr SendChar
-   jmp -
-+  rts
+   jmp SerStrNextChar
+SerStrEscape: ;the TR's escape: a colour ref's digit, or + / - for reverse on / off
+   lda rwRegSerialString+IO1Port
+   cmp #'+'
+   bne +
+   lda #ChrRvsOn
+   bne SerStrSendChar ;always
++  cmp #'-'
+   bne +
+   lda #ChrRvsOff
+   bne SerStrSendChar ;always
++  sec
+   sbc #'0'
+   cmp #NumColorRefs
+   bcs SerStrNextChar ;not a colour ref: skip it
+   tax
+   lda TblEscC, x
+   sta $0286  ;set text color
+   jmp SerStrNextChar
+SerStrDone:
+   rts
  
 PrintString:
    ;replaces BASIC routine jsr $ab1e when unavailable

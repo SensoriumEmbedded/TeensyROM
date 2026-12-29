@@ -598,28 +598,43 @@ DirectRunFromTeensyMenu:
    jmp CtlWriteWaitDotsAnyKeyListMenuHighlightCur
  
    
-+  cmp #ChrDelete ;Delete highlighted file
++  cmp #'I' ;Info page for the highlighted file or folder, where N renames and DEL deletes
    bne +
    jsr PrintBanner ;SourcesColor
    lda TblEscC+EscSourcesColor
    sta $0286  ;set text color
-   ;header message comes from DeleteFileCheck()
-   lda #rCtlDeleteFileCheckWAIT ;shows the file, or why it can't go
+   ;the page comes from FileInfo()
+   lda #rCtlFileInfoWAIT
    sta wRegControl+IO1Port
-   jsr WaitForTRDots
-   lda rwRegScratch+IO1Port ;non-zero: it can, and the y/n prompt is up
-   beq ++
+   jsr WaitForTRDotsNoSpinner
+   lda rwRegScratch+IO1Port ;1: the page is up and N or DEL can act on the item, 2: up for a look only
+   bne InfoWaitKey
+   jsr AnyKeyMsgWait ;refused, leave the message up
+   jmp InfoBackToList
+InfoWaitKey:
+   sta smcInfoActs+1 ;the page's answer, kept while waiting for the key
 -  jsr CheckForIRQGetIn
    beq -
-   cmp #'y'
-   bne +++  ;anything else cancels, straight back to the list
-   lda #rCtlDeleteFileWAIT
-   sta wRegControl+IO1Port
-   jsr WaitForTRDots
-   lda rwRegScratch+IO1Port ;non-zero: deleted, listing reloaded
-   bne +++
-++ jsr AnyKeyMsgWait ;refused or failed, leave the message up
-+++ jsr ListMenuItems ; reprint menu
+smcInfoActs
+   ldx #1
+   cpx #1
+   bne InfoBackToList ;a look only: any key goes back
+   cmp #'n'
+   bne InfoNotRename
+   jsr RenameHighlighted
+   jmp InfoBackToList
+InfoNotRename:
+   cmp #ChrDelete
+   bne InfoBackToList ;any other key goes back
+   jsr DeleteHighlighted
+InfoBackToList:
+   jsr ListMenuItems ; reprint menu
+   jmp HighlightCurrent
+
++  cmp #ChrDelete ;Delete highlighted file or folder
+   bne +
+   jsr DeleteHighlighted
+   jsr ListMenuItems ; reprint menu
    jmp HighlightCurrent
 
 +  jmp WaitForJSorKey
@@ -627,6 +642,91 @@ DirectRunFromTeensyMenu:
 ; ******************************* Subroutines ******************************* 
 
 ___Subroutines________________________________:
+
+DeleteHighlighted:  ;asks, then deletes the highlighted file or folder; the caller redraws the list
+   jsr PrintBanner ;SourcesColor
+   lda TblEscC+EscSourcesColor
+   sta $0286  ;set text color
+   ;header message comes from DeleteFileCheck()
+   lda #rCtlDeleteFileCheckWAIT ;shows the file or folder, or why it can't go
+   sta wRegControl+IO1Port
+   jsr WaitForTRDotsNoSpinner
+   lda rwRegScratch+IO1Port ;non-zero: it can, and the y/n prompt is up
+   beq DeleteShowMsg
+-  jsr CheckForIRQGetIn
+   beq -
+   cmp #'y'
+   bne DeleteDone  ;anything else cancels, straight back to the list
+   lda #rCtlDeleteFileWAIT
+   sta wRegControl+IO1Port
+   jsr WaitForTRDotsNoSpinner
+   lda rwRegScratch+IO1Port ;non-zero: deleted, listing reloaded
+   bne DeleteDone
+DeleteShowMsg:
+   jsr AnyKeyMsgWait ;refused or failed, leave the message up
+DeleteDone:
+   rts
+
+RenameHighlighted:  ;the name editor for the highlighted file or folder, then the rename; the caller redraws the list
+   jsr PrintBanner ;SourcesColor
+   lda TblEscC+EscSourcesColor
+   sta $0286  ;set text color
+   ;header and the current name come from RenameCheck(), cursor left at the name's end
+   lda #rCtlRenameCheckWAIT
+   sta wRegControl+IO1Port
+   jsr WaitForTRDotsNoSpinner
+   lda rwRegScratch+IO1Port ;non-zero: the name editor is up
+   beq RenameShowMsg
+   jsr RenameShowCursor
+RenameNextKey:
+   jsr CheckForIRQGetIn
+   beq RenameNextKey
+   cmp #ChrReturn
+   beq RenameIt
+   cmp #ChrStop
+   beq RenameDone ;cancel, nothing changed
+   sta rwRegScratch+IO1Port ;the TR keeps the name: send it the key
+   lda #rCtlRenameKeyWAIT
+   sta wRegControl+IO1Port
+   jsr WaitForTRNoDots ;a dot would land in the name
+   jsr ClearWaitSpinner
+   lda rwRegScratch+IO1Port ;what to print for the key, zero for nothing
+   beq RenameNextKey
+   cmp #ChrDelete
+   beq RenameBackspace
+   jsr SendChar ;the typed character, over the cursor
+   jsr RenameShowCursor
+   jmp RenameNextKey
+RenameBackspace: ;the cursor moves back onto the last character, which goes
+   lda #' '
+   jsr SendChar ;clears the cursor
+   lda #ChrCRSRLeft
+   jsr SendChar
+   jsr SendChar
+   jsr RenameShowCursor
+   jmp RenameNextKey
+RenameIt:
+   lda #' '
+   jsr SendChar ;clears the cursor
+   lda #rCtlRenameWAIT
+   sta wRegControl+IO1Port
+   jsr WaitForTRDotsNoSpinner
+   lda rwRegScratch+IO1Port ;non-zero: renamed (or unchanged), listing reloaded
+   bne RenameDone
+RenameShowMsg:
+   jsr AnyKeyMsgWait ;refused or failed, leave the message up
+RenameDone:
+   rts
+
+RenameShowCursor: ;a solid block where the next character goes, with the screen cursor left on it
+   lda #ChrRvsOn
+   jsr SendChar
+   lda #' '
+   jsr SendChar
+   lda #ChrRvsOff
+   jsr SendChar
+   lda #ChrCRSRLeft
+   jmp SendChar
 
 
 ;                           list out item number, type, & names
@@ -1018,6 +1118,13 @@ AnyKeyMsgWait:
    beq -
    rts
 
+WaitForTRDotsNoSpinner: ;WaitForTRDots for a page with no clock, which would otherwise keep the last spinner character
+   jsr WaitForTRDots
+ClearWaitSpinner:
+   lda #' '
+   sta C64ScreenRAM+40*2-2 ;the spinner WaitForTRMain turns
+   rts
+
 StartSelItem_WaitForTRDots:
    lda #rCtlStartSelItemWAIT ;kick off the selection
    sta wRegControl+IO1Port   
@@ -1033,6 +1140,7 @@ WaitForTRWaitMsg:  ;Print Waiting message in upper right and waits
    lda #<MsgWaiting
    ldy #>MsgWaiting
    jsr PrintString
+WaitForTRNoDots:  ;waits with no message and no dots, for a wait the user shouldn't see
    ldy #$ff ;don't print dots
 WaitForTRMain   ;Main wait loop
    inc C64ScreenRAM+40*2-2 ;spinner @ top-1, right-1

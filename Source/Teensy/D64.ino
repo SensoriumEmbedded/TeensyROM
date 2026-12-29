@@ -76,7 +76,8 @@ FLASHMEM uint8_t ItemTypeFromDxxFileType(uint8_t FileType)
    return RetItemType;
 }
 
-FLASHMEM static bool AddDxxEntry(void *Context, const uint8_t *Name, uint8_t FileType, uint8_t FileTrack, uint8_t FileSect)
+FLASHMEM static bool AddDxxEntry(void *Context, const uint8_t *Name, uint8_t FileType, uint8_t FileTrack, uint8_t FileSect,
+                                 uint16_t Blocks)
 {
    if (NumDrvDirMenuItems >= MaxMenuItems) return false;
 
@@ -95,6 +96,7 @@ FLASHMEM static bool AddDxxEntry(void *Context, const uint8_t *Name, uint8_t Fil
 
    DriveDirMenu[NumDrvDirMenuItems].Name = Entry;
    DriveDirMenu[NumDrvDirMenuItems].ItemType = ItemTypeFromDxxFileType(FileType);
+   DriveDirMenu[NumDrvDirMenuItems].Size = Blocks * 256u; //the entry's own size, 256 bytes a block, until loading replaces it
    Printf_dbg("   Name:%s\n", Entry);
    NumDrvDirMenuItems++;
    return true;

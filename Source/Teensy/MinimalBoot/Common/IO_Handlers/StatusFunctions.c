@@ -1458,78 +1458,397 @@ FLASHMEM void ShowExtPackages()
 #endif
 }
 
-// Delete the highlighted file, from the main menu's INST/DEL key. Two steps, like the NFC
-// tag pair: the check shows the file and answers in rwRegScratch whether it can go, the
-// C64 asks the user, and the delete runs only on a yes. rwRegScratch stays zero on a
-// refusal or a failure, and the message says which.
-// Every message here is PSTR(): a bare literal lands in .rodata, which the linker
-// script places in DTCM, and the menu's own messages already fill enough of it.
-FLASHMEM static bool DeletableSelection()
+// Delete the highlighted file or folder, from the main menu's INST/DEL key, and show its info page, from
+// Shift+I, where N renames it and INST/DEL deletes it.
+// Delete is two steps, like the NFC tag pair: the check shows the item and answers in rwRegScratch whether it
+// can go, the C64 asks the user, and the delete runs only on a yes. A folder goes with everything in it
+// (FileOps/FileOps.h); the check counts what that is first, and refuses one too deep or long for the walk, so
+// a refusal leaves everything in place. Rename is three: the check shows the item and starts the name editor
+// with its current name, each key goes to RenameKey, which keeps the name and says what the C64 should print,
+// and Return renames. rwRegScratch stays zero on a refusal or a failure, and the message says which.
+// Every message here is PSTR(): a bare literal lands in .rodata, which the linker script places in DTCM, and
+// the menu's own messages already fill enough of it.
+
+static char RenameTyped[FILEOPS_MAX_TYPED + 1];  // the name editor's line, from RenameCheck to RenameSelected
+
+FLASHMEM static bool MenuFsScan(void *Ctx, const char *Dir, bool (*Each)(void *Arg, const char *Name, bool IsDir),
+                                void *Arg)
 {
+   File Folder = ((FS *)Ctx)->open(Dir);
+   if (!Folder) return false;
+   if (!Folder.isDirectory())
+   {
+      Folder.close();
+      return false;
+   }
+   // Each entry is closed before Each sees its name, since Each may remove it; the copy is on the RAM2 heap,
+   // not the stack, as one level of the walk is open for each folder deep it goes
+   char *Name = (char *)malloc(MaxItemNameLength + 156);  // FAT's longest name, 255, and its terminator
+   if (!Name)
+   {
+      Folder.close();
+      return false;
+   }
+   while (File Entry = Folder.openNextFile())
+   {
+      snprintf(Name, MaxItemNameLength + 156, PSTR("%s"), Entry.name());
+      const bool IsDir = Entry.isDirectory();
+      Entry.close();
+      if (!Each(Arg, Name, IsDir)) break;
+   }
+   free(Name);
+   Folder.close();
+   return true;
+}
+
+FLASHMEM static bool MenuFsRemove(void *Ctx, const char *Path, bool IsDir)
+{
+   return IsDir ? ((FS *)Ctx)->rmdir(Path) : ((FS *)Ctx)->remove(Path);
+}
+
+FLASHMEM static bool MenuFsExists(void *Ctx, const char *Path)
+{
+   return ((FS *)Ctx)->exists(Path);
+}
+
+FLASHMEM static bool MenuFsRename(void *Ctx, const char *From, const char *To)
+{
+   return ((FS *)Ctx)->rename(From, To);
+}
+
+FLASHMEM static FS *SelectedFS()
+{
+   return IO1[rWRegCurrMenuWAIT] == rmtSD ? (FS *)&SD : (FS *)&firstPartition;
+}
+
+// The highlighted item's own name on the drive; a folder's listing name starts with '/'
+FLASHMEM static const char *SelectedDriveName()
+{
+   const StructMenuItem *Item = &MenuSource[SelItemFullIdx];
+   return Item->ItemType == rtDirectory ? Item->Name + 1 : Item->Name;
+}
+
+FLASHMEM static bool SelectedIsFolder()
+{
+   return MenuSource[SelItemFullIdx].ItemType == rtDirectory;
+}
+
+// Colours inside these pages' messages. The C64's PrintSerialString takes $01 and then a colour ref's digit,
+// which picks that ref's colour from the user's menu colour settings, or + or - for reverse on or off.
+#define MsgText  "\x01" "5"                 // EscSourcesColor: general text and descriptions
+#define MsgValue "\x01" "6"                 // EscNameColor: file names and values
+#define MsgKey   "\x01" "4" "\x01" "+"      // EscOptionColor, reversed: a key to press
+#define MsgKeyEnd "\x01" "-" MsgText        // back to plain text after a key
+static_assert(EscOptionColor == 4 && EscSourcesColor == 5 && EscNameColor == 6,
+              "the colour digits in MsgText, MsgValue and MsgKey follow ColorRefOffsets");
+
+// Shows the highlighted item under Header and says whether it is one this can act on: a file or folder on
+// SD or USB, outside a disk image, and not the up-dir entry or <Empty>. Path gets its full drive path.
+FLASHMEM static bool ShowDriveSelection(const char *Header, char *Path, size_t Size)
+{
+   SelItemFullIdx = MenuIdxFromRegs(IO1[rwRegCursorItemOnPg]);
+   IO1[rwRegScratch] = 0;  //the answer until proven otherwise
    if (IO1[rWRegCurrMenuWAIT] == rmtTeensy)
    {
-      SendMsgPrintfln(PSTR("Select file from SD or USB only\r"));
+      SendMsgPrintfln(PSTR(MsgText "%s\r\rSelect a file or folder\ron SD or USB\r"), Header);
       return false;
    }
 
-   const size_t PathLen = strlen(DriveDirPath);
-   if (PathLen && DriveDirPath[PathLen-1] == '*') //a disk image's entries, not files on the drive
+   const StructMenuItem *Item = &MenuSource[SelItemFullIdx];
+   const size_t DirLen = strlen(DriveDirPath);
+   if ((DirLen && DriveDirPath[DirLen-1] == '*') ||  //a disk image's entries, not files on the drive
+       Item->ItemType == rtNone || strcmp(Item->Name, UpDirString) == 0)
    {
-      SendMsgPrintfln(PSTR("Can't delete from inside a disk image\r"));
+      SendMsgPrintfln(PSTR(MsgText "%s\r\rSelect a file or folder\ron SD or USB\r"), Header);
       return false;
    }
 
-   const uint8_t Type = MenuSource[SelItemFullIdx].ItemType;
-   if (Type == rtDirectory || Type == rtNone)
+   const bool Fits = FileOpsJoin(Path, Size, DriveDirPath, SelectedDriveName());
+   SendMsgPrintfln(PSTR(MsgText "%s\r" MsgValue "%s:%s\r" MsgText), Header,
+                   IO1[rWRegCurrMenuWAIT] == rmtSD ? PSTR("SD") : PSTR("USB"), Fits ? Path : SelectedDriveName());
+   if (!Fits)
    {
-      SendMsgPrintfln(PSTR("Only files can be deleted\r"));
+      SendMsgPrintfln(PSTR("Path too long\r"));
       return false;
    }
    return true;
 }
 
+FLASHMEM static void InitMenuFsIO(struct FileOpsIO *IO)
+{
+   IO->Ctx = SelectedFS();
+   IO->Scan = MenuFsScan;
+   IO->Remove = MenuFsRemove;
+   IO->Exists = MenuFsExists;
+   IO->Rename = MenuFsRename;
+}
+
 FLASHMEM void DeleteFileCheck()
 {
-   char PathMsg[MaxPathLength];
-
+   char Path[MaxNamePathLength];
    SelItemFullIdx = MenuIdxFromRegs(IO1[rwRegCursorItemOnPg]);
-   IO1[rwRegScratch] = 0; //needed for GetCurrentFilePathName, and the answer until proven deletable
-   const bool PathFits = GetCurrentFilePathName(PathMsg, sizeof PathMsg);
-   SendMsgPrintfln(PSTR("Delete File:\r%s\r"), PathMsg);
+   const bool Folder = SelectedIsFolder();
+   if (!ShowDriveSelection(Folder ? PSTR("Delete Folder:") : PSTR("Delete File:"), Path, sizeof Path)) return;
 
-   if (!DeletableSelection()) return;
-
-   if (!PathFits)
+   if (!Folder)
    {
-      SendMsgPrintfln(PSTR("Path incomplete or too long\r"));
+      SendMsgPrintfln(PSTR("Delete this file? " MsgKey "y" MsgKeyEnd "/" MsgKey "n" MsgKeyEnd));
+      IO1[rwRegScratch] = 1;
       return;
    }
 
-   SendMsgPrintfln(PSTR("Delete this file? y/n"));
+   struct FileOpsIO IO;
+   InitMenuFsIO(&IO);
+   uint32_t Files, Folders;
+   bool Capped;
+   char Error[FILEOPS_ERROR_SIZE];
+   if (!FileOpsCount(&IO, Path, sizeof Path, &Files, &Folders, &Capped, Error))
+   {
+      SendMsgPrintfln(PSTR("%s\r"), Error);
+      return;
+   }
+   if (Files + Folders == 0) SendMsgPrintfln(PSTR("Delete this empty folder? " MsgKey "y" MsgKeyEnd "/" MsgKey "n" MsgKeyEnd));
+   else
+   {
+      SendMsgPrintfln(PSTR("It holds " MsgValue "%s%lu file%s and %lu folder%s" MsgText ".\r"), Capped ? PSTR("over ") : PSTR(""),
+                      (unsigned long)Files, Files == 1 ? PSTR("") : PSTR("s"), (unsigned long)Folders, Folders == 1 ? PSTR("") : PSTR("s"));
+      SendMsgPrintfln(PSTR("Delete it and everything in it? " MsgKey "y" MsgKeyEnd "/" MsgKey "n" MsgKeyEnd));
+   }
    IO1[rwRegScratch] = 1;
 }
 
 FLASHMEM void DeleteSelectedFile()
 {
+   char Path[MaxNamePathLength];
    SelItemFullIdx = MenuIdxFromRegs(IO1[rwRegCursorItemOnPg]);
    IO1[rwRegScratch] = 0;
-   if (!DeletableSelection()) return; //the cursor hasn't moved since the check, but it's cheap
-
-   FS *sourceFS = &firstPartition;
-   if (IO1[rWRegCurrMenuWAIT] == rmtSD) sourceFS = &SD;
-   char FullFilePath[MaxNamePathLength];
-
-   FullPathToSelected(FullFilePath, sizeof FullFilePath, MenuSource[SelItemFullIdx].Name);
-   if (!sourceFS->remove(FullFilePath))
+   const bool Folder = SelectedIsFolder();
+   //the cursor hasn't moved since the check, so this repeats its answer without a second header
+   const size_t DirLen = strlen(DriveDirPath);
+   if (IO1[rWRegCurrMenuWAIT] == rmtTeensy || (DirLen && DriveDirPath[DirLen-1] == '*') ||
+       MenuSource[SelItemFullIdx].ItemType == rtNone || strcmp(MenuSource[SelItemFullIdx].Name, UpDirString) == 0 ||
+       !FileOpsJoin(Path, sizeof Path, DriveDirPath, SelectedDriveName()))
    {
       SendMsgPrintfln(PSTR("Delete failed\r"));
       return;
    }
 
-   //LoadDirectory's SetMenu starts the page over; put the cursor back where the file was
+   FS *sourceFS = SelectedFS();
+   if (Folder)
+   {
+      struct FileOpsIO IO;
+      InitMenuFsIO(&IO);
+      uint32_t Files, Folders;
+      char Error[FILEOPS_ERROR_SIZE];
+      if (!FileOpsDeleteTree(&IO, Path, sizeof Path, &Files, &Folders, Error))
+      {
+         SendMsgPrintfln(PSTR("%s\r"), Error);
+         if (Files + Folders) SendMsgPrintfln(PSTR("%lu file%s and %lu folder%s inside\rwere already deleted\r"),
+                                              (unsigned long)Files, Files == 1 ? PSTR("") : PSTR("s"),
+                                              (unsigned long)Folders, Folders == 1 ? PSTR("") : PSTR("s"));
+         return;
+      }
+   }
+   else if (!sourceFS->remove(Path))
+   {
+      SendMsgPrintfln(PSTR("Delete failed\r"));
+      return;
+   }
+
+   //LoadDirectory's SetMenu starts the page over; put the cursor back where the item was
    const uint16_t Idx = SelItemFullIdx;
    LoadDirectory(sourceFS);
    SetCursorToItemNum(Idx < NumItemsFull ? Idx : NumItemsFull-1);
+   IO1[rwRegScratch] = 1;
+}
+
+FLASHMEM static void ShowFileTime(const char *Label, bool Have, const DateTimeFields &Time)
+{
+   if (!Have) return;  //a drive that keeps no time for it
+   char Text[FILEOPS_TIME_TEXT];
+   FileOpsTimeText(Text, 1900u + Time.year, Time.mon + 1u, Time.mday, Time.hour, Time.min, Time.sec);
+   SendMsgPrintfln(PSTR(MsgText "%s" MsgValue "%s"), Label, Text);
+}
+
+FLASHMEM static void ShowFileSize(uint64_t Bytes)
+{
+   char BytesText[FILEOPS_SIZE_TEXT], BlocksText[FILEOPS_SIZE_TEXT];
+   FileOpsBytesText(BytesText, Bytes);
+   FileOpsBlocksText(BlocksText, Bytes);
+   SendMsgPrintfln(PSTR(MsgText "Size:     " MsgValue "%s\r          %s"), BytesText, BlocksText);
+}
+
+// The info page for an item in the Teensy's own flash menu: what it is and how big. Nothing there can be
+// renamed or deleted, so rwRegScratch says 2: the page is up, and any key goes back.
+FLASHMEM static void TeensyItemInfo()
+{
+   const StructMenuItem *Item = &MenuSource[SelItemFullIdx];
+   if (Item->ItemType == rtNone || strcmp(Item->Name, UpDirString) == 0)
+   {
+      SendMsgPrintfln(PSTR(MsgText "File Info:\r\rSelect a file or folder\r"));
+      return;
+   }
+
+   //the flash menu is one level deep: the root, or one of its folders, each named "/Name"
+   const char *Folder = PSTR("");
+   if (MenuSource != TeensyROMMenu)
+      for (size_t Num = 0; Num < sizeof(TeensyROMMenu) / sizeof(TeensyROMMenu[0]); Num++)
+         if (MenuSource == (StructMenuItem *)TeensyROMMenu[Num].Code_Image) Folder = TeensyROMMenu[Num].Name;
+   const bool IsFolder = Item->ItemType == rtDirectory;
+   SendMsgPrintfln(PSTR(MsgText "File Info:\r" MsgValue "TR:%s/%s\r"), Folder, IsFolder ? Item->Name + 1 : Item->Name);
+
+   SendMsgPrintfln(PSTR(MsgText "Type:     " MsgValue "%s"), FileOpsTypeWord(Item->ItemType));
+   if (IsFolder)
+   {
+      //its Size is its own table of entries, the first of them the up-dir entry
+      const unsigned long Entries = Item->Size / sizeof(StructMenuItem);
+      SendMsgPrintfln(PSTR(MsgText "Holds:    " MsgValue "%lu item%s"), Entries ? Entries - 1 : 0,
+                      Entries == 2 ? PSTR("") : PSTR("s"));
+   }
+   else ShowFileSize(Item->Size);
+
+   SendMsgPrintfln(PSTR(MsgText "\rPress any key to go back"));
+   IO1[rwRegScratch] = 2;
+}
+
+// The info page for a file inside a D64, D71 or D81: its name, type and size, the blocks its directory entry
+// gives at 256 bytes each. Nothing in an image can be renamed or deleted here, so rwRegScratch says 2.
+FLASHMEM static void DiskImageItemInfo()
+{
+   const StructMenuItem *Item = &MenuSource[SelItemFullIdx];
+   if (Item->ItemType == rtNone || strcmp(Item->Name, UpDirString) == 0)
+   {
+      SendMsgPrintfln(PSTR(MsgText "File Info:\r\rSelect a file\r"));
+      return;
+   }
+   const int ImageLen = (int)strlen(DriveDirPath) - 1;  //without the '*' that marks a disk image
+   SendMsgPrintfln(PSTR(MsgText "File Info:\r" MsgValue "%s:%.*s\r"),
+                   IO1[rWRegCurrMenuWAIT] == rmtSD ? PSTR("SD") : PSTR("USB"), ImageLen, DriveDirPath);
+   SendMsgPrintfln(PSTR(MsgText "Name:     " MsgValue "%s"), Item->Name);
+   SendMsgPrintfln(PSTR(MsgText "Type:     " MsgValue "%s"), FileOpsTypeWord(Item->ItemType));
+   ShowFileSize(Item->Size);
+   SendMsgPrintfln(PSTR(MsgText "\rPress any key to go back"));
+   IO1[rwRegScratch] = 2;
+}
+
+// The info page: what the item is, its size, and its times where the drive keeps them (FAT and exFAT do).
+// rwRegScratch is 1 when the page is up and N or DEL can act on the item, 2 when it's up for a look only
+// (Teensy memory, and files inside disk images).
+FLASHMEM void FileInfo()
+{
+   char Path[MaxNamePathLength];
+   SelItemFullIdx = MenuIdxFromRegs(IO1[rwRegCursorItemOnPg]);
+   IO1[rwRegScratch] = 0;
+   if (IO1[rWRegCurrMenuWAIT] == rmtTeensy)
+   {
+      TeensyItemInfo();
+      return;
+   }
+   const size_t DirLen = strlen(DriveDirPath);
+   if (DirLen && DriveDirPath[DirLen-1] == '*')  //inside a disk image
+   {
+      DiskImageItemInfo();
+      return;
+   }
+   if (!ShowDriveSelection(PSTR("File Info:"), Path, sizeof Path)) return;
+
+   const bool Folder = SelectedIsFolder();
+   SendMsgPrintfln(PSTR(MsgText "Name:     " MsgValue "%s"), SelectedDriveName());
+   File Item = SelectedFS()->open(Path);
+   if (!Item)
+   {
+      SendMsgPrintfln(PSTR(MsgText "Couldn't open it\r"));
+      return;
+   }
+   DateTimeFields Created, Modified;
+   const bool HaveCreated = Item.getCreateTime(Created), HaveModified = Item.getModifyTime(Modified);
+   const uint64_t Bytes = Item.size();
+   Item.close();
+
+   SendMsgPrintfln(PSTR(MsgText "Type:     " MsgValue "%s"),
+                   FileOpsTypeWord(Folder ? rtDirectory : MenuSource[SelItemFullIdx].ItemType));
+   if (Folder)
+   {
+      struct FileOpsIO IO;
+      InitMenuFsIO(&IO);
+      uint32_t Files, Folders;
+      bool Capped;
+      char Error[FILEOPS_ERROR_SIZE];
+      if (FileOpsCount(&IO, Path, sizeof Path, &Files, &Folders, &Capped, Error))
+         SendMsgPrintfln(PSTR(MsgText "Holds:    " MsgValue "%s%lu file%s, %lu folder%s"),
+                         Capped ? PSTR("over ") : PSTR(""), (unsigned long)Files, Files == 1 ? PSTR("") : PSTR("s"),
+                         (unsigned long)Folders, Folders == 1 ? PSTR("") : PSTR("s"));
+      else SendMsgPrintfln(PSTR(MsgText "Holds:    " MsgValue "%s"), Error);
+   }
+   else ShowFileSize(Bytes);
+   ShowFileTime(PSTR("Created:  "), HaveCreated, Created);
+   ShowFileTime(PSTR("Modified: "), HaveModified, Modified);
+
+   SendMsgPrintfln(PSTR("\r" MsgKey "N" MsgKeyEnd "   Rename\r" MsgKey "DEL" MsgKeyEnd " Delete\r"
+                        "Any other key to go back"));
+   IO1[rwRegScratch] = 1;
+}
+
+FLASHMEM void RenameCheck()
+{
+   char Path[MaxNamePathLength];
+   if (!ShowDriveSelection(PSTR("Rename:"), Path, sizeof Path)) return;
+   FileOpsStartTyping(RenameTyped, SelectedDriveName());
+   //no line break after the name: the C64's cursor is left at its end, where the editor starts
+   SendMsgPrintfln(PSTR(MsgKey "RETURN" MsgKeyEnd " renames, " MsgKey "STOP" MsgKeyEnd " cancels\r\rNew name:\r" MsgValue "%s"),
+                   RenameTyped);
+   IO1[rwRegScratch] = 1;
+}
+
+FLASHMEM void RenameKey()
+{
+   IO1[rwRegScratch] = FileOpsTypeKey(RenameTyped, IO1[rwRegScratch]);
+}
+
+FLASHMEM void RenameSelected()
+{
+   char From[MaxNamePathLength], To[MaxNamePathLength];
+   SelItemFullIdx = MenuIdxFromRegs(IO1[rwRegCursorItemOnPg]);
+   IO1[rwRegScratch] = 0;
+   const StructMenuItem *Item = &MenuSource[SelItemFullIdx];
+   const size_t DirLen = strlen(DriveDirPath);
+   if (IO1[rWRegCurrMenuWAIT] == rmtTeensy || (DirLen && DriveDirPath[DirLen-1] == '*') ||
+       Item->ItemType == rtNone || strcmp(Item->Name, UpDirString) == 0)
+   {
+      SendMsgPrintfln(PSTR("Rename failed\r"));
+      return;
+   }
+
+   const bool Folder = SelectedIsFolder();
+   struct FileOpsIO IO;
+   InitMenuFsIO(&IO);
+   char Error[FILEOPS_ERROR_SIZE];
+   switch (FileOpsRename(&IO, DriveDirPath, SelectedDriveName(), RenameTyped, From, To, sizeof From, Error))
+   {
+      case FileOpsRenameUnchanged:
+         IO1[rwRegScratch] = 1;  //nothing to do, straight back to the listing
+         return;
+      case FileOpsRenameFailed:
+         SendMsgPrintfln(PSTR("%s\r"), Error);
+         return;
+      case FileOpsRenameDone:
+         break;
+   }
+
+   //the listing is sorted by name, so find the item again under its new one
+   const uint16_t Idx = SelItemFullIdx;
+   LoadDirectory(SelectedFS());
+   uint16_t Found = Idx < NumItemsFull ? Idx : NumItemsFull-1;
+   for (uint16_t Num = 0; Num < NumItemsFull; Num++)
+   {
+      const bool IsFolder = MenuSource[Num].ItemType == rtDirectory;
+      if (IsFolder == Folder && strcmp(MenuSource[Num].Name + (IsFolder ? 1 : 0), RenameTyped) == 0)
+      {
+         Found = Num;
+         break;
+      }
+   }
+   SetCursorToItemNum(Found);
    IO1[rwRegScratch] = 1;
 }
 
@@ -1611,6 +1930,10 @@ void (*StatusFunction[])() = //match RegStatusTypes order
    &DeleteFileCheck,     // rsDeleteFileCheck
    &DeleteSelectedFile,  // rsDeleteFile
    &PlaySidInHost,       // rsOpenInHost
+   &RenameCheck,         // rsRenameCheck
+   &RenameKey,           // rsRenameKey
+   &RenameSelected,      // rsRename
+   &FileInfo,            // rsFileInfo
 };
 static_assert(sizeof(StatusFunction) / sizeof(StatusFunction[0]) == rsNumStatusTypes,
               "StatusFunction[] / RegStatusTypes count mismatch");
