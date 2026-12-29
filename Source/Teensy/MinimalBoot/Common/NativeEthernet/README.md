@@ -24,7 +24,7 @@ Upstream has one later commit, [`cdf6b3a`](https://github.com/vjmuzik/NativeEthe
 
 ## Updating it
 
-The copy tracks tag `tr-pin-0747ad0` in the fork, [SensoriumEmbedded/NativeEthernet](https://github.com/SensoriumEmbedded/NativeEthernet), branch `tr`. That branch starts at upstream `fe82aa7` (tag `tr-base-fe82aa7`) and carries the local modifications below.
+The copy tracks tag `tr-pin-faffb75` in the fork, [SensoriumEmbedded/NativeEthernet](https://github.com/SensoriumEmbedded/NativeEthernet), branch `tr`. That branch starts at upstream `fe82aa7` (tag `tr-base-fe82aa7`) and carries the local modifications below.
 
 - To change the library: change it here, where it builds and is tested, then apply the same `src/` change to the fork's `tr` branch as its own commit, tag it `tr-pin-<sha>`, and update this README.
 - To take an upstream change: apply it in the fork's `tr` branch, copy `src/` here (still no `examples/`), and update this README.
