@@ -93,7 +93,7 @@ on, goes back unfixed as **advisory**.
   - `npm test` always.
   - `npm run verify:extensions` if the extension loader, `vm/` or
     `Source/Teensy/VMBoot/` changed.
-  - `python3 -m unittest discover -s tools/bench` if `tools/bench/` changed.
+  - `python3 tools/bench/runtests.py` if `tools/bench/` changed.
   - `npm run build:c64` if `Source/C64/` or `Menu_Regs.h` changed; the
     regenerated headers must be in the change.
   - `npm run build:tr-plus` and `npm run build:tr` if the firmware compiles

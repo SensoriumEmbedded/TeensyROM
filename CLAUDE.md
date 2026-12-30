@@ -31,7 +31,7 @@ Nothing here needs the Teensy toolchain except the firmware builds.
 |---|---|
 | `npm test` | always: tool tests, plus the host harnesses under `Source/Teensy/tests/` |
 | `npm run verify:extensions` | a change to the extension loader, `vm/`, or `Source/Teensy/VMBoot/` |
-| `python3 -m unittest discover -s tools/bench` | a change under `tools/bench/` (macOS or Linux only) |
+| `python3 tools/bench/runtests.py` | a change under `tools/bench/` (macOS or Linux only) |
 | `npm run build:c64` | a change under `Source/C64/` or to `Menu_Regs.h`; commit the regenerated headers |
 | `npm run build:tr-plus` and `npm run build:tr` | any change the firmware compiles; show the memory report as the build skill says |
 
