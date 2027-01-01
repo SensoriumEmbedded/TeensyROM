@@ -51,6 +51,13 @@ FLASHMEM void SetRTCfromNet()
 {
    //called from TR Startup or settings with messaging
 
+   //The menu asks on every start, while BootComplete is still false. With the TCP listener off each fetch
+   //  starts Ethernet and waits for DHCP, so the menu gets one per power-up, and Ethernet is shut down after it.
+   //  A sync asked for later always runs and leaves Ethernet up: the external port check goes on to use it.
+   static bool NetTimeFetched = false;
+   const bool MenuStart = !BootComplete;
+   if (NetTimeFetched && MenuStart) return;
+
    if (EthernetInit(SendStrPrintfln))
    {
       IPAddress ip = Ethernet.localIP();
@@ -103,18 +110,21 @@ FLASHMEM void SetRTCfromNet()
             //time_t t = secsSince1900 - 2208988800UL + (int8_t)IO1[rwRegTimezone] * SECS_PER_HOUR/2; //timezone in 30 min increments
             time_t t = secsSince1900 - 2208988800UL; //sec since 1970, leave RTC at UTC for now, adjust when C64 asks for time
             Teensy3Clock.set(t); // set the RTC
+            NetTimeFetched = true;
 
             //setTime(t); //set/update the local time system (Not used)
             tmElements_t tm;  // time elements
             breakTime(t, tm); // break seconds down to elements
             SendMsgPrintfln("RTC Set to %d/%02d/%02d at %d:%02d:%02d UTC",tmYearToCalendar(tm.Year),tm.Month,tm.Day,tm.Hour,tm.Minute,tm.Second);
 
+            if (MenuStart) EthernetShutdownUnlessListening();
             return;
          }
       }
       SendMsgPrintfln("NTP Response timeout!");
    }
    SendMsgPrintfln("RTC not updated");
+   if (MenuStart) EthernetShutdownUnlessListening();
 }
 
 FLASHMEM void C64TODfromRTC()

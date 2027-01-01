@@ -111,6 +111,9 @@ public:
 	// Returns 0 if the stack failed to start or the link was not up within timeout ms, else 1.
 	// On a link time-out the address is already set, so a link that comes up later uses it.
 	static int begin(uint8_t *mac, IPAddress ip, IPAddress dns, IPAddress gateway, IPAddress subnet, unsigned long timeout = ULONG_MAX);
+	// Stops the stack and frees everything begin() allocated. A later begin() starts it again.
+	// Stop every EthernetClient, EthernetUDP and EthernetServer user first: their socket indexes go stale.
+	static void end();
 	static void init(uint8_t sspin = 10);
 
 	static void MACAddress(uint8_t *mac_address);

@@ -212,6 +212,7 @@ uint8_t ASCIItoPETSCII[128]=
 
 extern bool EthernetInit(void (*MsgOut)(const char *));
 extern bool ForceEthernetInit(void (*MsgOut)(const char *));
+extern void EthernetShutdownUnlessListening();
 extern void MenuChange();
 extern void HandleExecution();
 extern bool PathIsRoot();

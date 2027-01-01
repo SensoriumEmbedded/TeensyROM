@@ -89,7 +89,9 @@ FLASHMEM int EthernetClass::begin(uint8_t *mac, unsigned long timeout, unsigned 
         socket_addr = new uint8_t*[socket_num];
         socket_ptr = new fnet_socket_t[socket_num];
         socket_buf_index = new uint16_t[socket_num];
-        EthernetServer::server_port = new uint16_t[socket_num];
+        // Zeroed: EthernetServer matches its port against every entry, and after end() the
+        // block can come back holding the old ports.
+        EthernetServer::server_port = new uint16_t[socket_num]();
 #if FNET_CFG_TLS
         EthernetServer::tls_socket_ptr = new fnet_tls_socket_t[socket_num];
         EthernetServer::_tls = new bool[socket_num];
@@ -172,7 +174,9 @@ FLASHMEM int EthernetClass::begin(uint8_t *mac, unsigned long timeout, unsigned 
     do {//Wait for IP Address
         fnet_dhcp_cln_get_options(fnet_dhcp_cln_get_by_netif(fnet_netif_get_default()), &current_options);
         if(millis() - startMillis >= timeout) return false;
-    } while (!current_options.ip_address.s_addr);
+        // FNET keeps the last lease in its client entry through a release, so after end() the
+        // options hold an address before the interface does.
+    } while (!current_options.ip_address.s_addr || !fnet_netif_get_ip4_addr(fnet_netif_get_default()));
     
     return true;
 }
@@ -227,7 +231,9 @@ FLASHMEM int EthernetClass::begin(uint8_t *mac, IPAddress ip, IPAddress dns, IPA
         socket_addr = new uint8_t*[socket_num];
         socket_ptr = new fnet_socket_t[socket_num];
         socket_buf_index = new uint16_t[socket_num];
-        EthernetServer::server_port = new uint16_t[socket_num];
+        // Zeroed: EthernetServer matches its port against every entry, and after end() the
+        // block can come back holding the old ports.
+        EthernetServer::server_port = new uint16_t[socket_num]();
 #if FNET_CFG_TLS
         EthernetServer::tls_socket_ptr = new fnet_tls_socket_t[socket_num];
         EthernetServer::_tls = new bool[socket_num];
@@ -304,6 +310,54 @@ FLASHMEM int EthernetClass::begin(uint8_t *mac, IPAddress ip, IPAddress dns, IPA
         if(millis() - startMillis >= timeout) return 0;
     }
     return 1;
+}
+
+// In a section of its own. The FLASHMEM functions of one file share a section, so the linker
+// would keep end(), and the FNET release code it calls, in every image that calls begin().
+__attribute__((section(".flashmem.EthernetClass_end"))) void EthernetClass::end()
+{
+    if(socket_ptr == NULL) return;
+
+    _fnet_poll.end();
+
+    fnet_netif_desc_t netif = fnet_netif_get_default();
+    if(netif){
+        // FNET keeps these two services' in-use flags outside its heap, so fnet_release() leaves
+        // them set, and the next begin() would get no DHCP client and no link callback.
+        fnet_dhcp_cln_release(fnet_dhcp_cln_get_by_netif(netif));
+        fnet_link_release(fnet_link_get_by_netif(netif));
+    }
+    for(uint8_t s = 0; s < socket_num; s++){
+        if(socket_ptr[s] != nullptr) socketClose(s);
+    }
+
+    fnet_release();
+    // fnet_release() leaves the IP and ARP event entries in its interrupt table, and they
+    // live in the heap freed below. A late ENET interrupt would walk them.
+    fnet_isr_init();
+
+    for(uint8_t s = 0; s < socket_num; s++){
+        delete[] socket_buf_transmit[s];
+        delete[] socket_buf_receive[s];
+        delete[] socket_addr[s];
+    }
+    delete[] socket_buf_transmit;
+    delete[] socket_buf_receive;
+    delete[] socket_buf_len;
+    delete[] socket_port;
+    delete[] socket_addr;
+    delete[] socket_ptr;
+    delete[] socket_buf_index;
+    delete[] EthernetServer::server_port;
+#if FNET_CFG_TLS
+    delete[] EthernetServer::tls_socket_ptr;
+    delete[] EthernetServer::_tls;
+#endif
+    delete[] stack_heap_ptr;
+    socket_ptr = NULL;
+    stack_heap_ptr = NULL;
+    socket_num = 0; // every client, server and UDP call checks its socket index against this first
+    link_status = 0;
 }
 
 void EthernetClass::init(uint8_t sspin)
