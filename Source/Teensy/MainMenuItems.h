@@ -4,6 +4,7 @@
 //#include "TRMenuFiles/ROMs/v1541wrap.prg.h"
 #include "TRMenuFiles/ROMs/SST.prg.h"
 #include "TRMenuFiles/ROMs/cynthcart_201.prg.h"
+#include "TRMenuFiles/ROMs/SID_SYNTH_1.0.prg.h"
 #include "TRMenuFiles/ROMs/sta64_v2_6.prg.h"
 #include "TRMenuFiles/ROMs/sid_wizard_1.9.prg.h"
 #include "TRMenuFiles/ROMs/SID_Wizard_2SID.prg.h"
@@ -273,6 +274,7 @@ StructMenuItem dirMIDI_ASID[] =
     rtDirectory, IOH_None           , (char*)UpDirString                        , NULL, 0 , //one dir level max, up Dir is always root
     rtFilePrg  , IOH_ASID           , (char*)"TeensyROM ASID Player    +TR ASID", (uint8_t*)ASIDPlayer_prg             , sizeof(ASIDPlayer_prg) ,
     rtFilePrg  , IOH_TeensyROM      , (char*)"MIDI2SID          +TeensyROM MIDI", (uint8_t*)MIDI2SID_prg               , sizeof(MIDI2SID_prg) ,
+    rtFilePrg  , IOH_MIDI_Datel     , (char*)"SID SYNTH 1.0         +Datel MIDI", (uint8_t*)SID_SYNTH_1_0_prg          , sizeof(SID_SYNTH_1_0_prg) ,
     rtFilePrg  , IOH_MIDI_Datel     , (char*)"Cynthcart 2.0.1       +Datel MIDI", (uint8_t*)cynthcart_201_prg          , sizeof(cynthcart_201_prg) ,    
     rtFilePrg  , IOH_MIDI_Passport  , (char*)"Station64 2.6      +Passport MIDI", (uint8_t*)sta64_v2_6_prg             , sizeof(sta64_v2_6_prg) ,
     rtFilePrg  , IOH_MIDI_Sequential, (char*)"SID-Wizard V1.94        +Seq MIDI", (uint8_t*)sid_wizard_1_9_prg         , sizeof(sid_wizard_1_9_prg) ,
