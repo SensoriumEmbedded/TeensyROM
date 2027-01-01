@@ -298,7 +298,7 @@ FLASHMEM static bool GeosStart(const struct GeosLauncher *Launcher, const char *
    GeosPath(OriginalPath, sizeof OriginalPath, Launcher, OriginalName);
    OriginalImage = SD.open(OriginalPath, FILE_READ);
    if (OriginalImage) GeosDiskOn(Launcher, &OriginalImage, &Original);
-   Built = GeosRefreshDriver(&Disk, &Changed) && GeosPrepareConfigure(&Disk, OriginalImage ? &Original : NULL, RAM_Image, RAM_ImageSize, &Changed) &&
+   Built = GeosRefreshDriver(&Disk, &Changed) && Launcher->Target.PrepareDisk(&Disk, OriginalImage ? &Original : NULL, RAM_Image, RAM_ImageSize, &Changed) &&
            (Launcher->Machine == GeosC128
          ? GeosBuildC128Boot(&Disk, &Now, GeosIOHandler() == IOH_GeoRAM ? GEOS_REGS_BESIDE_GEORAM : GEOS_REGS_BESIDE_REU, RAM_Image, RAM_ImageSize, &Boot, &Length, &ClockSet)
          : GeosBuildBootPrg(&Disk, &Now, RAM_Image, RAM_ImageSize, &Length, &ClockSet));

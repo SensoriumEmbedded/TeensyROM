@@ -11,7 +11,8 @@
 1. Put your GEOS 64 boot disk image in `/GEOS64` on the SD card. See [SD card setup](#sd-card-setup).
 2. Plug a USB mouse into the TeensyROM's USB host port.
 3. On a TR+, set Special IO to `512KB REU` or `REU+USB Mouse/Disk` if you want the REU. See [RAM expansion](#ram-expansion-georam-or-reu).
-4. In the main menu, press `F1` (Teensy Memory), open **Utilities**, and select **GEOS 64**.
+4. In the main menu, press `F1` (Teensy Memory), open **Desktop Environments**, and select **GEOS 64**.
+   * Firmware 0.9.1 and earlier have it under **Utilities**. Hot keys, autolaunch settings and NFC tags saved from there still start it.
 
 ## SD card setup
 * Make a folder named `/GEOS64` on the SD card.
@@ -20,7 +21,7 @@
   * The TeensyROM finds the boot disk by what is on it, not by its name: the image must hold `DESK TOP` and the boot file `GEOBOOT`.
   * D81 images only: the image with the deskTop and the applications on one disk.
   * Don't end the name in `-TR` (`GEOS-TR.D81`): that name is kept for the copy described below, and is skipped.
-  * Versions that name their deskTop differently (Gateway, Wheels) are not found.
+  * Versions that name their deskTop differently (such as Gateway) are not found. Wheels starts from its own folder: see [Wheels on the TeensyROM](Wheels_Usage.md).
 * If the folder holds more than one boot disk, the first one found is used. Only the first 8 `.D81` files in the folder are checked.
 
 ## The -TR copy

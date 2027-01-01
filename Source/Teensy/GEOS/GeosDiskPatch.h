@@ -40,6 +40,7 @@ enum GeosSlot
 };
 
 struct GeosDate { uint8_t Year, Month, Day, Hour, Minute, Second; };
+struct GeosDisk;
 
 // A GEOS version the TR sets up: its boot disk's DeskTop and the input driver the TR adds
 struct GeosTarget
@@ -57,6 +58,12 @@ struct GeosTarget
    const char *ConfigureName;
    const struct GeosCodeRun *ConfigureRuns;
    uint8_t ConfigureRunCount;
+   // Gets the disk's own drive detection to find the TR's drive. Original is the disk this one was copied
+   // from, or NULL; Scratch holds file records meanwhile
+   bool (*PrepareDisk)(struct GeosDisk *Disk, struct GeosDisk *Original, uint8_t *Scratch, uint32_t Capacity, bool *Changed);
+   // Puts the TR's transport in the disk driver of Image, the boot file with its load address
+   bool (*PlaceDriver)(struct GeosDisk *Disk, uint8_t *Image, uint32_t Length, uint32_t Capacity);
+   uint8_t BootMemory;     // the C128 MMU setting the boot file loads and starts under
 };
 
 struct GeosBootDisk { bool HasDeskTop, HasDriver; };
