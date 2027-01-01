@@ -100,6 +100,9 @@ static void add_to_async_followup_list(Transfer_t *first, Transfer_t *last);
 static void remove_from_async_followup_list(Transfer_t *transfer);
 static void add_to_periodic_followup_list(Transfer_t *first, Transfer_t *last);
 static void remove_from_periodic_followup_list(Transfer_t *transfer);
+#ifdef USBHOST_ISO_OUT
+static void iso_out_refill();
+#endif
 
 #define print   USBHost::print_
 #define println USBHost::println_
@@ -328,6 +331,9 @@ void USBHost::isr()
 	if (stat & USBHS_USBSTS_TI1) println(" Timer1");
 #endif
 
+#ifdef USBHOST_ISO_OUT
+	if (stat & USBHS_USBSTS_UPI) iso_out_refill(); // first: its deadline is a frame away
+#endif
 	if (stat & USBHS_USBSTS_UAI) { // completed qTD(s) from the async schedule
 		//println("Async Followup");
 		//print(async_followup_first, async_followup_last);
@@ -1248,15 +1254,18 @@ void USBHost::add_qh_to_periodic_schedule(Pipe_t *pipe)
 		//print("    old slot ", i);
 		//print(": ");
 		//print_qh_list((Pipe_t *)(periodictable[i] & 0xFFFFFFE0));
-		uint32_t num = periodictable[i];
+		volatile uint32_t *head = &periodictable[i];
+#ifdef USBHOST_ISO_OUT
+		while (!(*head & 1) && (*head & 6) == 4) head = (volatile uint32_t *)(*head & 0xFFFFFFE0); // past the siTD
+#endif
+		uint32_t num = *head;
 		Pipe_t *node = (Pipe_t *)(num & 0xFFFFFFE0);
 		if ((num & 1) || ((num & 6) == 2 && node->periodic_interval < interval)) {
 			//println("  add to slot ", i);
 			pipe->qh.horizontal_link = num;
-			periodictable[i] = (uint32_t)&(pipe->qh) | 2; // 2=QH
+			*head = (uint32_t)&(pipe->qh) | 2; // 2=QH
 		} else {
 			//println("  traverse list ", i);
-			// TODO: skip past iTD, siTD when/if we support isochronous
 			while (node->periodic_interval >= interval) {
 				if (node == pipe) goto nextslot;
 				//print("  num ", num, HEX);
@@ -1465,4 +1474,6 @@ void USBHost::delete_Pipe(Pipe_t *pipe)
 	println("* Delete Pipe completed");
 }
 
-
+#ifdef USBHOST_ISO_OUT
+#include "iso_out_engine.h"
+#endif

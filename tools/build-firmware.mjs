@@ -51,6 +51,8 @@
 //   --host-usbhost  with --host-profile standalone only: compiles the vendored USBHost_t36
 //            (MinimalBoot/StandaloneHost/src) into the host, for one that drives devices on
 //            the USB host port. Opt-in because the library takes ITCM even when unused.
+//   --host-usbhost-iso  with --host-usbhost only: adds isochronous OUT to that library
+//            (Common/USBHost_t36/iso_out.h), which a USB audio device needs.
 //   --tag <name>  a special build. The name goes on the version string in every image
 //            ("TeensyROM+ v0.9-pr65" on the C64 banner and in the serial version reply) and
 //            into the output names (TeensyROM+_0.9-pr65_full.hex). Letters, digits, '.'
@@ -126,7 +128,7 @@ const { option, flag } = scanArgs(process.argv.slice(2), {
   flags: [
     '--yes', '--force', '--keep-work', '--skip-teensy-build', '--skip-minimal-build',
     '--skip-combine', '--skip-extension-build', '--no-extensions', '--with-extensions', '--ccache',
-    '--host-usbhost',
+    '--host-usbhost', '--host-usbhost-iso',
   ],
 });
 
@@ -199,6 +201,10 @@ if (hostUsb !== null && !HOST_USB_TYPES.includes(hostUsb)) {
 const hostUsbHost = flag('--host-usbhost');
 if (hostUsbHost && hostProfile !== 'standalone') {
   throw new Error('--host-usbhost requires --host-profile standalone');
+}
+const hostUsbHostIso = flag('--host-usbhost-iso');
+if (hostUsbHostIso && !hostUsbHost) {
+  throw new Error('--host-usbhost-iso requires --host-usbhost');
 }
 const standaloneHost = hostProfile === 'standalone';
 if (hostSketchOption !== null && !withExtensions) {
@@ -683,7 +689,8 @@ if (withExtensions && !skipExtensionBuild) {
     ld: extensionLinkerScript(linkers, hostCodeKiB, hostProfile),
     bootdata: extensionBootdata(linkers),
     usbType: hostUsb === null ? 'USB_DISABLED' : undefined,
-    extraDefs: ' -DVM_HOST_PROFILE' + (standaloneHost ? ' -DVM_HOST_STANDALONE' : ''),
+    extraDefs: ' -DVM_HOST_PROFILE' + (standaloneHost ? ' -DVM_HOST_STANDALONE' : '') +
+      (hostUsbHostIso ? ' -DUSBHOST_ISO_OUT' : ''),
     // A third-party host's own code is its author's to place, but it compiles the shared
     // MinimalBoot sources too, and a mask of theirs inlined into its code still shows this way.
     failOnFlashMasks: stockHost,

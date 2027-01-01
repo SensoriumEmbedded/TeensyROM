@@ -65,6 +65,8 @@ test('the host profile and USB options cannot silently change the stock host', (
   for (const profile of [[], ['--host-profile', 'modules']]) {
     assert.match(build(...host, ...profile, '--host-usbhost').stderr, /--host-usbhost requires --host-profile standalone/);
   }
+  assert.match(build(...host, '--host-profile', 'standalone', '--host-usbhost-iso').stderr,
+    /--host-usbhost-iso requires --host-usbhost/);
 });
 
 test('extensions are refused on a target whose DMA cannot blank the screen', () => {
@@ -488,6 +490,10 @@ test('a standalone host compiles with its own USB type, its define and the stock
     assert.match(usbHost.log, /build\.usbtype=USB_DISABLED/);
     assert.deepEqual(usbHost.usbHost,
       fs.readdirSync(path.join(repoRoot, 'Source/Teensy/MinimalBoot/StandaloneHost/src/USBHost_t36')).sort());
+    assert.doesNotMatch(usbHost.log, /USBHOST_ISO_OUT/);
+
+    const iso = compile(path.join(dir, 'iso'), '--host-profile', 'standalone', '--host-usbhost', '--host-usbhost-iso');
+    assert.match(iso.log, /-DUSBHOST_ISO_OUT/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

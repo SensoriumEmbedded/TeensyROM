@@ -291,6 +291,7 @@ what the module map holds for modules:
 | RAM2 | 512 KiB, yours: the stock heap (`malloc`/`new`) and `DMAMEM` globals live here |
 | USB | your choice with `--host-usb <type>`, any `usb=` menu choice of the Teensy 4.1 core such as `serialmidi`; no device port without it. The host enumerates under the core's default names, or its own, never the menu firmware's |
 | USB host | left out unless you pass `--host-usbhost`, which compiles the vendored `USBHost_t36` into your host. The library takes ITCM from your code budget even when nothing uses it, so pass the flag only to drive devices on the USB host port; include `"Common/USBHost_t36/USBHost_t36.h"`, never `<USBHost_t36.h>` |
+| USB isochronous OUT | left out unless you also pass `--host-usbhost-iso`. It lets a `USBDriver` of yours stream one packet of up to 256 bytes a millisecond to a full-speed device, such as a USB audio dongle: `Common/USBHost_t36/iso_out.h`. It takes 1 KiB of DTCM and 8 KiB of RAM2 |
 
 ```
 node tools/build-firmware.mjs --target tr-plus --host-sketch <dir> \

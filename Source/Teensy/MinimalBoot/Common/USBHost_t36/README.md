@@ -16,7 +16,7 @@ Compared with the copy bundled in 1.61, this one lacks CP2105 dual-serial suppor
 - To confirm this copy is the one in use:
   - **`npm run build:*`:** build with `--keep-work` and check that the build root's `main/libraries/` has no `USBHost_t36` folder. The vendored sources compile under `main/sketch/src/USBHost_t36/` instead.
   - **Arduino IDE:** with verbose compile output on, there should be no `Using library USBHost_t36` line.
-- Only the top-level `.cpp`/`.h` files and `utility/` are here, identical to upstream at `f943c4b` except for the one local modification listed below. `examples/` is left out: nothing builds them, and a wrapper for one would put it in the firmware.
+- Only the top-level `.cpp`/`.h` files and `utility/` are here, identical to upstream at `f943c4b` except for the local modifications listed below. `examples/` is left out: nothing builds them, and a wrapper for one would put it in the firmware.
 - **To use it in MinimalBoot:** add the same wrappers under `Source/Teensy/MinimalBoot/src/USBHost_t36/`, each wrapped in `#if !defined(VM_HOST_PROFILE)` (the extension host is built from the MinimalBoot tree; a standalone host built with `--host-usbhost` gets its own copy), and include `"Common/USBHost_t36/USBHost_t36.h"`. Measure the build before and after: MinimalBoot must keep 24,000 bytes free for local variables, and the library's static objects cost RAM1 even before any USB code runs.
 
 ## Updating or removing it
@@ -29,6 +29,7 @@ The copy tracks tag `tr-pin-f943c4b` in the fork, [SensoriumEmbedded/USBHost_t36
 **Local modifications** (reapply these when replacing the contents):
 
 - `utility/USBFilesystemFormatter.h`: `#include "USBHost_t36.h"` changed to `#include "../USBHost_t36.h"`. A quoted include is looked up next to the including file first, and inside `utility/` that finds nothing. As a normal library it then falls back to the library's own folder on the include path, but vendored into the sketch there is no such path. arduino-cli would then add Teensyduino's copy to find the header, and the link fails with multiple definitions.
+- `iso_out.h`, `iso_out_frames.h`, `iso_out_engine.h` and the `USBHOST_ISO_OUT` blocks in `ehci.cpp`: isochronous OUT, which the library lacks and a USB audio device needs. Only a standalone host built with `--host-usbhost-iso` compiles them.
 
 ## License
 
