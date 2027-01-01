@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The TR menu's GEOS folder, and the launch paths saved before it existed.
+// The TR menu's Desktop Environments folder, and the launch paths saved before it existed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { blankComments } from '../../../tools/lib/source-text.mjs';
 import { commandExists } from '../../../tools/lib/toolchain.mjs';
 
 const FIRMWARE_ROOT = path.resolve(import.meta.dirname, '..');
-const HARNESS_SOURCE = path.join(FIRMWARE_ROOT, 'tests/geos_menu_folder_harness.c');
+const HARNESS_SOURCE = path.join(FIRMWARE_ROOT, 'tests/desktop_folder_harness.c');
 const PATHS_SAVED_BY_0_9_1 = [
   ['/Utilities', 'GEOS 64'],
   ['/Utilities', 'GEOS 128                   +C128'],
@@ -31,8 +31,8 @@ function menuNames(table) {
 let harnessPath;
 function harness() {
   if (harnessPath) return harnessPath;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'geos-menu-folder-'));
-  harnessPath = path.join(dir, 'geos_menu_folder_harness');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-folder-'));
+  harnessPath = path.join(dir, 'desktop_folder_harness');
   const built = spawnSync('cc', ['-std=c99', '-Wall', '-Wextra', '-Werror', '-o', harnessPath, HARNESS_SOURCE], { encoding: 'utf8' });
   assert.equal(built.status, 0, built.stderr);
   return harnessPath;
@@ -46,22 +46,22 @@ function folderSearched(folder, item) {
 
 test('a GEOS path saved by 0.9.1 is looked up where the item is now', { skip }, () => {
   for (const [folder, item] of PATHS_SAVED_BY_0_9_1) {
-    assert.equal(folderSearched(folder, item), '/GEOS');
-    assert.ok(menuNames('TeensyROMMenu').includes('/GEOS'));
-    assert.ok(menuNames('dirGEOS').includes(item), `${item} is not in the GEOS folder`);
+    assert.equal(folderSearched(folder, item), '/Desktop Environments');
+    assert.ok(menuNames('TeensyROMMenu').includes('/Desktop Environments'));
+    assert.ok(menuNames('dirDesktops').includes(item), `${item} is not in the Desktop Environments folder`);
   }
 });
 
 test('other launch paths are looked up where they say', { skip }, () => {
   assert.equal(folderSearched('/Utilities', 'Hex Mon'), '/Utilities');
   assert.equal(folderSearched('/Games', 'GEOS 64'), '/Games');
-  assert.equal(folderSearched('/GEOS', 'GEOS 64'), '/GEOS');
+  assert.equal(folderSearched('/Desktop Environments', 'GEOS 64'), '/Desktop Environments');
 });
 
 test('a remote launch moves a saved GEOS path before it looks the folder up, and only in the TR menu', () => {
   const source = blankComments(fs.readFileSync(path.join(FIRMWARE_ROOT, 'RemoteControl.ino'), 'utf8'));
   assert.match(source,
-    /if\s*\(MenuSourceID == rmtTeensy\)\s*\{\s*if\s*\(MovedToGeosFolder\(LaunchDir, ptrFilename\)\)\s*strcpy\(LaunchDir, GeosMenuFolder\);[^}]*FindTRMenuItem\(TRMenu, TRNumItems, LaunchDir\)/);
+    /if\s*\(MenuSourceID == rmtTeensy\)\s*\{\s*if\s*\(MovedToDesktopFolder\(LaunchDir, ptrFilename\)\)\s*strcpy\(LaunchDir, DesktopFolder\);[^}]*FindTRMenuItem\(TRMenu, TRNumItems, LaunchDir\)/);
 });
 
 // MainMenu.asm launches from these two by number.

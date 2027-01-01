@@ -177,7 +177,7 @@ StructMenuItem dirTest_Diags[] =
 #endif
 };
 
-StructMenuItem dirGEOS[] = 
+StructMenuItem dirDesktops[] = 
 {
      rtDirectory, IOH_None         , (char*)UpDirString                        , NULL, 0 , //one dir level max, up Dir is always root
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
@@ -345,6 +345,6 @@ StructMenuItem TeensyROMMenu[] =
  /**7**/ rtDirectory, IOH_None           , (char*)"/Utilities"                       , (uint8_t*)dirUtilities               , sizeof(dirUtilities) ,
  /* 8 */ rtDirectory, IOH_None           , (char*)"/Text + PETSCII + Docs"           , (uint8_t*)dirTEXT_PETSCII            , sizeof(dirTEXT_PETSCII) ,
  /**9**/ rtDirectory, IOH_None           , (char*)"/TeensyROM Specific"              , (uint8_t*)dirTeensyROMSpecific       , sizeof(dirTeensyROMSpecific) ,
- /* 10*/ rtDirectory, IOH_None           , (char*)"/GEOS"                            , (uint8_t*)dirGEOS                    , sizeof(dirGEOS) ,
+ /* 10*/ rtDirectory, IOH_None           , (char*)"/Desktop Environments"            , (uint8_t*)dirDesktops                , sizeof(dirDesktops) ,
 };
 

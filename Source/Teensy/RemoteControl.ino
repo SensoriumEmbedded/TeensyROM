@@ -239,7 +239,7 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
    uint16_t TRNumItems = sizeof(TeensyROMMenu)/sizeof(StructMenuItem);
    if (MenuSourceID == rmtTeensy)
    {
-      if (MovedToGeosFolder(LaunchDir, ptrFilename)) strcpy(LaunchDir, GeosMenuFolder);
+      if (MovedToDesktopFolder(LaunchDir, ptrFilename)) strcpy(LaunchDir, DesktopFolder);
       if(strcmp(LaunchDir, "/") !=0 )
       {//find dir menu
          int16_t DirNum = FindTRMenuItem(TRMenu, TRNumItems, LaunchDir);
