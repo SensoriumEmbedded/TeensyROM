@@ -667,8 +667,10 @@ FLASHMEM void KERNALPreStart()
       //Serial.println("IO Handler set by Teensy Menu\n");
       NextIOHndlr = MenuSource[SelItemFullIdx].IOHndlrAssoc;
    }
+   NextIOHndlr = MultiIO_Remap(NextIOHndlr);   //a menu program's Multi IO set, with the default's Kernal Replace (IOH_MultiIO.c)
 
-   if (NextIOHndlr == IOH_KernalReplace)
+   if (NextIOHndlr == IOH_KernalReplace
+       || (NextIOHndlr == IOH_MultiIO && (MultiIOMask & mioKernalReplace)))   //Kernal Replace in the Multi IO set
    {
       InitHndlr_KERNALReplace_PreStart(); //separate function so it doesn't get called twice
       //Serial.println("Bye from KERNALPreStart");
@@ -1627,6 +1629,12 @@ FLASHMEM void PlaySidInHost()
    SendMsgPrintfln(PSTR("Return plays it in the built-in player"));
 }
 
+#ifdef MinimumBuild
+FLASHMEM void MultiIOChange() {}   //no Multi IO in the minimal build
+#else
+void MultiIOChange();   //IOH_MultiIO.c: step a row of the Multi IO set to its next setting (wRegMultiIOToggle)
+#endif
+
 //Unsized so the static_assert below can compare its length against rsNumStatusTypes
 void (*StatusFunction[])() = //match RegStatusTypes order
 {
@@ -1669,6 +1677,7 @@ void (*StatusFunction[])() = //match RegStatusTypes order
    &DeleteSelectedFile,  // rsDeleteFile
    &PlaySidInHost,       // rsOpenInHost
    &MakeRTCDateStr,      // rsMakeRTCDateStr
+   &MultiIOChange,       // rsMultiIOChange
 };
 static_assert(sizeof(StatusFunction) / sizeof(StatusFunction[0]) == rsNumStatusTypes,
               "StatusFunction[] / RegStatusTypes count mismatch");

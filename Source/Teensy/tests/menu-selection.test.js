@@ -40,18 +40,20 @@ test('GEOS starts under the handler the launch pointed its boot ROM at, not the 
     /\bGeosIOHandler\s*\(\s*\)\s*==\s*IOH_GeoRAM\s*\?\s*GEOS_REGS_BESIDE_GEORAM\s*:\s*GEOS_REGS_BESIDE_REU\b/);
   const handlers = blankComments(fs.readFileSync(path.join(FIRMWARE_ROOT, 'IOHandlers.ino'), 'utf8'));
   const select = functionBody(handlers, 'IOHandlerSelectInit');
-  const geos = select.search(/\bItemType\s*==\s*rtGEOS\s*\)\s*IOHandlerInit\s*\(\s*GeosIOHandler\s*\(\s*\)\s*\)/);
-  assert.notEqual(geos, -1, 'a GEOS item does not take its handler from GeosIOHandler');
+  const geos = select.search(/\bItemType\s*==\s*rtGEOS\s*\)\s*\(\s*IOHandlerInit\s*\)\s*\(\s*GeosIOHandler\s*\(\s*\)\s*\)/);
+  assert.notEqual(geos, -1, 'a GEOS item does not take its handler from GeosIOHandler, past the Multi IO remap');
   assert.ok(geos < select.indexOf('IOHndlrAssoc'), 'the item\'s own handler is chosen before GeosIOHandler is asked');
 });
 
-test('GEOS gets the REU with the TR\'s registers from either REU setting, and GeoRAM from any other', () => {
+test('GEOS gets the REU with the TR\'s registers on a TR+ whatever Special IO is set to, and GeoRAM on a TR', () => {
+  // the REU whenever it can run, so GEOS gets GeoRAM on the TR only
   const launcher = blankComments(fs.readFileSync(path.join(FIRMWARE_ROOT, 'GeosLauncher.ino'), 'utf8'));
-  const body = functionBody(launcher, 'GeosIOHandler').replace(/^\s*#.*$/gm, '');
-  // the body without its #ifdef lines is also valid JavaScript
-  const choose = new Function('IO1', 'rwRegNextIOHndlr', 'IOH_REU', 'IOH_REU_TRPage', 'IOH_GeoRAM', body);
-  const handlerFor = (setting) => choose([setting], 0, 'REU', 'REU_TRPage', 'GeoRAM');
-  assert.equal(handlerFor('REU'), 'REU_TRPage');
-  assert.equal(handlerFor('REU_TRPage'), 'REU_TRPage');
-  for (const other of ['None', 'GeoRAM', 'USBMouse']) assert.equal(handlerFor(other), 'GeoRAM');
+  const body = functionBody(launcher, 'GeosIOHandler');
+  const variant = (trPlus) => body.replace(/#ifdef Fab04_REU([\s\S]*?)#else([\s\S]*?)#endif/, (m, plus, tr) => (trPlus ? plus : tr));
+  const handlerFor = (trPlus, setting) => new Function('IO1', 'rwRegNextIOHndlr', 'IOH_REU', 'IOH_REU_TRPage', 'IOH_GeoRAM', variant(trPlus))(
+    [setting], 0, 'REU', 'REU_TRPage', 'GeoRAM');
+  for (const setting of ['None', 'REU', 'REU_TRPage', 'GeoRAM', 'USBMouse', 'MultiIO']) {
+    assert.equal(handlerFor(true, setting), 'REU_TRPage', setting);
+    assert.equal(handlerFor(false, setting), 'GeoRAM', setting);
+  }
 });

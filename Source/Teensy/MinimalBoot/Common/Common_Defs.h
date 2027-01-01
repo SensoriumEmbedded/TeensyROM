@@ -112,7 +112,7 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        //   field with its @VM1 marker and machine pair, boot indicator:
                                        //   see VMHostABI.h). Changing it stops every installed .TRH.
                                        //   Never 0xffff, which is what blank EEPROM reads as.
-#define eepSettingsVer      0x6416     // MINOR: new defaults, or any other field moved, resized or
+#define eepSettingsVer      0x6417     // MINOR: new defaults, or any other field moved, resized or
                                        //   redefined. Resets settings; hosts keep running.
                                        // Tell the extension host authors before a release that
                                        //   changes either version.
@@ -136,6 +136,7 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
                                        // 14: 5/8/26   MaxPathLength=256(from 300), EEP mapping refactor
                                        // 15: 6/22/26  Def time color Orange->LtRed, MIDI Settings
                                        // 16: 12/18/26 Swift-Turbo No Web added to IO Handlers list
+                                       // 17: 12/31/26 Multi IO added to IO Handlers list, Multi IO set at 4241-4244
 #define eepMagicNum         (((uint32_t)eepLayoutVer << 16) | eepSettingsVer)
 enum InternalEEPROMmap
 {
@@ -169,15 +170,12 @@ enum InternalEEPROMmap
    
    // 4235-4240: currently used by MPE.TRH for its desktop settings. Avoid them, or tell John S before reusing them.
    eepAdMPESettings   = 4235, // (6)            MPE.TRH; 0 on a settings reset, as is everything from here on
-   // All but the REU size of these are reserved for selecting more than one Special IO, and nothing reads them yet:
-   eepAdMultiIOMask1  = 4241, // (1:uint8_t)    Special IO enabled: 01 MIDI, 02 SwiftLink, 04 REU, 08 GeoRAM, 10 USB Mouse In, 20 TDrive
-   eepAdMultiIOMask2  = 4242, // (1:uint8_t)    Special IO enabled: 01 Debug, 02 Kernal Replace, 04 USB Keyboard Out
-   eepAdMultiIOCfg1   = 4243, // (1:uint8_t)    07 MIDI: 0 Datel/Siel, 1 Sequential, 2 Passport/Sentech, 3 Namesoft IRQ
-                              //                18 SwiftLink: 00 SwiftLink/Turbo, 08 No Web
-                              //                e0 TDrive: 20 always use the agent on the C64, 40 DMA enabled
-   eepAdMultiIOCfg2   = 4244, // (1:uint8_t)    0f REU/GeoRAM size, see RegMultiIOCfg2Masks (GeoRAM: 0 and 7-9 only)
-   eepAdTDriveSD      = 4245, // (1:uint8_t)    1f TDrive's device number for the SD card: 0 auto, or 8-30
-   eepAdTDriveUSB     = 4246, // (1:uint8_t)    1f TDrive's device number for the USB drive: 0 auto, or 8-30
+   eepAdMultiIOMask1  = 4241, // (1:uint8_t)    services run by the "Multi IO" Special IO: RegMultiIOBits 0-7 (read through IOS_SavedMask)
+   eepAdMultiIOMask2  = 4242, // (1:uint8_t)    RegMultiIOBits 8-15: Debug, Kernal Replace, USB Keyboard Out
+   eepAdMultiIOCfg1   = 4243, // (1:uint8_t)    MIDI type, SwiftLink, TDrive: RegMultiIOCfgMasks 0-7 (0: Datel, SwiftLink with the browser, TDrive auto)
+   eepAdMultiIOCfg2   = 4244, // (1:uint8_t)    REU / GeoRAM size: RegMultiIOCfgMasks 8-15 (0: autosize)
+   eepAdTDriveSD      = 4245, // (1:uint8_t)    TDrive device number of the SD unit: bits 0-4, 0 = automatic or 8-30; bits 5-7 reserved
+   eepAdTDriveUSB     = 4246, // (1:uint8_t)    the same for the USB unit (eepAdTDriveSD + 1)
    eepAdNext          = 4247, // Next address to be used
    eepAdUnused        = eepAdNext, // Reserved for future use, initialized to 0
    eepAdUnusedSize    = (4284-eepAdUnused), //Max size = 4284 (emulated in flash)

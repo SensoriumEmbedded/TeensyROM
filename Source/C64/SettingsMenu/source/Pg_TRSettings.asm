@@ -28,29 +28,54 @@ TRSettings:
 
 ;print kernal file name:
    lda #rCtlMakeKernalStrWAIT
-   ldx #8 ;row
+   ldx #11 ;row
    ldy #2 ;col
    jsr PrintFileName
    
 ;print REU file name:
    lda #rCtlMakeREUStrWAIT
-   ldx #11 ;row
+   ldx #13 ;row
    ldy #2 ;col
    jsr PrintFileName
 
+
+!macro MultiIOField .row, .col {   ;print the next field of the selected serial string at row/col
+   ldx #.row
+   ldy #.col
+   clc
+   jsr SetCursor
+   jsr PrintSerialStringLoaded
+}
 
 ShowTRSettings:
    lda TblEscC+EscNameColor
    sta $0286  ;set text color
 
-   ldx #5  ;row Special IO
-   ldy #19 ;col
-   clc
-   jsr SetCursor
-   lda #rsstNextIOHndlrName
-   jsr PrintSerialString
+   ;rows 5-9, 14 and 15: Special IO and the Multi IO set. rsstMultiIO holds ten fields, each ending in a 0: Special IO On or Off (a),
+   ;then the setting of each RegMultiIORows row in order but TDrive's (h, reserved), then USB Keyboard Out (q) (Off, On, a MIDI type,
+   ;or -- where it can't fit beside the rest; r: whether sets no one has tested are offered). The services at the top take b-i, and
+   ;j-p are kept for services still to come, so the rows further down start at q.
+   ;Print each field next to its key in turn; while Special IO is Off the settings are kept, and shown in dark grey.
+   lda #rsstMultiIO
+   sta rwRegSerialString+IO1Port   ;selects message and resets to start of string
+   +MultiIOField 5, 14  ;a Special IO
+   lda rwRegNextIOHndlr+IO1Port
+   bne +
+   lda #PokeDrkGrey
+   sta $0286  ;Special IO is Off: grey the settings
++  +MultiIOField 6, 14  ;b MIDI
+   +MultiIOField 7, 14  ;c SwiftLink
+   +MultiIOField 8, 14  ;d REU
+   +MultiIOField 9, 14  ;e GeoRAM
+   +MultiIOField 7, 34  ;g Kernal Replace
+   +MultiIOField 9, 34  ;i Debug
+   +MultiIOField 5, 34  ;f USB Mouse In
+   +MultiIOField 15, 29 ;r untested sets: Hide / Allow
+   +MultiIOField 14, 29 ;q USB Keyboard Out
+   lda TblEscC+EscNameColor
+   sta $0286  ;set text color back
 
-   ldx #13 ;row REU Size
+   ldx #16 ;row REU Size
    ldy #SetValColumn ;col
    clc
    jsr SetCursor
@@ -61,7 +86,7 @@ ShowTRSettings:
    ldy TblMsgREUSize+1,x
    jsr PrintString
 
-   ldx #14 ;row RR/FC3-101% TR+ REU
+   ldx #17 ;row RR/FC3-101% TR+ REU
    ldy #SetValColumn ;col
    clc
    jsr SetCursor
@@ -75,7 +100,7 @@ WaitTRSettingsKey:
    jsr GetIn    
    beq WaitTRSettingsKey
 
-+  cmp #'a'  ;Special IO Increment
++  cmp #'a'  ;Special IO Increment (the list is Off and On, so a and A both switch it)
    bne +
    ;inc rwRegNextIOHndlr+IO1Port ;inc causes Rd(old),Wr(old),Wr(new)   sequential writes=bad for waiting function
    ldx rwRegNextIOHndlr+IO1Port
@@ -93,7 +118,30 @@ WaitTRSettingsKey:
    jsr WaitForTRWaitMsg
    jmp ShowTRSettings  
 
-+  cmp #'c'  ;RR/FC3-101% TR+ REU
++  cmp #'b'  ;b-i: step a service of the Multi IO set (MultiIOKeyRows) to its next setting that fits
+   bcc +
+   cmp #'i'+1
+   bcs +
+   cmp #'h'  ;reserved for TDrive: no row yet
+   beq +
+   tax
+   lda MultiIOKeyRows-'b',x
+StepMultiIORow
+   sta wRegMultiIOToggle+IO1Port ;TR code skips settings that can't fit, and changes nothing while Special IO is Off
+   jsr WaitForTRWaitMsg
+   jmp ShowTRSettings  
+
++  cmp #'q'  ;q: step the USB Keyboard Out row of the Multi IO set, as b-i do theirs
+   bne +
+   lda #mrowUSBKbdOut
+   jmp StepMultiIORow
+
++  cmp #'r'  ;r: untested sets Hide / Allow, a row of the Multi IO set too
+   bne +
+   lda #mrowUntested
+   jmp StepMultiIORow
+
++  cmp #'t'  ;RR/FC3-101% TR+ REU
    bne +
    lda rwRegPwrUpDefaults3+IO1Port
    eor #rpud3FreezerREUDisable
@@ -101,7 +149,7 @@ WaitTRSettingsKey:
    jsr WaitForTRWaitMsg
    jmp ShowTRSettings
 
-+  cmp #'b'  ;REU Size Increment
++  cmp #'s'  ;REU Size Increment
    bne +
    jsr GetREUSizeIdx
    tax
@@ -111,7 +159,7 @@ WaitTRSettingsKey:
    ldx #0
    jmp UpdREUSize
 
-+  cmp #'B'  ;REU Size Decrement
++  cmp #'S'  ;REU Size Decrement
    bne +
    jsr GetREUSizeIdx
    tax
@@ -145,6 +193,9 @@ smcNewREUSize
    jmp WaitTRSettingsKey   
    
    
+MultiIOKeyRows:  ;keys b-i in the order the page shows them, down the left column and then the right
+   !byte mrowMIDI, mrowSwiftLink, mrowREU, mrowGeoRAM, mrowUSBMouse, mrowKernalReplace, mrowTDrive, mrowDebug
+
 GetREUSizeIdx:  ;A = the REU size setting's index in TblMsgREUSize
    lda rwRegMultiIOCfg2+IO1Port
    and #rmio2RAMSizeMask
@@ -162,15 +213,23 @@ MsgTRSettings:
    !tx EscC,EscSourcesColor, ChrRvsOn, " Config: TeensyROM General ", ChrReturn, ChrReturn
    
    !tx EscC,EscTimeColor,  " Emulation Selections:", ChrReturn
-   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "a/A", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Special IO:", ChrReturn, ChrReturn
+   ;rows 5-9: Special IO and the Multi IO set; settings printed at cols 14 and 34 from rsstMultiIO
+   !tx EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "a", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Special IO:", EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "USB Mouse In:", ChrReturn
+   !tx EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "b", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "      MIDI:", ChrReturn
+   !tx EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "c", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, " SwiftLink:", EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "g", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, " Kernal Repl:", ChrReturn
+   !tx EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "d", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "       REU:", ChrReturn
+   !tx EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "e", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "    GeoRAM:", EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "i", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "       Debug:", ChrReturn
 
-   !tx EscC,EscSourcesColor,  "  Kernal replace file: ('K' to sel)", ChrReturn, ChrReturn, ChrReturn
-   !tx EscC,EscSourcesColor,  "  REU Pre-load/save file: ('R' to sel)", ChrReturn, ChrReturn, ChrReturn
-   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "b/B", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "        TR+ REU Size:", ChrReturn
+   !tx EscC,EscSourcesColor,  "  Kernal replace file: ('K' to sel)", ChrReturn, ChrReturn
+   !tx EscC,EscSourcesColor,  "  REU Pre-load/save file: ('R' to sel)", ChrReturn, ChrReturn
    ;                           1234567890123456789012345678901234567890
-   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "c",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RR/FC3-101/SS TR+REU:", ChrReturn
-   ;!tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "f",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Reboot TeensyROM" , ChrReturn
-   !tx 0 
+
+   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "q",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "    USB Keyboard Out:", ChrReturn
+   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "r",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "  Untested IO combos:", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "s/S", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "        TR+ REU Size:", ChrReturn
+   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "t",   ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "RR/FC3-101/SS TR+REU:", ChrReturn
+   !tx 0
+
 
 TblMsgREUSize: ;Auto, then rmio2RAMSizeMin to rmio2RAMSizeMax. Up to rmio2RAMSizeMaxRAM is in RAM
    !word MsgREUSizeAuto

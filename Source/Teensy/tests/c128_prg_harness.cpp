@@ -35,6 +35,8 @@ enum { rwRegNextIOHndlr = 22 };
 enum { IOH_None, IOH_Swiftlink, IOH_KernalReplace };
 static const char *const IOHNames[] = {"none", "swiftlink", "kernal"};
 static uint8_t IO1[256];
+enum { mioKernalReplace = 0x0200 };
+static uint16_t MultiIOLaunchDrop;   // the Multi IO services the launch leaves out (IOServices.h)
 static const char *Selected = "nothing";
 
 static bool HostIsC128() { return IsC128; }

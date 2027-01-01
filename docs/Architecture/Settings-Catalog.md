@@ -24,7 +24,7 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 | Key | Menu name | Values | Default | Notes |
 |---|---|---|---|---|
-| `special_io` | Special IO | `none`, `swiftlink`, `swiftlink_noweb`, `midi_datel`, `midi_sequential`, `midi_passport`, `midi_namesoft`, `reu` (TR+), `kernal_replace` (TR+), `debug`, `reu_usb` (TR+), `georam`, `usb_mouse`, `usb_keyboard` | `none` | per launch |
+| `special_io` | Special IO | `none`, `swiftlink`, `swiftlink_noweb`, `midi_datel`, `midi_sequential`, `midi_passport`, `midi_namesoft`, `reu` (TR+), `kernal_replace` (TR+), `debug`, `reu_usb` (TR+), `georam`, `usb_mouse`, `usb_keyboard`, `multi_io` | `none` | per launch |
 | `kernal_file` | Kernal replace file | file path |  | TR+ only, per launch |
 | `reu_file` | REU Pre-load/save file | file path | `SD:/reu.reu` | TR+ only, per launch |
 | `reu_size` | REU Size | `auto`, `ram_128k`, `ram_256k`, `ram_512k`, `sd_1m`, `sd_2m`, `sd_4m`, `sd_8m`, `sd_16m` | `auto` | TR+ only, per launch |

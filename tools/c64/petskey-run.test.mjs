@@ -18,7 +18,9 @@ const prg = [...header.slice(header.indexOf('{')).matchAll(/0x([0-9a-f]{2})/gi)]
 const LOAD = prg[0] | (prg[1] << 8);
 const CALLER = 0x02a7;
 const KERNAL_NMI = 0xfe47;
-const IO1 = 0xde00;
+const IO = 0xde00;                            // IO1 and IO2
+const KBD = 0xdf0b;                           // USB Keyboard Out's registers
+const DESC = 0xdf38;                          // Multi IO's descriptor
 // HID usages
 const ESCAPE = 0x29;
 const A = 0x04;
@@ -27,8 +29,10 @@ const TAB = 0x2b;                             // RESTORE in both built-in keymap
 const KEY_A = 1 * 8 + 2;
 const RUN_STOP = 7 * 8 + 7;
 
-// The registers: status (a host has set up the keyboard), LEDs, version, 0, "TRK"
-const usbRegisters = (offset) => [1, 0, 1, 0, 0x54, 0x52, 0x4b][offset] ?? 0;
+// The registers at $DF0B: status (a host has set up the keyboard), LEDs, version, 0; the descriptor at $DF38: "TR", Mask1, Mask2
+// (USB Keyboard Out is $04), Cfg1, Cfg2; nothing else answers
+const ioWith = (desc) => (a) => (a >= KBD && a < KBD + 4 ? [1, 0, 2, 0][a - KBD] : a >= DESC && a < DESC + 6 ? desc[a - DESC] : 0xff);
+const usbRegisters = ioWith([0x54, 0x52, 0, 0x04, 0, 0]);
 const openBus = () => 0xff;
 
 class C64 {
@@ -43,11 +47,11 @@ class C64 {
     this.c128 = c128;
     this.keys = new Set();
     this.ticks = 0;
-    this.usb = [];                            // [register, value] written to IO1
+    this.usb = [];                            // [register, value] written to IO: register = address - $DF0B
     this.vicKbdWrites = 0;
     this.cpu = new Mos6502({
       read: (a) => {
-        if (a >= IO1 && a < IO1 + 0x100) return io(a - IO1);
+        if (a >= IO && a < IO + 0x200) return io(a);
         // C128 2 MHz register; $FF on a C64; a math result on a VIC-II Kawari with its extra registers on
         if (a === 0xd030) return this.c128 ? 0xfc : kawari ? 0x00 : 0xff;
         if (a === 0xd03f) return kawari ? 0x00 : 0xff;     // the Kawari's flags, bit 7 always 0; $FF otherwise
@@ -56,7 +60,7 @@ class C64 {
         return a >= 0xe000 ? this.rom[a] : this.ram[a];
       },
       write: (a, v) => {
-        if (a >= IO1 && a < IO1 + 0x100) this.usb.push([a - IO1, v]);
+        if (a >= IO && a < IO + 0x200) this.usb.push([a - KBD, v]);
         else if (a === 0xd02f) this.vicKbdWrites++;
         else this.ram[a] = v;
       },
@@ -196,9 +200,12 @@ test('PETSKEY on a C128 drives the extended keyboard lines at $D02F', () => {
   assert.ok(m.vicKbdWrites > 0);
 });
 
-test('PETSKEY with no USB Keyboard Out at $DE00 writes nothing there and returns', () => {
-  const m = new C64({ io: openBus });
-  m.finish();
-  assert.deepEqual(m.usb, []);
-  assert.equal(m.ticks, 0, 'never started the keyboard');
+test('PETSKEY with no USB Keyboard Out writes nothing to IO and returns', () => {
+  // no TeensyROM; its Multi IO without the keyboard (SwiftLink + REU, even with the old "TRK" place answering); a wrong ID
+  for (const io of [openBus, ioWith([0x54, 0x52, 0x06, 0, 0, 0]), ioWith([0x54, 0x51, 0, 0x04, 0, 0])]) {
+    const m = new C64({ io });
+    m.finish();
+    assert.deepEqual(m.usb, []);
+    assert.equal(m.ticks, 0, 'never started the keyboard');
+  }
 });
