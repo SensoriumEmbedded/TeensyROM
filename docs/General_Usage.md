@@ -152,15 +152,16 @@
 
 ### 2. Config: TeensyROM General
   * Emulation Selections:
-    * `a/A` Cycle forward/backward through available Special IO to apply when launching a PRG/CRT (see [Selecting and associating Special IO](#selecting-and-associating-special-io))
+    * `a/A` Turn Special IO On or Off: the services set below it run when launching a PRG/CRT (see [Selecting and associating Special IO](#selecting-and-associating-special-io))
       * Current Kernal Replace file is shown **(TR+ only)** — select via `<Shift-K>` from the file browser
       * Current REU Pre-load/save file is shown **(TR+ only)** — select via `<Shift-R>` from the file browser
-    * `b/B` Cycle forward/backward through the REU sizes **(TR+ only)**: `Auto (RAM)` (default), `128K`, `256K` or `512K` in RAM, `1MB` to `16MB` on the SD card
+    * `s/S` Cycle forward/backward through the REU sizes **(TR+ only)**: `Auto (RAM)` (default), `128K`, `256K` or `512K` in RAM, `1MB` to `16MB` on the SD card
       * An REU on the SD card changes the REU file itself as the C64 runs, writes to the card, and is **not REU cycle compliant**: see [REU size, and REUs larger than RAM](REU_SD.md)
-    * `c` Toggle TR+ REU with RetroReplay, SuperSnapshotV5, and Final Cartridge III 101% **(TR+ only)**
+    * `t` Toggle TR+ REU with RetroReplay, SuperSnapshotV5, and Final Cartridge III 101% **(TR+ only)**
       * On (default): those carts launch with the TR+ REU alongside them. A short press of the Alt button freezes; holding it 700 ms or longer saves the REU image
       * Off: they launch as the plain cartridge, with no TR+ REU
       * Only FC3 CRTs flagged as the REU-compatible 101% version (CRT subtype 1) get the REU
+  * Special IO: `b`-`i` and `q` set the services that run together while Special IO is On, and `r` shows or hides combinations of services that haven't been run on hardware (see [Special IO: services side by side](Special_IO_Services.md))
 
 ### 3. Config: Startup Options
   * On Main Menu Startup:
@@ -285,12 +286,12 @@ The local date is shown beside the RTC Adjustment heading. A clock that is behin
     * **Swift-Turbo/Modem**: a SwiftLink or Turbo232 cartridge with a modem on the TeensyROM's [Ethernet connection](Ethernet_Usage.md), and the [web browser](Browser_Usage.md).
     * **Swift-Turbo No Web**: the same cartridge and modem without the web browser. It uses about 8 KB of the TeensyROM's memory in place of about 355 KB.
   * RAM expansions:
-    * **GeoRAM**: Berkeley Softworks geoRAM, 128K to 512K (as much as fits). Its window is at `$DE00` and its registers at `$DFFE`/`$DFFF`. The TeensyROM's USB mouse and [block device](TR_Block_Device.md) registers sit beside it at `$DF00`, and the mouse's also at `$DF30`.
+    * **GeoRAM**: Berkeley Softworks geoRAM, 128K to 512K (as much as fits). GEOS on a TR+ uses the REU instead (REU+USB Mouse/Disk, below). Its window is at `$DE00` and its registers at `$DFFE`/`$DFFF`. The TeensyROM's USB mouse and [block device](TR_Block_Device.md) registers sit beside it at `$DF00`, and the mouse's also at `$DF30`.
       * Loads `SD:/georam.ram` at launch. **(TR+ only)** Press and release the Alt button to save it there; the previous save is kept as `georam.bak`.
     * **512KB REU** **(TR+ only)**: a Commodore REU (1700/1764/1750) at `$DF00`, 128K to 512K (as much as fits). **TR+ REU Size** in the [TeensyROM Settings Menu](#2-config-teensyrom-general) configures another size, up to 16M, kept on the SD card (not REU cycle compliant) when it is over 512K: see [REU size, and REUs larger than RAM](REU_SD.md).
       * Loads the REU pre-load/save image at launch (choose it with `<Shift-R>` in the file browser). Press and release the Alt button to save the REU to a new, numbered file beside it. An REU on the SD card changes the image itself as it runs.
     * **REU+USB Mouse/Disk** **(TR+ only)**: the same REU at `$DF00`, with the USB mouse and block device registers moved to `$DE00`. The REU's unused registers read `$FF`, as a 1764's do, except at `$DF30`-`$DF37`, where the USB mouse registers also answer.
-      * Made for GEOS: GEOS 64 and GEOS 128 start it when Special IO is set to it or to 512KB REU, and GEOS's own CONFIGURE finds the REU. With any other setting they run with GeoRAM. See [GEOS 64](GEOS64_Usage.md#ram-expansion-georam-or-reu) and [GEOS 128](GEOS128_Usage.md#ram-expansion-georam-or-reu).
+      * Made for GEOS: on a TR+, GEOS 64 and GEOS 128 always start with it, whatever Special IO is set to, and GEOS's own CONFIGURE finds the REU. On a TR they run with GeoRAM. See [GEOS 64](GEOS64_Usage.md#ram-expansion-georam-or-reu) and [GEOS 128](GEOS128_Usage.md#ram-expansion-georam-or-reu).
   * Mouse:
     * **USB Mouse In**: the TeensyROM's USB mouse registers alone, at `$DE00` and `$DF30`, for software with a TeensyROM USB mouse driver, such as a copy of Minesweeper loaded from a disk or card. GeoRAM and REU+USB Mouse/Disk carry the same registers beside their RAM. See [TeensyROM USB mouse registers](TR_USB_Mouse.md).
   * Keyboard:
