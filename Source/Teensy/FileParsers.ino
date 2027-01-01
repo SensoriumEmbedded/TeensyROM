@@ -394,9 +394,17 @@ FLASHMEM void ParseSIDHeader(const char *filename)
    uint16_t LoadAddress = (XferImage[StreamOffsetAddr + 1] << 8) 
       | XferImage[StreamOffsetAddr]; //little endian, opposite of toU16
       
+   if (XferSize < StreamOffsetAddr + 3)
+   {
+      SIDLoadError("No SID data");
+      return;
+   }
+   //last address the tune is loaded to: the header and the 2 address bytes don't go to C64 RAM
+   uint32_t LastAddress = LoadAddress + (XferSize - StreamOffsetAddr - 2) - 1;
+
    uint16_t PlayAddress = toU16(XferImage+0x0C);
    uint16_t InitAddress = toU16(XferImage+0x0A);
-   SendMsgPrintfln("SID Loc %04x:%04x, Play=%04x", LoadAddress, LoadAddress+XferSize, PlayAddress);
+   SendMsgPrintfln("SID Loc %04x:%04lx, Play=%04x", LoadAddress, LastAddress, PlayAddress);
 
    if (InitAddress == 0)
    { //"init address is 0, means the address is equal to the effective load address"
@@ -416,14 +424,14 @@ FLASHMEM void ParseSIDHeader(const char *filename)
    Printf_dbg("\nTR Code: %02x00:%02xff", IO1[rwRegCodeStartPage], IO1[rwRegCodeLastPage]);
 
    //** check for conflict with IO1 space:   
-   if (LoadAddress < 0xdf00 && LoadAddress+XferSize >= 0xde00)
+   if (LoadAddress < 0xdf00 && LastAddress >= 0xde00)
    {
       SIDLoadError("IO1 mem conflict");
       return;
    }
 
    //** check for RAM conflict with TR code:   
-   if (LoadAddress < (IO1[rwRegCodeLastPage]+1)*256 && LoadAddress+XferSize >= IO1[rwRegCodeStartPage]*256)
+   if (LoadAddress < (IO1[rwRegCodeLastPage]+1)*256 && LastAddress >= IO1[rwRegCodeStartPage]*256u)
    {
       SIDLoadError("Mem conflict w/ TR app");
       return;
@@ -459,7 +467,7 @@ FLASHMEM void ParseSIDHeader(const char *filename)
    
    char TechBuf[40];
    strcat(StrSIDInfo, "Tech: "); //1+6
-   sprintf(TechBuf, "%04x:%04x i=%04x p=%04x %s", LoadAddress, LoadAddress+(uint16_t)XferSize, InitAddress, PlayAddress, VStandard[SidFlags]);
+   sprintf(TechBuf, "%04x:%04x i=%04x p=%04x %s", LoadAddress, (uint16_t)LastAddress, InitAddress, PlayAddress, VStandard[SidFlags]);
    strcat(StrSIDInfo, TechBuf); //24 + 7 max ("Unknown")
   
 
