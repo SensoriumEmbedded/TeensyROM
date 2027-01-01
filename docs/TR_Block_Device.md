@@ -20,13 +20,15 @@ This document is the whole contract. The firmware side is [`TRBlock.h`](../Sourc
 * One image at a time, chosen by the firmware (for GEOS, when the menu launches it). The C64 cannot choose or replace the image.
 * Blocks are 256 bytes. A block is addressed by two bytes whose meaning depends on the image kind ([Disk addresses](#disk-addresses)).
 * The image is a D64 (35 or 40 tracks), D71 or D81, with or without the error bytes some copiers append. A file of any other size does not mount. The error bytes are not read: a sector they mark bad reads as its bytes.
-* It is available while the GeoRAM handler or the `REU+USB Mouse/Disk` handler (TR+ only) is active; both also carry the USB mouse registers. It is not available under other handlers, the plain REU included, and not under a Host Extension. The `USB Mouse In` Special IO (`IOH_USBMouse`), which the TR menu's Minesweeper also starts, carries the mouse registers alone, at `$DE00` and `$DF30`.
+* It is available while the GeoRAM handler or the `REU+USB Mouse/Disk` handler (TR+ only) is active; both also carry the USB mouse registers. It is not available under other handlers, the plain REU included, and not under a Host Extension. The `USB Mouse In` Special IO (`IOH_USBMouse`) carries the mouse registers alone, at `$DE00` and `$DF30`, and Multi IO with the USB mouse at `$DF30` only.
 * It is not an IEC drive. Software that talks to the IEC bus cannot see it.
 
 ## Where the registers are
 The registers share a page with the [USB mouse registers](TR_USB_Mouse.md), which start it and identify it. The base `B` is `$DF00` beside GeoRAM, in the IO2 page GeoRAM leaves free, and `$DE00` beside the REU, whose registers repeat across IO2.
 
 The block device is present when `TRB` is at `B+$10..B+$12`. A handler that does not carry it leaves those bytes unanswered, which reads as whatever the bus last held, so check all three bytes. Look at `$DF10` before `$DE10`: beside the REU, `$DF10..$DF12` read `$FF`, as a 1764's unused registers do, while `$DE10` beside GeoRAM is its window, which can hold any bytes.
+
+Multi IO never carries the block device: with the USB mouse in its set, the mouse answers at `$DF30`-`$DF37` alone, and nothing answers `TRB` at `$DF10..$DF12` (beside the REU they read `$FF`). GEOS never runs under Multi IO, as its launch picks a handler that has the block device.
 
 Everything below is an offset from `B`.
 

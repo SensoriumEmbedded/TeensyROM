@@ -84,6 +84,7 @@ REG_Y       = 1
 REG_BUTTONS = 2
 REG_ID      = 3
 REG_BLOCKID = $10       ; the block device's "TRB": beside GeoRAM it is at $DF10, beside an REU at $DE10
+MULTI_MOUSE = $df30     ; the mouse in Multi IO (IOServices.h IOS_MouseBase)
 
 ; ------------------------------------------------------------------ cells
 MINE        = $80
@@ -245,6 +246,18 @@ Irq
 ; The block device's ID picks the page, as the GEOS driver does: beside an REU, $DF03-$DF05 are its
 ;  address registers and can hold anything.
 FindMouse
+        ldy #2                  ; Multi IO: its own page at $DF30 (docs/TR_USB_Mouse.md)
+-       lda MULTI_MOUSE+REG_ID,y
+        cmp TrmId,y
+        bne .notMulti
+        dey
+        bpl -
+        lda #<MULTI_MOUSE
+        sta mregs
+        lda #>MULTI_MOUSE
+        sta mregs+1
+        rts
+.notMulti
         ldx #$df
         ldy #2
 -       lda $df00+REG_BLOCKID,y

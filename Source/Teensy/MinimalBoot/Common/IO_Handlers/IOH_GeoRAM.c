@@ -37,6 +37,7 @@ stcIOHandlers IOHndlr_GeoRAM =
 //  must reach memory in the order written
 static volatile uint8_t NumGeoRAM_Banks = 0;
 static uint8_t *GeoRAM_Bank[MAX_GEORAM_BANKS];
+uint8_t GeoRAMMaxBanks = MAX_GEORAM_BANKS;   // the next InitHndlr_GeoRAM's largest size (Multi IO's saved size), then back to the max
 static uint8_t GeoRAM_Block, GeoRAM_PageNum;
 static uint8_t * volatile GeoRAM_Page;
 
@@ -70,7 +71,8 @@ FLASHMEM void InitHndlr_GeoRAM()
    GeoRAM_Block = GeoRAM_PageNum = 0;
    InitUSBMouse();
    InitTRBlock();
-   uint8_t NumBanks = AllocRAMBanks(GeoRAM_Bank, MAX_GEORAM_BANKS, MIN_GEORAM_BANKS);
+   uint8_t NumBanks = AllocRAMBanks(GeoRAM_Bank, GeoRAMMaxBanks, MIN_GEORAM_BANKS);
+   GeoRAMMaxBanks = MAX_GEORAM_BANKS;
    if (NumBanks == 0)
    {
       Serial.printf("GeoRAM is disabled\n");

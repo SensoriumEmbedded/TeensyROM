@@ -4,7 +4,7 @@ The firmware has a Special IO, **USB Keyboard Out**, that lets a C64 or C128 pro
 into whatever the TeensyROM's micro-USB port is plugged into: a PC, a Mac, a MiSTer. The
 computer sees a standard USB keyboard and needs no driver or host software.
 
-The Special IO is a few registers in IO1. A program writes HID key presses and releases to
+The Special IO is four registers in IO2, at `$DF0B`–`$DF0E`. A program writes HID key presses and releases to
 them; it doesn't need to know anything about USB.
 **PETSKEY**, in the TR menu under Utilities, uses it to turn the whole C64 keyboard into a
 USB keyboard. It is the USB-only build of
@@ -23,9 +23,9 @@ IDE has no Serial + MIDI + keyboard USB type, so its menu has no PETSKEY either.
 3. PETSKEY shows the keyboard, with what each key types, and types over USB. Its status
    line shows whether a computer has set up the keyboard.
 
-A copy of PETSKEY or PETSKEY Remote loaded from a disk or the SD card needs **Special IO**
-set to **USB Keyboard Out** first (Settings; it comes right after USB Mouse In). Either one
-finds the registers on its own; PETSKEY says so if they are not there.
+A copy of PETSKEY loaded from a disk or the SD card needs USB Keyboard Out running first:
+on the TeensyROM General settings page, turn Special IO On (`a`) and USB Keyboard Out On
+(`q`). PETSKEY finds the registers on its own and says so if they are not there.
 
 **SHIFT three times** in a row, each press within about half a second of the last,
 switches **C=** between Alt and Command (the GUI key: Command on a Mac, Windows on a PC);
@@ -39,27 +39,31 @@ with a key down, the key is released within 3 seconds.
 
 | Address | Write | Read |
 |---|---|---|
-| `$DE00` | press HID usage *n* | status: bit 0 = a USB host has set up the keyboard, bit 1 = event queue full |
-| `$DE01` | release usage *n* | the host's LEDs: bit 0 Num Lock, 1 Caps Lock, 2 Scroll Lock, 3 Compose, 4 Kana |
-| `$DE02` | any value: release every key | interface version, 1 |
-| `$DE03` | any value: heartbeat | 0 |
-| `$DE04`–`$DE06` | — | `"TRK"`, so a program can tell the registers are there |
+| `$DF0B` | press HID usage *n* | status: bit 0 = a USB host has set up the keyboard, bit 1 = event queue full |
+| `$DF0C` | release usage *n* | the host's LEDs: bit 0 Num Lock, 1 Caps Lock, 2 Scroll Lock, 3 Compose, 4 Kana |
+| `$DF0D` | any value: release every key | interface version, 2 |
+| `$DF0E` | any value: heartbeat | 0 |
 
-The rest of IO1, and all of IO2, is left open. Reads have no side effects, so an indexed
-store (`STA $DE00,X`, which reads before it writes) is safe.
+They sit where the Multi IO layout keeps them ([Special IO: services side by side](Special_IO_Services.md)), just past the REU's registers and clear of SwiftLink's
+`$DE00`, so the two can run together. A program tells that they are there from Multi IO's descriptor: `$DF38`–`$DF39` read
+`"TR"`, and bit 2 ($04) of `$DF3B` (the set's second byte, as EEPROM 4242) is set. USB Keyboard Out run alone answers the
+descriptor the same way. Until interface version 2 the registers were at `$DE00`–`$DE03`, with `"TRK"` at `$DE04`–`$DE06`.
+
+Nothing else of IO1 or IO2 is answered for it. Reads have no side effects, so an indexed
+store (`STA $DF0B,X`, which reads before it writes) is safe.
 
 - **Usages** come from HID's keyboard page: `$04` is A, `$28` Return, `$E0`–`$E7` the
   modifiers (left Ctrl, Shift, Alt, GUI, then the right ones). `$04`–`$7F` and
   `$E0`–`$E7` are what the boot keyboard report carries; anything else is ignored.
 - **Presses are counted per usage.** A key goes up when its releases match its presses, so
   two keys of a program's own that both mean Shift need no counting on the C64. Writing
-  `$DE02` clears every count.
+  `$DF0D` clears every count.
 - **Six keys plus modifiers.** A seventh held key waits for a free slot, then appears.
 - **Heartbeat:** with keys down and no register written for 3 seconds, every key is
-  released. A program that holds keys writes something about every second: `$DE03` if
+  released. A program that holds keys writes something about every second: `$DF0E` if
   nothing else.
 - **Queue:** writes wait in a 64-entry queue that the main loop empties on every pass. A
-  program writing in a tight loop can wait while bit 1 of `$DE00` is set; a write to a full
+  program writing in a tight loop can wait while bit 1 of `$DF0B` is set; a write to a full
   queue is dropped, except a release-all, which still takes effect and drops what was
   queued before it.
 - **No USB host:** the writes still count, and the report goes out once a host sets up the
@@ -68,12 +72,18 @@ store (`STA $DE00,X`, which reads before it writes) is safe.
 A minimal program that types "A":
 
 ```
-   lda $de04          ; "TRK"?
+   lda $df38          ; "TR"?
    cmp #$54
    bne nokbd
+   lda $df39
+   cmp #$52
+   bne nokbd
+   lda $df3b          ; USB Keyboard Out in the set?
+   and #$04
+   beq nokbd
    lda #$04           ; A
-   sta $de00          ; press
-   sta $de01          ; release
+   sta $df0b          ; press
+   sta $df0c          ; release
 ```
 
 ## What it is
@@ -81,7 +91,7 @@ A minimal program that types "A":
 - **USB device:** the stock Serial + MIDI interfaces plus a boot-protocol keyboard, product
   ID 16C0:048E instead of 16C0:0489, in minimal and main alike. The serial port may get a
   new COM number on Windows. The ID is provisional: PJRC has not allocated it.
-- **Firmware:** `IO_Handlers/IOH_UsbKbd.c`. The IO1 handler only stores each write in the
+- **Firmware:** `IO_Handlers/IOH_UsbKbd.c`. The IO2 handler only stores each write in the
   queue; the polling handler builds the report and sends it. Leaving the handler (the TR
   menu, a remote launch) releases every key. A build without the `USB_MIDI_SERIAL_KEYBOARD`
   USB type, such as one from the Arduino IDE, compiles none of this.

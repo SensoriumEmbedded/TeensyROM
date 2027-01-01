@@ -53,7 +53,10 @@ static const SettingChoice SpecialIOChoices[] PROGMEM =
    {IOH_USBMouse,         "usb_mouse",       "USB Mouse In"},
 #ifdef USB_MIDI_SERIAL_KEYBOARD
    {IOH_UsbKbd,           "usb_keyboard",    "USB Keyboard Out"},
+#else
+   {IOH_UsbKbd,           "usb_keyboard",    "None"},
 #endif
+   {IOH_MultiIO,          "multi_io",        "Multi IO"},
 };
 static_assert(sizeof(SpecialIOChoices)/sizeof(SpecialIOChoices[0]) == LastSelectableIOH + 1,
               "SpecialIOChoices must list every selectable handler in enumIOHandlers");

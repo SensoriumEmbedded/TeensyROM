@@ -47,6 +47,7 @@
 #endif
 
 void IO2Hndlr_REU(uint8_t Address, bool R_Wn);  
+static bool REUUnusedReadFF = false;   // Multi IO with the USB mouse in the set: unused registers read $FF, as "REU+USB Mouse/Disk" (IOH_MultiIO.c)
 void PollingHndlr_REU();                           
 void InitHndlr_REU();                           
 
@@ -127,6 +128,9 @@ enum enumREUregs
 #define MAX_REU_BANKS 64
 uint8_t NumREU_Banks=0;
 uint8_t *REU_Bank[MAX_REU_BANKS]; // Max 64 banks of 8k each, for 512k total. 
+uint8_t REUMaxBanks = MAX_REU_BANKS; // the next InitHndlr_REU's largest size, then back to the max
+bool REUSDWhenShort = false;   // the next InitHndlr_REU: a saved RAM size that doesn't fit in RAM goes on the SD card, or no REU
+//                                runs (Multi IO, while it holds Ethernet's RAM2 back beside SwiftLink); then back to false
 uint8_t REURegs[REUReg_NumRegs];
 
 #ifdef USE_RAM12
@@ -498,6 +502,7 @@ FLASHMEM void SpecialBtn_REU(bool Up_nDn)
 FLASHMEM void InitHndlr_REU()
 {
    FreeREU(); // free reu memory
+   REUUnusedReadFF = false;   // Multi IO sets it after this when the USB mouse is in its set
    PendingfBusSnoop = NULL; //not fBusSnoop directly -- may race a pending PRG-load handshake, see HandshakeSnoop
    //set reg defaults:
    uint8_t REURegsInit[REUReg_NumRegs]={0x10, 0x10, 0x00, 0x00, 0x00, 0x00, 0xf8, 0xff, 0xff, 0x1f, 0x3f};
@@ -518,7 +523,12 @@ FLASHMEM void InitHndlr_REU()
    char Filename[MaxPathLength];  //the pre-load/save image chosen in the TR menu
    EEPreadStr(eepAdREUFilename, Filename);
    char *SDPath = OnSD ? REUSDAllocPath(Filename) : NULL;
-   uint8_t Count = AllocRAMBanks(REU_Bank, SetSize && !OnSD ? SetSize / RAM_Bank_Size : MAX_REU_BANKS, MIN_REU_BANKS, !SDPath);
+   uint8_t MaxBanks = REUMaxBanks;   //what Multi IO leaves the REU (IOS_RAMBanks), else all of it; back to the max for the next start
+   REUMaxBanks = MAX_REU_BANKS;
+   const bool SDWhenShort = REUSDWhenShort && SetSize && !OnSD;
+   REUSDWhenShort = false;
+   if (SetSize && !OnSD && SetSize / RAM_Bank_Size < MaxBanks) MaxBanks = SetSize / RAM_Bank_Size;
+   uint8_t Count = AllocRAMBanks(REU_Bank, MaxBanks, MIN_REU_BANKS, !SDPath && !SDWhenShort);
    if (Count == 0)
    {
       free(SDPath);
@@ -526,7 +536,21 @@ FLASHMEM void InitHndlr_REU()
       return;
    }
 
-   if (SDPath && REUSDStart(SetSize, Count, SDPath))
+   bool SDStarted;
+   if (SDWhenShort && Count < SetSize / RAM_Bank_Size)
+   {  // the saved size wins over RAM: all of it on the card, as much as RAM holds cached, or no REU at all
+      SDPath = REUSDAllocPath(Filename);
+      if (!SDPath || !REUSDStart(SetSize, Count, SDPath))
+      {
+         FreeRAMBanks(REU_Bank, &Count);
+         Serial.printf(PSTR("REU: %luK doesn't fit in RAM, and the SD card can't hold it: REU is disabled\n"), SetSize / 1024);
+         return;
+      }
+      SDStarted = true;
+   }
+   else SDStarted = SDPath && REUSDStart(SetSize, Count, SDPath);
+
+   if (SDStarted)
    {
       Serial.printf(PSTR("REU Size: %luK bytes, kept in %s on the SD card, %luK of it in RAM\n"),
          REU_Size / 1024, REUSD_Path, (uint32_t)REUSD_Slots * RAM_Bank_Size / 1024);
@@ -611,6 +635,7 @@ void IO2Hndlr_REU(uint8_t Address, bool R_Wn)
          // the mouse's $DF30 is a repeat of the unused registers
          if (!USBMouse_IO2Read(PageAddress)) DataPortWriteWaitLog(0xff); // a 1764's unused registers; the TR's GEOS drivers look for the block device at $DF10 first
       }
+      else if (REUUnusedReadFF) DataPortWriteWaitLog(0xff);   // beside the mouse in Multi IO: not a repeat that could pass for "TRB"
       
       if (Address == REUReg_Status) 
       {
