@@ -119,10 +119,10 @@ FASTRUN void isrExtResetDetect()
    }
    // After the handlers: recording first holds back their answer, so a read of a page they
    // serve came back too late for the C64.
-   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool R_Wn)
+   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool R_Wn, uint32_t GPIO_9)
    {
       const uint16_t Address = SnoopThisAccess;
-      if (SnoopHot[Address >> 8]) SnoopTap(Address, R_Wn);
+      if (SnoopHot[Address >> 8]) SnoopTap(Address, R_Wn, GPIO_9);
    }
    __attribute__((always_inline)) inline void DbgSnoopTap_AsynchAssert()
    {
@@ -138,7 +138,7 @@ FASTRUN void isrExtResetDetect()
    __attribute__((always_inline)) inline void DbgSnoopTap_Entry(uint32_t) {}
    __attribute__((always_inline)) inline void DbgSnoopTap_Access(uint16_t, bool) {}
    __attribute__((always_inline)) inline void DbgSnoopTap_LateDecode(uint16_t, bool) {}
-   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool) {}
+   __attribute__((always_inline)) inline void DbgSnoopTap_AfterHandlers(bool, uint32_t) {}
    __attribute__((always_inline)) inline void DbgSnoopTap_AsynchAssert() {}
    __attribute__((always_inline)) inline void DbgSnoopTap_ImmediateAssert() {}
 #endif
@@ -344,7 +344,7 @@ FASTRUN void isrPHI2()
 #if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
    if (fBusSnoopLate != NULL) fBusSnoopLate(Address, R_Wn);
 #endif
-   DbgSnoopTap_AfterHandlers(R_Wn);
+   DbgSnoopTap_AfterHandlers(R_Wn, GPIO_9);
    DbgDblSample_Sel(GPIO_9);
 
    

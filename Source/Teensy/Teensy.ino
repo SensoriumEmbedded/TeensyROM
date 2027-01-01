@@ -301,6 +301,7 @@ void loop()
       }   
       if (SettingGet(stgHostSerial) == hsNFC) nfcInit(); //connect to nfc scanner
       ResetAssertOnSafeCycle(); //ahead of the cartridge swap: under the menu's memory a program can fall into a BRK loop, where a reset that has to fall on any cycle is lost most often
+      DbgSnoopTap_Mark(SnoopMkBtnAssert);
       SetUpMainMenuROM(); //back to main menu, also sets doReset
    }
    
@@ -310,6 +311,7 @@ void loop()
       detachInterrupt( digitalPinToInterrupt(DotClk_Debug_PIN) );
 #endif
       ResetAssertOnSafeCycle();
+      DbgSnoopTap_Mark(SnoopMkResetAssert);
 #ifdef DbgIOTraceLog
       TraceLogMarker(IOTLMrkResetAssert);
 #endif
@@ -338,6 +340,7 @@ void loop()
          RebootTR();
       }
 #ifdef Fab04_BiDirReset
+      DbgSnoopTap_Mark(SnoopMkResetRelease);
       SetResetInput;
    #ifdef DbgIOTraceLog
       TraceLogMarker(IOTLMrkResetRelease);  //before the debounce, C64 is already running
@@ -352,6 +355,7 @@ void loop()
       doReset=false;
       BtnPressed = false;
       Phi2ResetReleased(); //re-time PHI2 in a burst: a C64U applies a saved NTSC setting only now
+      DbgSnoopTap_Mark(SnoopMkResetDone);
 
 #ifdef DbgSignalSenseReset
       delay(50); 
@@ -512,6 +516,7 @@ FLASHMEM void SetUpMainMenuROM()
    SetNMIDeassert;
    SetGameDeassert;
    SetExROMAssert; //emulate 8k cart ROM
+   DbgSnoopTap_Mark(SnoopMkLines);
    LOROM_Image = TeensyROMC64_bin;
    HIROM_Image = NULL;
    LOROM_Mask = HIROM_Mask = 0x1fff;
@@ -534,6 +539,7 @@ FLASHMEM void SetUpMainMenuROM()
    RedirectEmptyDriveDirMenu();
    free((void*)MIDIRxBuf); MIDIRxBuf=NULL;
    IOHandlerInit(IOH_TeensyROM);  
+   DbgSnoopTap_Mark(SnoopMkHandler);
    //isrPHI2 reads and writes these through the outgoing handler until IOHandlerInit swaps it out
    free(TgetQueue); TgetQueue=NULL;
    free(LSFileName); LSFileName=NULL;

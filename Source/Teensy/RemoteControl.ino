@@ -263,6 +263,7 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
 
    //Printf_dbg("Launching: SrcID%d DoCRT%d \"%s\"\n", MenuSourceID, DoCartDirect, FileNamePath);
    RemoteLaunched = true;
+   DbgSnoopTap_Mark(SnoopMkLaunch);
    //Set selected drive
    IO1[rWRegCurrMenuWAIT] = MenuSourceID;
 
@@ -290,6 +291,7 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
 #ifdef USB_MIDI_SERIAL_KEYBOARD
    UsbKbd_End();
 #endif
+   DbgSnoopTap_Mark(SnoopMkFreed);
 
    if (MenuSourceID == rmtTeensy)
    {
@@ -362,6 +364,7 @@ void RemoteLaunch(RegMenuTypes MenuSourceID, const char *FileNamePath, bool DoCa
 
    //force reset then launch
    Printf_dbg("Reset/launch\n"); 
+   DbgSnoopTap_Mark(SnoopMkFallback);
    IO1[rwRegIRQ_CMD] = ricmdLaunch;
    SetUpMainMenuROM(); //includes DoReset flag set
    

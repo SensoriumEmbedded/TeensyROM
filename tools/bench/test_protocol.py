@@ -73,6 +73,11 @@ class SnoopTapStates(unittest.TestCase):
         names = tuple(re.findall(r'^\s*DMA_S_(\w+)\s*,', body, re.M))
         self.assertEqual(snooptap.DMA_STATES, names)
 
+    def test_the_mark_steps_follow_the_firmware_enum(self):
+        defs = (SOURCE / 'MinimalBoot' / 'Common' / 'Common_Defs.h').read_text(errors='replace')
+        body = re.search(r'enum : uint8_t \{ (SnoopMkLaunch = 1,.*?)\};', defs, re.S).group(1)
+        self.assertEqual(snooptap.MARK_STEPS, tuple(re.findall(r'SnoopMk(\w+)', body)))
+
 
 def firmware_phrases():
     """Every string VmFail::describe() can return."""

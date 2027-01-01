@@ -387,15 +387,31 @@ MASKEDRUN SampleWatchStats SampleWatchTake()
 // (SnoopTapToken), so the cycles leading up to a crash can be read back after it.
 struct SnoopEntry { uint32_t Cyc; uint16_t Addr; uint8_t Data; uint8_t Info; };
 enum : uint8_t { SnoopWrites = 1, SnoopReads = 2, SnoopTrigger = 4, SnoopSlices = 8, SnoopBusTiming = 16,
-                 SnoopCycleTiming = 32 };
+                 SnoopCycleTiming = 32, SnoopBusDetail = 64 };
 enum : uint32_t { SnoopAfterTrigger = 64 };
 enum : uint8_t { SnoopInfoState = 0x1F, SnoopInfoLockArmed = 0x20, SnoopInfoRead = 0x40, SnoopInfoSliceMark = 0x80 };
 // No access or slice mark sets both top bits, so these mark the timing records; each kind's
 // fields are in docs/ControlComms.md, Snoop Tap.
 enum : uint8_t { SnoopLateEntry = 0xC0, SnoopLateEntryPC, SnoopAssert, SnoopAssertDetail, SnoopLateDecode,
-                 SnoopLateDecodePC, SnoopCycle, SnoopCycleDetail };
+                 SnoopLateDecodePC, SnoopCycle, SnoopCycleDetail, SnoopMark };
 enum : uint8_t { SnoopAssertBadLine, SnoopAssertAfterWrite, SnoopAssertTimeout, SnoopAssertImmediate };
+#ifdef DbgSnoopTapBigRing
+enum : uint32_t { SnoopRingSize = 32768 };  // 256 KB of RAM2; the reply's entry count is 16 bits
+#else
 enum : uint32_t { SnoopRingSize = 1024 };
+#endif
+// SnoopBusDetail on a page: a read's entry carries the data bus too, and Info carries the
+// levels of the selects, BA and /RESET (with SnoopInfoRead) in place of the DMA state.
+enum : uint8_t { SnoopDetROML = 1, SnoopDetROMH = 2, SnoopDetIO1 = 4, SnoopDetIO2 = 8, SnoopDetBA = 16, SnoopDetReset = 32 };
+// From Phi2 rising: a read's data is up by here, and the entry is stored before Phi2 falls (489 nS, NTSC),
+// where a cartridge with its VIC cycles served re-latches its timing.
+enum : uint32_t { nS_SnoopReadSample = 430 };
+// With a SnoopBusDetail page armed the ring keeps the cycles up to the first /RESET mark and this many
+// after it, none while /RESET is held, then this many from the release mark, and freezes.
+enum : uint32_t { SnoopAfterResetAssert = SnoopRingSize / 32, SnoopAfterResetRelease = SnoopRingSize / 2 };
+enum : uint8_t { SnoopGateOff, SnoopGateArmed, SnoopGateAsserted, SnoopGateHeld, SnoopGateReleased };
+volatile uint8_t SnoopGate, SnoopDrove;
+volatile uint32_t SnoopGateAt;
 uint8_t SnoopHot[256];
 // The first write to a SnoopTrigger page freezes the ring SnoopAfterTrigger entries later, so what
 // led up to it survives whatever the host does before it takes the ring.
@@ -440,7 +456,7 @@ static inline uint32_t SnoopnS(uint32_t Cyc)
    return Cyc < 0x40000 ? CycTonS(Cyc) : Cyc / (F_CPU_ACTUAL / 1000000) * 1000;
 }
 
-FASTRUN void SnoopTap(uint16_t Address, bool R_Wn)
+FASTRUN void SnoopTap(uint16_t Address, bool R_Wn, uint32_t GPIO_9)
 {
    if (!(SnoopHot[Address >> 8] & (R_Wn ? SnoopReads : SnoopWrites))) return;
    SnoopTaps++;
@@ -450,6 +466,42 @@ FASTRUN void SnoopTap(uint16_t Address, bool R_Wn)
    const uint32_t Cycle = SnoopG6At;
    const uint32_t HandlerSampleAt = SnoopSampleAt;
    const bool HandlerSampled = HandlerSampleAt - Cycle < nSToCyc(nS_SnoopCycleSpan);
+   if (SnoopHot[Address >> 8] & SnoopBusDetail)
+   {
+      if (SnoopGate == SnoopGateAsserted && SnoopTotal >= SnoopGateAt) SnoopGate = SnoopGateHeld;
+      if (SnoopGate == SnoopGateHeld) { SnoopSkipped++; return; }
+      // Everything but the sample is done ahead of the wait, so little is left to do after it.
+      SnoopEntry &E = SnoopRing[SnoopTotal % SnoopRingSize];
+      E.Cyc = SnoopEntryAt;
+      E.Addr = Address;
+      const uint8_t Info = (R_Wn ? SnoopInfoRead : 0) | (GP9_ROML(GPIO_9) ? SnoopDetROML : 0) |
+                           (GP9_ROMH(GPIO_9) ? SnoopDetROMH : 0) | (GP9_IO1n(GPIO_9) ? SnoopDetIO1 : 0) |
+                           (GP9_IO2n(GPIO_9) ? SnoopDetIO2 : 0) | (GP9_BA(GPIO_9) ? SnoopDetBA : 0);
+      uint32_t GPIO7;
+      uint8_t Data;
+      if (!R_Wn)
+      {
+         if (!HandlerSampled) DataPortWaitRead();
+         GPIO7 = SnoopSampled;
+         Data = GP7_DataByte(GPIO7);
+      }
+      else if (SnoopDriveAt - Cycle < nSToCyc(nS_SnoopCycleSpan))
+      {  // the port is released by now: the byte is the one the handler drove
+         Data = SnoopDrove;
+         GPIO7 = ReadGPIO7;
+      }
+      else
+      {
+         const uint32_t SampleCyc = nSToCyc(nS_SnoopReadSample);
+         while ((ARM_DWT_CYCCNT - StartCycCnt) < SampleCyc);
+         GPIO7 = ReadGPIO7;
+         Data = GP7_DataByte(GPIO7);
+      }
+      E.Data = Data;
+      E.Info = Info | ((GPIO7 & CORE_PIN6_BITMASK) ? SnoopDetReset : 0);
+      SnoopTotal++;
+      return;
+   }
    SnoopPut(SnoopEntryAt, Address, R_Wn ? 0 : HandlerSampled ? GP7_DataByte(SnoopSampled) : DataPortWaitRead(),
             (DMA_State & SnoopInfoState) | (SampleLockArmed ? SnoopInfoLockArmed : 0) | (R_Wn ? SnoopInfoRead : 0));
    if ((SnoopHot[Address >> 8] & SnoopCycleTiming) && SnoopRoom(2))
@@ -509,6 +561,30 @@ FASTRUN void SnoopAssertTap(uint8_t Reason)
             Reason | (This >> 16 ? SnoopInfoRead : 0) | (Prev >> 16 ? 0x20 : 0), SnoopAssert);
    SnoopPut((SnoopU16(CycTonS(StartCycCnt - SnoopEntryAt)) << 16) | SnoopU16(CycTonS(Now - StartCycCnt)),
             Prev & 0xFFFF, SnoopU8(SnoopnS(SnoopEntryGap) / 16), SnoopAssertDetail);
+}
+
+// Thread mode: a firmware step in the ring, stamped with its own ARM cycle.  The /RESET marks also
+// gate the recording (SnoopAfterResetAssert).
+MASKEDRUN void SnoopMarkPoint(uint8_t Code)
+{
+   if (SnoopGate == SnoopGateOff) return;
+   __disable_irq();
+   if (!SnoopPaused && !(SnoopTriggered && SnoopTotal >= SnoopFreezeAt))
+   {
+      SnoopPut(ARM_DWT_CYCCNT, 0, Code, SnoopMark);
+      if (SnoopGate == SnoopGateArmed && (Code == SnoopMkBtnAssert || Code == SnoopMkResetAssert))
+      {
+         SnoopGate = SnoopGateAsserted;
+         SnoopGateAt = SnoopTotal + SnoopAfterResetAssert;
+      }
+      else if ((SnoopGate == SnoopGateAsserted || SnoopGate == SnoopGateHeld) && Code == SnoopMkResetRelease)
+      {
+         SnoopGate = SnoopGateReleased;
+         SnoopTriggered = true;
+         SnoopFreezeAt = SnoopTotal + SnoopAfterResetRelease;
+      }
+   }
+   __enable_irq();
 }
 
 // Cyc is the last ISR's, the nearest stamp thread mode has.

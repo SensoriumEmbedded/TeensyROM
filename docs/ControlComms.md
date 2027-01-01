@@ -543,17 +543,17 @@ Each call resets the counts. Watching again keeps the last store's time unless t
 ---
 
 ### Snoop Tap (TR+ Only, `DbgSnoopTap` builds only)
-Records the C64's bus cycles on chosen pages into a ring of the last 1,024 entries, and sends the ring to the host. It runs in `isrPHI2` after the IO handlers, so recording a page never delays the cartridge's answer on it, and it keeps recording while Sample Watch holds the bus snoop slot; a cycle a snoop handler, or the global Kernal replacement, claims (returns true for) is not recorded. A page flagged as a trigger and for writes freezes the ring 64 entries after its first write, so what led up to that write survives until the host takes it. Only images built with `DbgSnoopTap` defined in `TeensyROM.h` answer it. `tools/bench/snooptap.py` is its client.
+Records the C64's bus cycles on chosen pages into a ring of the last 1,024 entries (32,768 in an image that also defines `DbgSnoopTapBigRing`), and sends the ring to the host. It runs in `isrPHI2` after the IO handlers, so recording a page never delays the cartridge's answer on it, and it keeps recording while Sample Watch holds the bus snoop slot; a cycle a snoop handler, or the global Kernal replacement, claims (returns true for) is not recorded. A page flagged as a trigger and for writes freezes the ring 64 entries after its first write, so what led up to that write survives until the host takes it. Only images built with `DbgSnoopTap` defined in `TeensyROM.h` answer it. `tools/bench/snooptap.py` is its client.
 
 **Workflow:**
 | Direction | Data |
 |---|---|
 | Receive | `SnoopTapToken` — `0x64F8` |
-| Receive | Mode: `0` = send the ring and keep recording, `1` = send the ring, then record the pages that follow, `2` = send the ring and stop |
-| Receive | Mode `1` only: 256 bytes, one per page `$00`..`$FF`, each a sum of `1` writes, `2` reads, `4` trigger (only with `1`), `8` DMA slice marks, `16` bus timing (on any page: records late `isrPHI2` entries, late IO decodes and DMA asserts), `32` cycle timing (a timing record after each of the page's recorded cycles); `0` leaves the page unrecorded |
-| Send | `AckToken 0x64CC`; `FailToken 0x9B7F` and a line of text if the mode is not `0`, `1` or `2`, or the pages did not arrive |
+| Receive | Mode: `0` = send the ring and keep recording, `1` = send the ring, then record the pages that follow, `2` = send the ring and stop, `3` = send the ring and change nothing, so a reply the host lost part of can be asked for again. `0x80` added to a mode sends the reply without its entries |
+| Receive | Mode `1` only: 256 bytes, one per page `$00`..`$FF`, each a sum of `1` writes, `2` reads, `4` trigger (only with `1`), `8` DMA slice marks, `16` bus timing (on any page: records late `isrPHI2` entries, late IO decodes and DMA asserts), `32` cycle timing (a timing record after each of the page's recorded cycles), `64` bus detail (the page's cycles carry the data bus and the bus lines' levels, and the firmware's steps around a reset are marked: below); `0` leaves the page unrecorded |
+| Send | `AckToken 0x64CC`; `FailToken 0x9B7F` and a line of text if the mode is not `0` to `3`, or the pages did not arrive |
 | Send | ARM cycles per second (4), entries recorded (4), entries skipped while paused or frozen (4), page cycles seen (4), triggered (1), entries sent (2): Low byte first |
-| Send | Each entry, oldest first: ARM cycle stamp (4), address (2), data (1, `0` for a read), info (1): Low byte first. Info bits `0x1F` are the DMA state (`enum DMA_States`), `0x20` a locked slice armed, `0x40` a read, `0x80` a slice mark, whose address and data are the slice's start and the low byte of its length. Info `0xC0`-`0xC7` is a timing record (below) |
+| Send | Each entry, oldest first: ARM cycle stamp (4), address (2), data (1, `0` for a read), info (1): Low byte first. Info bits `0x1F` are the DMA state (`enum DMA_States`), `0x20` a locked slice armed, `0x40` a read, `0x80` a slice mark, whose address and data are the slice's start and the low byte of its length. Info `0xC0`-`0xC7` is a timing record and `0xC8` a mark (both below). A bus detail page's entries have their own data and info (below) |
 
 **Timing records** come in pairs, a record and its detail record next to it. Times are nS after the `isrPHI2` entry stamp unless they say otherwise, and stop at the field's largest value.
 
@@ -572,7 +572,11 @@ Bus timing and cycle timing are TR+ only.
 
 Bus timing costs `isrPHI2` time: a check on every cycle, a GPIO read on every cycle at `$DE00`-`$DFFF`, and the records it writes. On a machine with little timing margin that can cause the wrong reads it is there to find, so check a count of wrong reads taken with it armed against a release build under the same load.
 
-Each call clears the trigger and the counts it sends; page cycles that arrive while it sends are counted, as skipped, in the next call's reply.
+**Bus detail** records each cycle of its pages with the data bus, a read's too, and info holds the lines' levels in place of the DMA state: `0x01` `/ROML`, `0x02` `/ROMH`, `0x04` `/IO1`, `0x08` `/IO2`, `0x10` BA, `0x20` `/RESET`, a set bit a high line, and `0x40` a read. A read the cartridge answered carries the byte its handler drove. Any other read is sampled 430 nS after the `isrPHI2` entry stamp, and `isrPHI2` is held until then. On such a page the trigger (`4`) and cycle timing (`32`) flags do nothing. An entry does not say which kind it is, so the host keeps the pages it armed.
+
+While a page has bus detail armed, the firmware's steps around a reset go into the ring as marks: info `0xC8`, the ARM cycle stamp taken at the step, and the step in data: `1` a remote launch starts, `2` it has freed the running cartridge's memory, `3` it falls back to a reset, `4` `/RESET` asserted ahead of a return to the menu, `5` `/RESET` asserted, `6` the menu's `/GAME` and `/EXROM` set, `7` the menu's IO handler in, `8` `/RESET` about to be released, `9` the reset done. The marks also gate the ring. It keeps the cycles up to the first assert mark and a thirty-second of a ring after it (32 entries, or 1,024), none of those pages' cycles while `/RESET` is held, then half a ring from the release mark (512, or 16,384), and freezes until a mode `0`, `1` or `2` call; the reply's triggered byte is `1` from the release mark on. Mode `3` reads it as often as needed.
+
+Each call but a mode `3` one clears the trigger and the counts it sends; page cycles that arrive while it sends are counted, as skipped, in the next call's reply.
 
 **Handler:** `SnoopTapCommand()`
 
