@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The USB Keyboard Out Special IO (IOH_UsbKbd.c): HID usage presses and releases written at
-// $DE00, boot-protocol reports out of the device port.
+// $DF0B, boot-protocol reports out of the device port.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,9 +46,11 @@ const report = (mods, ...keys) =>
 const EMPTY = report(0);
 const A = 0x04, B = 0x05, C = 0x06, D = 0x07, E = 0x08, F = 0x09, G = 0x0a, LSHIFT = 0xe1, LCTRL = 0xe0;
 
-test('the ID, version and status read back; nothing past them answers', { skip }, () => {
-  assert.deepEqual(run(['r 4', 'r 5', 'r 6', 'r 2', 'r 0', 'r 3', 'r 7', 'r ff']),
-    ['read 54', 'read 52', 'read 4b', 'read 01', 'read 01', 'read 00', 'open', 'open']);
+test('the version and status read back at $DF0B; the descriptor at $DF38 says USB Keyboard Out runs; nothing else answers', { skip }, () => {
+  assert.deepEqual(run(['r 2', 'r 0', 'r 3', 'r 4', 'r ff']), ['read 02', 'read 01', 'read 00', 'open', 'open']);
+  assert.deepEqual(run(['r2 38', 'r2 39', 'r2 3a', 'r2 3b', 'r2 3c', 'r2 3d', 'r2 3e', 'r2 00', 'r2 0a', 'r2 0f', 'r2 80']),
+    ['read 54', 'read 52', 'read 00', 'read 04', 'read 00', 'read 00', 'open', 'open', 'open', 'open', 'open'], '"TR", then Mask2 $04');
+  assert.deepEqual(runRaw(['io1']), ['none'], 'nothing in IO1: SwiftLink can have $DE00');
 });
 
 test('a press and a release are each a report, even within one poll', { skip }, () => {
@@ -131,6 +133,6 @@ test('with no USB host the report waits for one, and the status says so', { skip
   assert.deepEqual(out, ['read 00', report(0, A) + ' (no host)', report(0, A), 'read 01']);
 });
 
-test('the host LEDs read back at $DE01', { skip }, () => {
+test('the host LEDs read back at $DF0C', { skip }, () => {
   assert.deepEqual(run(['leds 2', 'poll', 'r 1']), ['read 02']);
 });

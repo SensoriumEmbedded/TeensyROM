@@ -5,6 +5,7 @@
 //   image PATH          the TR setting's pre-load/save image is PATH (SD:/reu.reu until set)
 //   ram N               the heap has N 8K banks for the REU
 //   init                the stock REU handler starts
+//   short               the next init puts a saved size that doesn't fit in RAM on the card (REUSDWhenShort, Multi IO)
 //   state               prints "sd SIZE SLOTS PATH", "ram SIZE" or "off"
 //   poke ADDR VALUE     sets a byte of C64 memory; peek ADDR prints one
 //   fill ADDR LEN SEED  sets LEN bytes of C64 memory from ADDR to SEED, SEED+1, ...
@@ -157,6 +158,7 @@ int main()
       else if (Command == "setting") { Args >> A; IO1[rwRegMultiIOCfg2] = A; }
       else if (Command == "ram") { Args >> A; HeapBanks = A; }
       else if (Command == "init") IOHndlr_REU.InitHndlr();
+      else if (Command == "short") REUSDWhenShort = true;
       else if (Command == "state")
       {
          if (!NumREU_Banks) printf("off\n");

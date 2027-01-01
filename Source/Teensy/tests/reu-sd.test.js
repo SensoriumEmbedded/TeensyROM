@@ -65,6 +65,18 @@ test('512K where less than that fits is a smaller RAM REU, not one on the card',
   assert.deepEqual(run(['setting 9', 'ram 3f', 'init', 'state', 'exists /reu.reu']), ['ram 40000 SD:/reu.reu', 'no']);
 });
 
+// Multi IO beside SwiftLink holds Ethernet's RAM2 back while the REU allocates; a saved size still wins.
+test('held short of RAM, a saved size goes on the card at that size, or no REU runs; autosize and a size that fits stay in RAM', { skip }, () => {
+  assert.deepEqual(run(['short', 'setting 9', 'ram 14', 'init', 'state', 'size']), ['sd 80000 13 /reu.reu', '80000']);
+  assert.deepEqual(run(['short', 'setting 8', 'ram 14', 'init', 'state']), ['sd 40000 13 /reu.reu']);
+  assert.deepEqual(run(['short', 'setting 8', 'ram 20', 'init', 'state', 'exists /reu.reu']), ['ram 40000 SD:/reu.reu', 'no']);
+  assert.deepEqual(run(['short', 'ram 14', 'init', 'state']), ['ram 20000 SD:/reu.reu']);
+  assert.deepEqual(run(['short', 'card gone', 'setting 9', 'ram 14', 'init', 'state', 'begins']), ['off', '0']);
+  assert.deepEqual(run(['short', 'card free 40000', 'setting 9', 'ram 14', 'init', 'state', 'exists /reu.reu']), ['off', 'no']);
+  assert.deepEqual(run(['short', 'setting 9', 'ram 14', 'init', 'free', 'setting 9', 'ram 14', 'card gone', 'init', 'state']), ['ram 20000 SD:/reu.reu'],
+    'only the next start');
+});
+
 test('with no card in the slot, a size for the card is a RAM REU, without beginning the card', { skip }, () => {
   assert.deepEqual(run(['card gone', 'setting e', 'ram 40', 'init', 'state', 'begins']), ['ram 80000 SD:/reu.reu', '0']);
 });
