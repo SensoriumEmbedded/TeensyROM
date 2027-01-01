@@ -300,6 +300,7 @@ void loop()
          Printf_dbg("Remote recovery\n"); 
       }   
       if (SettingGet(stgHostSerial) == hsNFC) nfcInit(); //connect to nfc scanner
+      ResetAssertOnSafeCycle(); //ahead of the cartridge swap: under the menu's memory a program can fall into a BRK loop, where a reset that has to fall on any cycle is lost most often
       SetUpMainMenuROM(); //back to main menu, also sets doReset
    }
    
@@ -308,7 +309,7 @@ void loop()
 #ifdef DbgSignalSenseReset
       detachInterrupt( digitalPinToInterrupt(DotClk_Debug_PIN) );
 #endif
-      SetResetAssert;
+      ResetAssertOnSafeCycle();
 #ifdef DbgIOTraceLog
       TraceLogMarker(IOTLMrkResetAssert);
 #endif
@@ -461,6 +462,40 @@ FLASHMEM void EthernetShutdownUnlessListening()
 {  //The setting counts as well as the running listener: at menu start the time sync comes before the listener's start
    if (NetListenEnable || SettingGet(stgTCPListen)) return;
    EthernetShutdown();
+}
+
+// On a C128 a /RESET that falls while the 8502 pushes PCL or P for a BRK, IRQ or NMI, or reads the low
+// vector byte after them, is lost: the 8502 is parked in that cycle while the Z80 starts the machine, and
+// it comes back with one vector byte as PCH and no reset sequence.  None of those cycles follows two CPU
+// reads, so /RESET falls on the third read in a row.  A read with BA low is the VIC's, and the 8502 can
+// be parked in any cycle behind it.  The watch stands in for the bus snoop it holds, as CloseDMASnoop does.
+// Only a C128 holds its CPU through a reset, so any other machine gets the plain assert.
+static bool (*ResetWatchHeld)(uint16_t Address, bool R_Wn);
+static volatile uint8_t ResetWatchReads;
+
+FASTRUN static bool ResetWatch(uint16_t Address, bool R_Wn)
+{
+   if (ResetWatchReads < 3)
+   {
+      if (!R_Wn || !GP9_BA(ReadGPIO9)) ResetWatchReads = 0;
+      else if (++ResetWatchReads == 3) { SetResetAssert; } // braces: on a TR+ the macro is two statements
+   }
+   return ResetWatchHeld != NULL && ResetWatchHeld(Address, R_Wn);
+}
+
+FLASHMEM void ResetAssertOnSafeCycle()
+{
+   if (HostIsC128())
+   {
+      ResetWatchHeld = fBusSnoop;
+      ResetWatchReads = 0;
+      __asm__ volatile("" ::: "memory"); // ResetWatch reads both as soon as fBusSnoop points at it
+      fBusSnoop = &ResetWatch;
+      const uint32_t Start = micros();
+      while (ResetWatchReads < 3 && micros() - Start < 1000); // a bad line holds the count for 43 cycles; without PHI2 nothing counts
+      if (fBusSnoop == &ResetWatch) fBusSnoop = ResetWatchHeld;
+   }
+   SetResetAssert;
 }
 
 FLASHMEM void SetUpMainMenuROM()
