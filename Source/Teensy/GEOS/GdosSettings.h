@@ -12,11 +12,14 @@
 
 enum GdosProblem { GdosReady, GdosNoReu, GdosReuTooSmall, GdosOtherReuFile };
 
-// ReuFile is the path <Shift-R> stores
+// ReuFile is the path <Shift-R> stores, with two slashes before a folder opened from the card's root
 FLASHMEM static inline bool GdosHasReuFile(const char *ReuFile)
 {
-   static const char Folder[] PROGMEM = "SD:" GDOS_FOLDER "/";
+   static const char Drive[] PROGMEM = "SD:", Folder[] PROGMEM = GDOS_FOLDER "/";
 
+   if (strncasecmp(ReuFile, Drive, sizeof Drive - 1)) return false;
+   ReuFile += sizeof Drive - 1;
+   while (ReuFile[0] == '/' && ReuFile[1] == '/') ReuFile++;
    return !strncasecmp(ReuFile, Folder, sizeof Folder - 1);
 }
 

@@ -43,7 +43,7 @@ const problem = (...setup) => check(...setup).problem;
 const atRisk = (...setup) => check(...setup).atRisk;
 
 test('GDOS64 starts from a 16 MB REU kept in its own folder, whatever case the folder is in', { skip }, () => {
-  for (const file of ['SD:/GDOS64/gdos64.reu', 'SD:/gdos64/GDOS64.REU', 'SD:/GDOS64/backup/mine.reu']) {
+  for (const file of ['SD://GDOS64/gdos64.reu', 'SD:/GDOS64/gdos64.reu', 'SD:/gdos64/GDOS64.REU', 'SD:/GDOS64/backup/mine.reu']) {
     assert.equal(problem(true, 16 * MIB, file), 'ready', file);
   }
 });
@@ -63,7 +63,7 @@ test('GDOS64 does not start on an REU file of something else, which it would wri
 });
 
 test('GEOS and Wheels do not start on the REU file GDOS64 is in, which they would write over', { skip }, () => {
-  const gdos = 'SD:/GDOS64/gdos64.reu';
+  const gdos = 'SD://GDOS64/gdos64.reu';
   for (const size of [MIB, 16 * MIB]) assert.equal(atRisk(true, size, gdos), true, `${size} bytes`);
   const autoSize = 0;
   for (const size of [autoSize, MIB / 2]) assert.equal(atRisk(true, size, gdos), false, `${size} bytes`);
