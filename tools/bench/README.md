@@ -163,4 +163,9 @@ carries is a property of the screen, and a launched program need not stay in the
 charset the menu left behind. Nobody has read a real updater screen to settle
 which one it uses, so folding case is what makes that question not matter.
 
-    python3 -m unittest discover -s tools/bench
+## Tests
+
+    python3 tools/bench/runtests.py
+
+runs every test here, spread over one process per CPU, 61 at most. `python3 -m unittest
+discover -s tools/bench` runs the same tests one at a time. Neither needs a board.

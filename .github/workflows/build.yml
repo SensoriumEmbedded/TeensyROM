@@ -44,7 +44,7 @@ jobs:
         run: npm run verify:extensions
 
       - name: Run bench tests
-        run: python3 -m unittest discover -s tools/bench
+        run: python3 tools/bench/runtests.py
 
   # TR and TR+ build in parallel; `collect` gathers both hex files into one artifact.
   build:
