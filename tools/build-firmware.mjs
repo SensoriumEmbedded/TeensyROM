@@ -48,6 +48,9 @@
 //   --host-usb <type>  with --host-profile standalone only: the teensy41 usb= menu choice
 //            the host enumerates as, such as serialmidi. Without it the host has no USB
 //            device port.
+//   --host-bus-snoop  with --host-sketch only: isrPHI2 calls the host's fBusSnoopLate every
+//            cycle, for a host that watches writes no select line covers
+//            (Common/WriteSnoop.h). Opt-in because it lengthens the ISR.
 //   --host-usbhost  with --host-profile standalone only: compiles the vendored USBHost_t36
 //            (MinimalBoot/StandaloneHost/src) into the host, for one that drives devices on
 //            the USB host port. Opt-in because the library takes ITCM even when unused.
@@ -126,7 +129,7 @@ const { option, flag } = scanArgs(process.argv.slice(2), {
   flags: [
     '--yes', '--force', '--keep-work', '--skip-teensy-build', '--skip-minimal-build',
     '--skip-combine', '--skip-extension-build', '--no-extensions', '--with-extensions', '--ccache',
-    '--host-usbhost',
+    '--host-usbhost', '--host-bus-snoop',
   ],
 });
 
@@ -199,6 +202,10 @@ if (hostUsb !== null && !HOST_USB_TYPES.includes(hostUsb)) {
 const hostUsbHost = flag('--host-usbhost');
 if (hostUsbHost && hostProfile !== 'standalone') {
   throw new Error('--host-usbhost requires --host-profile standalone');
+}
+const hostBusSnoop = flag('--host-bus-snoop');
+if (hostBusSnoop && hostSketchOption === null) {
+  throw new Error('--host-bus-snoop requires an explicit --host-sketch');
 }
 const standaloneHost = hostProfile === 'standalone';
 if (hostSketchOption !== null && !withExtensions) {
@@ -683,7 +690,8 @@ if (withExtensions && !skipExtensionBuild) {
     ld: extensionLinkerScript(linkers, hostCodeKiB, hostProfile),
     bootdata: extensionBootdata(linkers),
     usbType: hostUsb === null ? 'USB_DISABLED' : undefined,
-    extraDefs: ' -DVM_HOST_PROFILE' + (standaloneHost ? ' -DVM_HOST_STANDALONE' : ''),
+    extraDefs: ' -DVM_HOST_PROFILE' + (standaloneHost ? ' -DVM_HOST_STANDALONE' : '') +
+      (hostBusSnoop ? ' -DVM_HOST_BUS_SNOOP' : ''),
     // A third-party host's own code is its author's to place, but it compiles the shared
     // MinimalBoot sources too, and a mask of theirs inlined into its code still shows this way.
     failOnFlashMasks: stockHost,

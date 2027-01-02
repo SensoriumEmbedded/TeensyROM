@@ -56,6 +56,7 @@ test('the host profile and USB options cannot silently change the stock host', (
   for (const value of ['none', 'Standalone', '']) {
     assert.match(build(...host, '--host-profile', value).stderr, /--host-profile must be one of modules, standalone/);
   }
+  assert.match(build('--target', 'tr-plus', '--host-bus-snoop').stderr, /--host-bus-snoop requires an explicit --host-sketch/);
   assert.match(build(...host, '--host-usb', 'serialmidi').stderr, /--host-usb requires --host-profile standalone/);
   assert.match(build(...host, '--host-profile', 'modules', '--host-usb', 'serialmidi').stderr,
     /--host-usb requires --host-profile standalone/);
@@ -467,7 +468,11 @@ test('a standalone host compiles with its own USB type, its define and the stock
     assert.match(stock.log, /usb=serial,/);
     assert.match(stock.log, /build\.usbtype=USB_DISABLED/);
     assert.match(stock.log, /-DVM_HOST_PROFILE/);
-    assert.doesNotMatch(stock.log, /VM_HOST_STANDALONE/);
+    assert.doesNotMatch(stock.log, /VM_HOST_STANDALONE|VM_HOST_BUS_SNOOP/);
+
+    const snoop = compile(path.join(dir, 'snoop'), '--host-bus-snoop');
+    assert.match(snoop.log, /-DVM_HOST_PROFILE -DVM_HOST_BUS_SNOOP/);
+
     assert.match(stock.ld, /Host globals overlap the guest RAM2 arena/);
     assert.deepEqual(stock.usbHost, []);
 

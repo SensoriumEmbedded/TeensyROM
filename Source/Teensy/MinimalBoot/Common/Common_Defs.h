@@ -22,6 +22,10 @@
    #define SnoopTapBuild              //the snoop tap's hooks in isrPHI2 and the data port waits
 #endif
 
+#if !defined(MinimumBuild) || defined(VM_HOST_BUS_SNOOP)
+   #define FeatBusSnoopLate           //fBusSnoopLate below; tools/build-firmware.mjs --host-bus-snoop puts it in a host
+#endif
+
 // The extension loader rides with the Fab 0.4 feature set: DoHostInstall blanks the screen
 // through the full DMA Fab04_FullDMACapable gates, and tools/build-firmware.mjs only turns
 // extensions on for --target tr-plus. If those two ever come apart, stop here rather than
@@ -222,7 +226,7 @@ volatile uint8_t DMA_State = DMA_S_DisableReady;
 volatile bool DMA_AutoRun = false;
 
 bool (*fBusSnoop)(uint16_t Address, bool R_Wn) = NULL;    //Bus snoop routine, return true to skip out of phi2 isr
-#if defined(Fab04_FullDMACapable) && !defined(MinimumBuild)
+#if defined(Fab04_FullDMACapable) && defined(FeatBusSnoopLate)
 // Late bus snoop routine: sees each cycle but cannot take it, so isrPHI2 calls it after the handlers.
 // Called through fBusSnoop, between the GPIO6 (address) and GPIO9 (derived signals) reads, the
 // sample store watch delayed the GPIO9 read and the data drive by about 30 nS.
