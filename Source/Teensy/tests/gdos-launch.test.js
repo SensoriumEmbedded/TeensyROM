@@ -19,6 +19,7 @@ const WIDEST_ROW = 39;
 const NOT_CI = ['', '0', 'false'];
 const inCi = !NOT_CI.includes(process.env.CI ?? '');
 const skip = !commandExists('cc') && !inCi && 'cc is not on PATH';
+const skipLaunch = !commandExists('c++') && !inCi && 'c++ is not on PATH';
 
 const read = (...parts) => blankComments(fs.readFileSync(path.join(FIRMWARE_ROOT, ...parts), 'utf8'));
 const settings = read('GEOS', 'GdosSettings.h');
@@ -71,6 +72,47 @@ test('GEOS and Wheels do not start on the REU file GDOS64 is in, which they woul
   const launch = launcher.slice(launcher.indexOf('bool LaunchGeos('));
   const asked = launch.search(/if \(GdosReuFileInTheWay\(Launcher\)\) return false;/);
   assert.ok(asked !== -1 && asked < launch.indexOf('GeosSetUpImage('), 'not asked before the boot disk is copied');
+});
+
+let launchHarness;
+function launchGdos({ card = true, prg = 3000, reu = 16 * MIB, readable = prg } = {}) {
+  if (!launchHarness) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdos-launch-'));
+    const from = launcher.indexOf('FLASHMEM static bool GdosSettingsReady(');
+    const to = launcher.indexOf('static_assert(GDOS_LARGEST_RAM_REU');
+    assert.ok(from !== -1 && to > from, 'the GDOS64 launch is not where the harness takes it from');
+    const code = path.join(dir, 'gdos.inc');
+    fs.writeFileSync(code, launcher.slice(from, to));
+    const exe = path.join(dir, 'harness.exe');
+    const built = spawnSync('c++', ['-std=gnu++17', '-Wall', '-Werror', `-DGDOS_CODE="${code.replaceAll('\\', '/')}"`, '-o', exe,
+      path.join(FIRMWARE_ROOT, 'tests/gdos_launch_harness.cpp')], { encoding: 'utf8' });
+    assert.equal(built.status, 0, built.stderr);
+    launchHarness = exe;
+  }
+  const ran = spawnSync(launchHarness, [Number(card), prg, reu, readable].map(String), { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr);
+  return ran.stdout.trimEnd();
+}
+
+test('GDOS64 starts when its files are whole, a larger REU file included', { skip: skipLaunch }, () => {
+  assert.equal(launchGdos(), 'started 3000 bytes');
+  assert.equal(launchGdos({ reu: 16 * MIB + 1 }), 'started 3000 bytes');
+});
+
+test('GDOS64 says which of the card and its files is missing or cut short, and does not start', { skip: skipLaunch }, () => {
+  for (const [setup, message] of [
+    [{ card: false }, /^GDOS64 starts from the SD card/],
+    [{ prg: 0 }, /^Copy gdos64\.prg and gdos64\.reu/],
+    [{ reu: 0 }, /^The REU file is missing or is not 16MB:\s+SD:\/GDOS64\/gdos64\.reu/],
+    [{ reu: 16 * MIB - 1 }, /^The REU file is missing or is not 16MB/],
+    [{ prg: 2 }, /^gdos64\.prg could not be loaded/],
+    [{ prg: 0x8001 }, /^gdos64\.prg could not be loaded/],
+    [{ readable: 2999 }, /^gdos64\.prg could not be loaded/],
+  ]) {
+    const said = launchGdos(setup);
+    assert.match(said, message, JSON.stringify(setup));
+    assert.match(said, /not started$/, JSON.stringify(setup));
+  }
 });
 
 test('the files GDOS64 is started from are the ones the starter tool makes', () => {

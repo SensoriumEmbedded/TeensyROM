@@ -18,7 +18,7 @@ The REU loads the pre-load/save image chosen with `<Shift-R>` in the file browse
 
 **Not REU cycle compliant.** A transfer that needs a page not in RAM holds the C64 while the TR+ reads it from the SD card, so it takes longer than on a real REU. Software that depends on exact REU timing should use a size that fits in RAM. See [Timing](#timing-not-reu-cycle-compliant).
 
-The REU **is** the file: the image chosen with `<Shift-R>` if that is on the SD card, else `/reu.reu`. It is not a copy loaded at the start. **What the C64 stores goes into the file as it runs, with no save, so keep a copy of an image you want to start from again.** Choosing another image is like changing disks, which suits software that keeps its data in the REU, such as GDOS64 or a GEOS RAM drive. Everything that uses the REU uses the chosen file: an REU test, or GEOS 64 started with GDOS64's image chosen, writes over what is in it.
+The REU **is** the file: the image chosen with `<Shift-R>` if that is on the SD card, else `/reu.reu`. It is not a copy loaded at the start. **What the C64 stores goes into the file as it runs, with no save, so keep a copy of an image you want to start from again.** Choosing another image is like changing disks, which suits software that keeps its data in the REU, such as GDOS64 or a GEOS RAM drive. Everything that uses the REU uses the chosen file: an REU test, or a game started with GDOS64's image chosen, writes over what is in it. Only the GEOS and Wheels menu items check for GDOS64's image, and do not start with it.
 
 RAM holds as much of the file as fits, in 8K pages: about 500K with the REU alone, less beside a freezer cartridge.
 
