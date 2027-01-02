@@ -41,6 +41,13 @@ SIDLoadInit:
    lda rRegSIDPlayHi+IO1Port
    sta smcSIDPlayAddr+2
 
+   ;set the memory configuration ($01) each call expects, from its address
+   jsr SIDBankForPage  ;play address (hi) is in acc
+   sta smcSIDPlayBank+1
+   lda rRegSIDInitHi+IO1Port
+   jsr SIDBankForPage
+   sta smcSIDInitBank+1
+
    lda #00  
    sta smcVoicesMuted+1  ;un-mute all voices on new SID load
 
@@ -62,15 +69,35 @@ SIDLoadInit:
 SIDSongInit:
    ;run SID Init routine
    sei
-   lda #$35; Disable Kernal and BASIC ROMs
-   ;lda #$34; Disable IO, Kernal and BASIC ROMs (RAM only)
+   ldx rwRegSIDSongNumZ+IO1Port ;song number (read first: IO may be banked out below)
+smcSIDInitBank
+   lda #$35  ;set by SIDLoadInit (self modified code)
    sta $01
-   lda rwRegSIDSongNumZ+IO1Port ;load acc with song number
+   txa       ;acc = song number
 smcSIDInitAddr
    jsr $fffe ;Initialize music (self modified code)
    lda #$37 ; Reset the Kernal and BASIC ROMs
    sta $01
    cli
+   rts
+   
+SIDBankForPage:
+   ;acc = high byte of a SID's init or play address; returns the $01 value the PSID format
+   ;  promises for it.  A tune may change $01 relative to that: one at $cc48 that does AND #$fe
+   ;  to bank BASIC out got $34 from a fixed $35, which hides the SID (silent tune)
+   cmp #$a0
+   bcs +
+   lda #$37  ;below BASIC: all ROMs in
+   rts
++  cmp #$d0
+   bcs +
+   lda #$36  ;BASIC ROM out
+   rts
++  cmp #$e0
+   bcs +
+   lda #$34  ;under IO: RAM only, the tune banks IO in itself
+   rts
++  lda #$35  ;under the KERNAL: ROMs out, IO in
    rts
    
 ToggleSIDMusic:
@@ -158,11 +185,14 @@ smcBorderEffect
    lda #0  ;default to disabled
    beq +
    inc BorderColorReg ;tweak display border
-+  lda #$35; Disable Kernal and BASIC ROMs
-   ;lda #$34; Disable IO, Kernal and BASIC ROMs (RAM only)
++
+smcSIDPlayBank
+   lda #$35  ;set by SIDLoadInit (self modified code)
    sta $01
 smcSIDPlayAddr
    jsr $fffe          ;Play the music, self modifying
+   lda #$37 ; Reset the Kernal and BASIC ROMs (and IO, for the writes below)
+   sta $01
    
    ;voice muting checks
    ldx#$00
@@ -194,9 +224,7 @@ smcVoicesMuted
    stx $d405+14
    stx $d406+14
    
-+  lda #$37 ; Reset the Kernal and BASIC ROMs
-   sta $01
-   lda TblEscC+EscBorderColor
++  lda TblEscC+EscBorderColor
    sta BorderColorReg
 jmpIRQDefault
 smcIRQDefault
