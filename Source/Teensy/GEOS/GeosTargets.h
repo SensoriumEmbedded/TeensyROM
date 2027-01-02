@@ -3,6 +3,7 @@
 #pragma once
 #include "GeosBoot.h"
 #include "GeosDiskPatch.h"
+#include "GdosSettings.h"
 #include "TRConfigure.h"
 #include "TRDriver.h"
 #include "TRDriver128.h"
@@ -26,8 +27,9 @@
 #define WHEELS128_BOOT_FILE  "128SYSTEM1"
 #define WHEELS128_BOOT_ENTRY 0x2800
 
-// What the TR starts the boot image on: a PRG on the C64, or the C128 boot ROM, which a C64 cannot run
-enum GeosMachine { GeosC64, GeosC128 };
+// What the TR starts: a PRG on the C64 or the C128 boot ROM, which a C64 cannot run, from a boot disk image, or
+// GDOS64's own PRG, whose disk is in the REU
+enum GeosMachine { GeosC64, GeosC128, GeosInReu };
 
 struct GeosLauncher
 {
@@ -122,3 +124,8 @@ static const struct GeosLauncher Wheels128Launcher PROGMEM =
      Wheels128ClockRuns, sizeof Wheels128ClockRuns / sizeof Wheels128ClockRuns[0], GEOS128_RESET_KEY, NULL, NULL, 0,
      WheelsPrepareToolbox, WheelsPlaceDriver, GEOS128_BANK_0_IO },
 };
+
+static const char Gdos64Title[] PROGMEM = "GDOS64";
+static const char Gdos64Folder[] PROGMEM = GDOS_FOLDER;
+
+static const struct GeosLauncher Gdos64Launcher PROGMEM = { .Title = Gdos64Title, .Folder = Gdos64Folder, .Machine = GeosInReu };

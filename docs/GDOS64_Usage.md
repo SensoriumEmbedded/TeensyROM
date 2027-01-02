@@ -19,18 +19,18 @@ You do this once, on a computer with [Node.js](https://nodejs.org/) 24 or later 
    * The tool starts GDOS64 in VICE, twice, and VICE closes by itself. Leave its window alone. It takes about half a minute.
    * If VICE's `x64sc` is not on your `PATH`, add `--vice` and the path to it.
    * The files go in a folder named `gdos64`; `--out` and a folder name puts them somewhere else.
-3. Copy the two files to the SD card:
+3. Make a folder named `/GDOS64` on the SD card, and copy the two files to it:
 
-| File | What it is | Where it goes |
-|--|--|--|
-| `gdos64.reu` | The 16 MB REU: GDOS64 installed and ready to start, and its disk | Anywhere on the SD card |
-| `gdos64.prg` | The program that starts it | Anywhere on the SD card |
+| File | What it is |
+|--|--|
+| `gdos64.reu` | The 16 MB REU: GDOS64 installed and ready to start, and its disk |
+| `gdos64.prg` | The program that starts it |
 
 ## Starting GDOS64
 1. Plug a USB mouse into the TeensyROM's USB host port.
 2. In the Settings menu (`F8`, page 2), set Special IO to `REU+USB Mouse/Disk` and TR+ REU Size to `16MB (SD)`.
-3. In the file browser, highlight `gdos64.reu` and press `<Shift-R>` to make it the REU's file.
-4. Select `gdos64.prg`.
+3. In the file browser, highlight `gdos64.reu` in `/GDOS64` and press `<Shift-R>` to make it the REU's file.
+4. In the main menu, press `F1` (Teensy Memory), open **Desktop Environments**, and select **GDOS64**. If something from the steps above is missing, it says what, and does not start.
 
 Steps 2 and 3 are kept, so after the first time only step 4 is left, unless you chose [another REU file](#your-files) or REU size in between.
 
@@ -69,6 +69,11 @@ On the C64:
 
 | What you see | Meaning |
 |--|--|
+| `Copy gdos64.prg and gdos64.reu to /GDOS64` | `/GDOS64` on the SD card has no `gdos64.prg`. See [Making the SD card files](#making-the-sd-card-files). |
+| `GDOS64 needs the REU` | Set Special IO to `REU+USB Mouse/Disk`. |
+| `GDOS64 needs a 16MB REU` | Set TR+ REU Size to `16MB (SD)`. |
+| `The REU file is not GDOS64's` | The file chosen with `<Shift-R>` is not in `/GDOS64`. Starting with it would write over it, so GDOS64 does not start. |
+| `The REU file is missing or is not 16MB` | The chosen file was deleted, or its copy to the card was cut short. Copy `gdos64.reu` again. |
 | The GDOS64 text screen, then nothing, or a message and `READY.` | The REU is missing or has no GDOS64 in it. Check Special IO, that TR+ REU Size is `16MB (SD)`, and that `gdos64.reu` is the file chosen with `<Shift-R>`. |
 | The title screen, then a garbled desktop | Another program ran with `gdos64.reu` as its REU and wrote over it. Put a backup or a newly made one on the card. See [Your files](#your-files). |
 | The pointer does not move | Special IO is `512KB REU`, which has no mouse. Set it to `REU+USB Mouse/Disk`. |

@@ -184,6 +184,9 @@ StructMenuItem dirDesktops[] =
      rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 64"                        , (uint8_t*)&Wheels64Launcher          , sizeof(Wheels64Launcher) ,
      rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 128                 +C128" , (uint8_t*)&Wheels128Launcher         , sizeof(Wheels128Launcher) ,
+#ifdef Fab04_REU
+     rtGEOS     , IOH_REU_TRPage   , (char*)"GDOS64"                           , (uint8_t*)&Gdos64Launcher            , sizeof(Gdos64Launcher) ,
+#endif
 };
 
 StructMenuItem dirUtilities[] = 
