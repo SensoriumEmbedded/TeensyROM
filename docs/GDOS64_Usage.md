@@ -40,7 +40,8 @@ Some C64 software expects a smaller REU. Set TR+ REU Size back to `Auto (RAM)` f
 * **My Computer** opens the drives. Drive A is the REU disk, named `REUDISK`: 12 MB, with GDOS64 on it and the rest free.
 * `gdos64.reu` is the REU, not a copy of it: what you save is still there the next time.
 * The TR+ writes changes to the card in the background. Wait a few seconds after saving before turning the power off.
-* **Choose another REU file before you start anything else that uses the REU**, GEOS 64 and GEOS 128 included, or set Special IO to something without one. Whatever runs with `gdos64.reu` chosen writes over GDOS64 in it: GDOS64 then shows its title and a garbled desktop, and the file has to be replaced.
+* **Choose another REU file before you start anything else that uses the REU**, or set Special IO to something without one. Whatever runs with `gdos64.reu` chosen writes over GDOS64 in it: GDOS64 then shows its title and a garbled desktop, and the file has to be replaced.
+  * The GEOS and Wheels items in **Desktop Environments** check this, and do not start over a file in `/GDOS64`. Other programs are not checked.
   * Highlight another `.reu` file in the file browser and press `<Shift-R>`, and choose `gdos64.reu` again before the next GDOS64 start.
 * To back up, copy `gdos64.reu` to your computer. To start over, put a newly made one on the card.
 
@@ -74,6 +75,7 @@ On the C64:
 | `GDOS64 needs a 16MB REU` | Set TR+ REU Size to `16MB (SD)`. |
 | `The REU file is not GDOS64's` | The file chosen with `<Shift-R>` is not in `/GDOS64`. Starting with it would write over it, so GDOS64 does not start. |
 | `The REU file is missing or is not 16MB` | The chosen file was deleted, or its copy to the card was cut short. Copy `gdos64.reu` again. |
+| `GEOS 64 would write over GDOS64` (or GEOS 128, Wheels 64, Wheels 128) | The REU's file is GDOS64's. Choose another with `<Shift-R>`, or set TR+ REU Size to `Auto (RAM)`. |
 | The GDOS64 text screen, then nothing, or a message and `READY.` | The REU is missing or has no GDOS64 in it. Check Special IO, that TR+ REU Size is `16MB (SD)`, and that `gdos64.reu` is the file chosen with `<Shift-R>`. |
 | The title screen, then a garbled desktop | Another program ran with `gdos64.reu` as its REU and wrote over it. Put a backup or a newly made one on the card. See [Your files](#your-files). |
 | The pointer does not move | Special IO is `512KB REU`, which has no mouse. Set it to `REU+USB Mouse/Disk`. |

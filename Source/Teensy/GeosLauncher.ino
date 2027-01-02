@@ -405,6 +405,19 @@ FLASHMEM static bool LaunchGdos(StructMenuItem *Item)
    SendMsgPrintfln(PSTR("gdos64.prg could not be loaded"));
    return false;
 }
+
+static_assert(GDOS_LARGEST_RAM_REU == 1024ul << rmio2RAMSizeMaxRAM, "GDOS_LARGEST_RAM_REU is the largest REU the TR keeps in RAM");
+
+// GEOS and Wheels take the whole REU for themselves
+FLASHMEM static bool GdosReuFileInTheWay(const struct GeosLauncher *Launcher)
+{
+   char ReuFile[MaxPathLength];
+
+   EEPreadStr(eepAdREUFilename, ReuFile);
+   if (!GdosWouldBeOverwritten(GeosIOHandler() == IOH_REU_TRPage, REUSizeSetting(), ReuFile)) return false;
+   SendMsgPrintfln(PSTR("%s would write over GDOS64.\r\nChoose another REU file (Shift-R), or\r\nset TR+ REU Size to Auto (RAM)"), Launcher->Title);
+   return true;
+}
 #endif
 
 FLASHMEM bool LaunchGeos(const struct GeosLauncher *Launcher, StructMenuItem *Item)
@@ -426,6 +439,9 @@ FLASHMEM bool LaunchGeos(const struct GeosLauncher *Launcher, StructMenuItem *It
       SendMsgPrintfln(PSTR("%s starts from your boot disk\r\nimage on the SD card. Insert the card."), Launcher->Title);
       return false;
    }
+#ifdef Fab04_REU
+   if (GdosReuFileInTheWay(Launcher)) return false;
+#endif
    Count = GeosListImages(Launcher, Names);
    for (uint8_t i = 0; i < Count && !*BootName; i++)
    {

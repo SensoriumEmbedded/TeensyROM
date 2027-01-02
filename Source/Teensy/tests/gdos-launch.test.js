@@ -26,7 +26,7 @@ const launcher = read('GeosLauncher.ino');
 const defined = (name) => settings.match(new RegExp(String.raw`#define ${name}\s+"([^"]*)"`))[1];
 
 let harnessPath;
-function problem(reuChosen, reuBytes, reuFile) {
+function check(reuChosen, reuBytes, reuFile) {
   if (!harnessPath) {
     harnessPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gdos-settings-')), 'harness');
     const built = spawnSync('cc', ['-std=c99', '-Wall', '-Wextra', '-Werror', '-o', harnessPath,
@@ -35,8 +35,11 @@ function problem(reuChosen, reuBytes, reuFile) {
   }
   const ran = spawnSync(harnessPath, [String(Number(reuChosen)), String(reuBytes), reuFile], { encoding: 'utf8' });
   assert.equal(ran.status, 0, ran.stderr);
-  return ran.stdout.trimEnd();
+  const [problem, risk] = ran.stdout.trimEnd().split(', ');
+  return { problem, atRisk: risk === 'at risk' };
 }
+const problem = (...setup) => check(...setup).problem;
+const atRisk = (...setup) => check(...setup).atRisk;
 
 test('GDOS64 starts from a 16 MB REU kept in its own folder, whatever case the folder is in', { skip }, () => {
   for (const file of ['SD:/GDOS64/gdos64.reu', 'SD:/gdos64/GDOS64.REU', 'SD:/GDOS64/backup/mine.reu']) {
@@ -56,6 +59,18 @@ test('GDOS64 does not start on an REU file of something else, which it would wri
   for (const file of ['', 'SD:/reu.reu', 'SD:/GEOS64/gdos64.reu', 'SD:/GDOS64', 'SD:/GDOS64x/a.reu', 'USB:/GDOS64/gdos64.reu']) {
     assert.equal(problem(true, 16 * MIB, file), 'other REU file', file);
   }
+});
+
+test('GEOS and Wheels do not start on the REU file GDOS64 is in, which they would write over', { skip }, () => {
+  const gdos = 'SD:/GDOS64/gdos64.reu';
+  for (const size of [MIB, 16 * MIB]) assert.equal(atRisk(true, size, gdos), true, `${size} bytes`);
+  const autoSize = 0;
+  for (const size of [autoSize, MIB / 2]) assert.equal(atRisk(true, size, gdos), false, `${size} bytes`);
+  assert.equal(atRisk(false, 16 * MIB, gdos), false);
+  assert.equal(atRisk(true, 16 * MIB, 'SD:/reu.reu'), false);
+  const launch = launcher.slice(launcher.indexOf('bool LaunchGeos('));
+  const asked = launch.search(/if \(GdosReuFileInTheWay\(Launcher\)\) return false;/);
+  assert.ok(asked !== -1 && asked < launch.indexOf('GeosSetUpImage('), 'not asked before the boot disk is copied');
 });
 
 test('the files GDOS64 is started from are the ones the starter tool makes', () => {
