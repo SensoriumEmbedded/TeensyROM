@@ -48,7 +48,7 @@ Every power-up and reboot (`REBOOT` is a full MCU reset — see [Reboot-Display-
 | IEC companion device | `MeatloafComm.ino` — chunked transfer with CRC32 ack |
 | SD card | Arduino `<SD.h>`, used throughout `DriveDirLoad.ino`/`FileParsers.ino`/`IOH_REU.c` |
 | PSRAM | Optional backing store selectable in `IOH_REU.c` (`USE_PSRAM` / `USE_RAM12`), mapped at fixed address `0x70000000` (`pPSRAM`) |
-| RTC | `Teensy3Clock.get()/.set()` (Teensy 4.1 built-in RTC via TimeLib), in `IOH_TeensyROM.c` / `IOH_TR_BASIC.c` |
+| RTC | `Teensy3Clock.get()/.set()` (Teensy 4.1 built-in RTC via TimeLib), in `IOH_TeensyROM.c` / `IOH_TR_BASIC.c`; holds UTC. `setup()` raises a clock behind the build date to it, after `RTCBackupCheck()` has read the 2019 default as a lost battery (`ClockDate.h`) |
 | NFC | `nfcScan.ino` + `src/PN532/`, over `USBHostSerial` |
 | MIDI | `IOH_MIDI.c`, `MinimalBoot/Common/UsbNames.c` (USB product/serial name strings, shared by both images, filled with the chip ID from each image's startup hook), handler-swap in `IOHandlers.ino` (`SetMIDIHandlersNULL`) |
 

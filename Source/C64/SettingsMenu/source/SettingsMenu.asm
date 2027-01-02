@@ -48,7 +48,7 @@ SysAddress:
 bPageNum:  ;current page num/default
    !byte 0
    
-NumPages = 10 ;num of pages in tblSettingsPages
+NumPages = 11 ;num of pages in tblSettingsPages
 
 bTotalPages:
    !byte NumPages
@@ -66,8 +66,11 @@ tblSettingsPages:
    !word InfoHotKeyMenu
 tblPageInstalledExt:
    !word InstalledExtMenu
+tblPageUISettings:
+   !word UISettingsMenu
 
 PageIdxInstalledExt = (tblPageInstalledExt - tblSettingsPages) / 2
+PageIdxUISettings = (tblPageUISettings - tblSettingsPages) / 2
 
    ;settings pages:
    !src "source/Pg_Index.asm"
@@ -80,6 +83,7 @@ PageIdxInstalledExt = (tblPageInstalledExt - tblSettingsPages) / 2
    !src "source/Pg_TimeRTCSettings.asm"
    !src "source/Pg_InfoHotKey.asm"
    !src "source/Pg_InstalledExt.asm"
+   !src "source/Pg_UISettings.asm"
    
 EndOfCode:
    !byte $00 ;byte to mark end address in build report

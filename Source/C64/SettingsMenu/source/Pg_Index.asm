@@ -63,5 +63,6 @@ MsgIndexMenu:
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "8", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "  Info: Ethernet", ChrReturn
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "9", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "  Info: HotKeys", ChrReturn
    !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "0", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Installed Extension", ChrReturn
+   !tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "+", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor, "Config: User Interface/Other", ChrReturn
 
    !tx 0

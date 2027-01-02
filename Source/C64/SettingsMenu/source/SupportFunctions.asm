@@ -19,6 +19,8 @@ SetC64TODfromRTC:
    sta wRegControl+IO1Port
    jsr WaitForTRDots 
 SetC64TODfromRTC_Preloaded:
+   lda #0
+   sta TODTenthSecBCD ;at xx:59:59.9 the CIA carries into an hour written over it
    lda rRegLastHourBCD+IO1Port
    sta TODHoursBCD  ;stop TOD regs incrementing
    lda rRegLastMinBCD+IO1Port
@@ -115,6 +117,12 @@ CheckCommonKeys:
    sta bPageNum
    jmp PopPageUpdate
 
++  cmp #'+' ;Jump to the User Interface/Other page
+   bne +
+   lda #PageIdxUISettings
+   sta bPageNum
+   jmp PopPageUpdate
+
 +  cmp #ChrF1  ;Reboot TR
    bne +
    lda #139  ; 155 default minus bit 4
@@ -191,7 +199,7 @@ CommonInit:
 
 MsgMenuPageSelections:
    ;!tx EscC,EscArgSpaces+2, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "<= CRSR =>", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor,  "Next/Previous page", EscC,EscNameColor, " ("
-   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "<=CRSR=>", ChrRvsOff, ChrFillLeft, ChrFillRight, ChrRvsOn, "1-9,0", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor,  "Page Nav", EscC,EscNameColor, " ("
+   !tx EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "<=CRSR=>", ChrRvsOff, ChrFillLeft, ChrFillRight, ChrRvsOn, "1-9,0,+", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor,  "Page Nav", EscC,EscNameColor, " ("
    !tx 0 
 MsgMenuExitSelection:
    ;!tx ")", ChrReturn, EscC,EscArgSpaces+4, EscC,EscOptionColor, ChrFillRight, ChrRvsOn, "Space/F1", ChrRvsOff, ChrFillLeft, EscC,EscSourcesColor,  "Exit to Main menu"

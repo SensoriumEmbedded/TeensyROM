@@ -306,7 +306,9 @@
    rsDeleteFile = 0x24 ;remove it and reload the listing; rwRegScratch reports success
    rsOpenInHost = 0x25 ;open the selected file in the installed extension host (today an SD .sid in SIDHost), or say why not
 
-   rsNumStatusTypes = 0x26
+   rsMakeRTCDateStr = 0x26 ;the RTC's local date
+
+   rsNumStatusTypes = 0x27
 
    rsReady = 0x5a ;FW->64 (Rd) update finished (done, abort, or otherwise)
    rsC64Message = 0xa5 ;FW->64 (Rd) message for the C64, set to continue when finished
@@ -393,6 +395,16 @@
    rCtlDeleteFileCheckWAIT = 61 ; show the highlighted SD/USB file and, in rwRegScratch, whether it can be deleted
    rCtlDeleteFileWAIT = 62 ; delete it and reload the listing; rwRegScratch reports success
    rCtlOpenInHostWAIT = 63 ; Shift+S: open the selected file in the installed extension host (reboots), or say why not
+
+   rCtlRTCDateAdjWAIT_First = 64 ; FIRST of a second linear series that uses RTCAdjust
+   rCtlRTCAdj_Year_Up_WAIT = 64
+   rCtlRTCAdj_Year_Dn_WAIT = 65
+   rCtlRTCAdj_Mon_Up_WAIT = 66
+   rCtlRTCAdj_Mon_Dn_WAIT = 67
+   rCtlRTCAdj_Day_Up_WAIT = 68
+   rCtlRTCAdj_Day_Dn_WAIT = 69
+   rCtlRTCDateAdjWAIT_Last = 69 ; LAST of that series
+   rCtlMakeRTCDateStrWAIT = 70 ; the RTC's local date as YYYY-MM-DD, into SerialStringBuf; also sets the IO1 TOD regs
 
 
 

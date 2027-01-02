@@ -51,7 +51,7 @@ static uint8_t DataPortWaitRead() { return 0x5A; }
 #define DbgSnoopTap_Stamp(At)
 #define DbgSnoopTap_Access(A, R)
 #define DbgSnoopTap_LateDecode(A, R)
-#define DbgSnoopTap_AfterHandlers(R)
+#define DbgSnoopTap_AfterHandlers(R, G)
 #define DbgSnoopTap_ImmediateAssert()
 #define DbgDblSample_Addr(A, R, G)
 #define DbgDblSample_Sel(G)

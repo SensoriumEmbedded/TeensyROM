@@ -64,7 +64,7 @@ Compatible with C64 and C128 machines/variants, NTSC and PAL supported.
   * [NFC Loading system](docs/NFC_Loader.md) available to quickly select/load with NFC tags.
 ### **MIDI in/out via USB Host connection:** 
   * Play your SID with a USB MIDI keyboard!
-  * Use with popular software such as **Cynthcart, Station64** etc, or the included MIDI2SID app
+  * Use with popular software such as **SID SYNTH, Cynthcart, Station64** etc, or the included MIDI2SID app
   * Supports all regular MIDI messages **in and out**
     * Can use your C64 to play a MIDI sound capable device.
   * **Sequential, Datel/Siel, Passport/Sentech, and Namesoft** MIDI cartridges emulated 
@@ -144,6 +144,7 @@ The Teensy 4.1 is slightly "overclocked" to 816MHz from FW in this design. Per t
 * [**Avrilcadabra**](https://www.youtube.com/@avrilcadabra): Musician, experimenter, provider of ideas and feedback 
 * [**Paul D aka Digitalman**](https://www.youtube.com/@digitalman4404): Thought provoker, promoter, Maker, and tester extraordinaire
 * [**Stefan Wessels**](https://github.com/StewBC): Cartridge case design
+* [**LukHash**](https://sid.lukhash.com): Musician, creator of SID SYNTH, permission to include it and his SIDs in the TR menu
 * [**StatMat**](https://github.com/Stat-Mat): NFC Scanner idea, Fast boot code, OneLoad64 creation
 * **Giants with tall shoulders**: SID/SIDEKick, KungFu Flash, VICE Team
 

@@ -39,6 +39,8 @@
 ;  KERNAL RESET ROUTINE
 Coldstart:
    sei
+   ldx #$ff             ; The Kernal's reset sets the stack pointer before it comes here, but a C64 Ultimate
+   txs                  ;  whose reset lands in an RTS or PLA starts that code one byte late and skips its TXS
    ldx #$08
    stx $d016            ; Turn on VIC for PAL / NTSC check
    jsr $fda3            ; IOINIT - Init CIA chips

@@ -58,6 +58,13 @@
 #endif
 
 
+#ifdef Dbg_SerMem
+FLASHMEM void CmdChannelPrintln(const char *Msg)
+{
+   CmdChannel->println(Msg);
+}
+#endif
+
 FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
 {  //ThisCmdChannel->available() confirmed before calling
    if (CurrentIOHandler == IOH_TR_BASIC) return; //special case, handler will take care of serial input
@@ -329,7 +336,7 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
          break;       
    #endif
          
-   // f, x
+   // f, g, h, x
    #ifdef Dbg_SerMem 
       case 'f': //show build info+free mem
          {
@@ -377,6 +384,13 @@ FLASHMEM void ServiceSerial(Stream *ThisCmdChannel)
                TotalStructSize, TotalStructSize/1024, (uint32_t)TeensyROMMenu);
             CmdChannel->printf("TeensyROMMenu/sub (%d) Items: %d (%dk) of Flash\n\n", FileCount, TotalSize, TotalSize/1024);
          }
+         break;
+      case 'g': //Ethernet start
+         CmdChannel->println(EthernetInit(CmdChannelPrintln) ? PSTR("Ethernet started") : PSTR("Ethernet start failed"));
+         break;
+      case 'h': //Ethernet shut down: frees its RAM2 (see it with x)
+         EthernetShutdown();
+         CmdChannel->println(PSTR("Ethernet shut down"));
          break;
       case 'x': 
          { 
@@ -1613,6 +1627,7 @@ static MASKEDRUN void SnoopRestart(uint32_t Skipped, uint32_t Taps)
    SnoopSkipped -= Skipped;
    SnoopTaps -= Taps;
    SnoopTriggered = false;
+   if (SnoopGate != SnoopGateOff) SnoopGate = SnoopGateArmed;
    SnoopPaused = false;
    __enable_irq();
 }
@@ -1622,21 +1637,26 @@ static MASKEDRUN void SnoopRestart(uint32_t Skipped, uint32_t Taps)
 //             (bit 0 writes, bit 1 reads, bit 2 the first write freezes the ring 64 entries later,
 //             bit 3 on any page also records each locked slice's start, bit 4 on any page also
 //             records late isrPHI2 entries, late IO decodes and DMA asserts, bit 5 adds a timing
-//             record to each of that page's cycles),
-//             2 = take, then stop
+//             record to each of that page's cycles, bit 6 records that page's cycles with the data
+//             bus and the bus lines' levels, and marks the firmware's steps around a reset),
+//             2 = take, then stop, 3 = send the ring and change nothing; 0x80 added sends no entries
 // Send --> AckToken 0x64CC, or 0x9b7f and the reason
 // Send --> ARM cycles per second (4), cycles recorded since the last take (4), cycles not recorded
 //          while taking or frozen (4), page cycles seen, recorded or not (4), whether a trigger fired (1), entries sent (2), then each entry oldest first: ARM cycle (4),
 //          C64 address (2), data (1), info (1); all Low first
 FLASHMEM void SnoopTapCommand()
 {
+   // Mode 3 sends the ring and changes nothing, so a reply the host lost part of can be asked for
+   // again; 0x80 added to a mode sends no entries.
    uint32_t Mode;
-   if (!GetUInt(&Mode, 1) || Mode > 2)
+   if (!GetUInt(&Mode, 1) || (Mode & 0x7F) > 3)
    {
       SendU16(FailToken);
-      CmdChannel->println("Mode must be 0, 1 or 2");
+      CmdChannel->println("Mode must be 0 to 3");
       return;
    }
+   const bool NoEntries = Mode & 0x80;
+   Mode &= 0x7F;
    uint8_t Pages[256] = {};
    if (Mode == 1)
       for (uint32_t Page = 0; Page < 256; Page++)
@@ -1650,9 +1670,10 @@ FLASHMEM void SnoopTapCommand()
          }
          Pages[Page] = Want;
       }
+   const bool WasPaused = SnoopPaused;
    SnoopPaused = true;
    const uint32_t Total = SnoopTotal, Skipped = SnoopSkipped, Taps = SnoopTaps;
-   const uint32_t Sent = Total < SnoopRingSize ? Total : SnoopRingSize;
+   const uint32_t Sent = NoEntries ? 0 : Total < SnoopRingSize ? Total : SnoopRingSize;
    SendU16(AckToken);
    SendU32(F_CPU_ACTUAL);
    SendU32(Total);
@@ -1667,12 +1688,19 @@ FLASHMEM void SnoopTapCommand()
        !CmdSendSpan((const uint8_t *)SnoopRing, (Sent - BeforeWrap) * sizeof(SnoopEntry)))
       Printf_dbg("Snoop tap: reply stalled\n"); //Ack already sent, the host times out
    FlushCmdChannel(CmdChannel);
+   if (Mode == 3)
+   {
+      SnoopPaused = WasPaused;
+      return;
+   }
    if (Mode != 0)
    {
       SnoopMarkSlices = SnoopMarkBus = false;
+      SnoopGate = SnoopGateOff;
       memcpy(SnoopHot, Pages, sizeof SnoopHot);
       for (uint32_t Page = 0; Page < 256; Page++)
       {
+         if (Pages[Page] & SnoopBusDetail) SnoopGate = SnoopGateArmed;
          if (Pages[Page] & SnoopSlices) SnoopMarkSlices = true;
          if (Pages[Page] & SnoopBusTiming) SnoopMarkBus = true;
       }

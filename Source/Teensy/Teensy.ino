@@ -141,7 +141,12 @@ void setup()
    //  Reset assertion forces both ExRom/Game low (from C64/128)
    SetExROMAssert; //emulate 8k cart ROM
    SetGameDeassert;
-   delay(100);
+   //At power-up an Ultimate 64 looks for its SIDs at this release, and misses any it hasn't got to
+   //  when reset asserts again. That takes it up to ~260mS by its source; 150mS missed an ARMSID.
+   //  RTCBackupCheck() clears the power-on bit, so a return from MinimalBoot gets the short release.
+   //An Ultimate 64 Elite II starts looking about 1 S after power-on. The Serial.begin() waits in both
+   //  images keep this release later than that, so don't remove them without moving it.
+   delay((SRC_SRSR & SRC_SRSR_IPP_RESET_B) ? 400 : 100);
    
    SetResetAssert; //assert reset until main loop()
 
@@ -208,6 +213,7 @@ void setup()
    BigBuf = (uint32_t*)malloc(BigBufSize*sizeof(uint32_t));
 
    RTCBackupCheck();
+   RTCSetMinimumDate();
    char BuildInfo[sizeof SerialStringBuf];
    MakeBuildInfo(BuildInfo, sizeof BuildInfo);
    Serial.printf("\n%s\n%s is on-line\n", BuildInfo, strVersionNumber);
@@ -294,6 +300,8 @@ void loop()
          Printf_dbg("Remote recovery\n"); 
       }   
       if (SettingGet(stgHostSerial) == hsNFC) nfcInit(); //connect to nfc scanner
+      ResetAssertOnSafeCycle(); //ahead of the cartridge swap: under the menu's memory a program can fall into a BRK loop, where a reset that has to fall on any cycle is lost most often
+      DbgSnoopTap_Mark(SnoopMkBtnAssert);
       SetUpMainMenuROM(); //back to main menu, also sets doReset
    }
    
@@ -302,7 +310,8 @@ void loop()
 #ifdef DbgSignalSenseReset
       detachInterrupt( digitalPinToInterrupt(DotClk_Debug_PIN) );
 #endif
-      SetResetAssert;
+      ResetAssertOnSafeCycle();
+      DbgSnoopTap_Mark(SnoopMkResetAssert);
 #ifdef DbgIOTraceLog
       TraceLogMarker(IOTLMrkResetAssert);
 #endif
@@ -331,6 +340,7 @@ void loop()
          RebootTR();
       }
 #ifdef Fab04_BiDirReset
+      DbgSnoopTap_Mark(SnoopMkResetRelease);
       SetResetInput;
    #ifdef DbgIOTraceLog
       TraceLogMarker(IOTLMrkResetRelease);  //before the debounce, C64 is already running
@@ -345,6 +355,7 @@ void loop()
       doReset=false;
       BtnPressed = false;
       Phi2ResetReleased(); //re-time PHI2 in a burst: a C64U applies a saved NTSC setting only now
+      DbgSnoopTap_Mark(SnoopMkResetDone);
 
 #ifdef DbgSignalSenseReset
       delay(50); 
@@ -434,6 +445,63 @@ FLASHMEM void FnetLoopPollService()
 }
 #endif
 
+FLASHMEM void EthernetShutdown()
+{  //Stops the Ethernet stack and frees its RAM2. The next EthernetInit() starts it again.
+   //Every object that holds a socket is reset here: one left out keeps its socket index, which is someone else's socket after the restart.
+   client.stop();
+   client = EthernetClient(); //stop() keeps the index of a socket that was already closed
+   udp.stop();
+#ifdef FeatTCPListen
+   tcpClient.stop();
+   tcpClient = EthernetClient();
+   NetListenEnable = false; //loop() asks tcpServer for a client while this is set
+#endif
+   Ethernet.end();
+#ifdef Fab04_KernalReplace
+   if (FnetLoopPoll) { FnetLoopPoll = false; NVIC_ENABLE_IRQ(IRQ_PIT); } //else a start before the next loop() pass is polled from the PIT and from loop()
+#endif
+}
+
+FLASHMEM void EthernetShutdownUnlessListening()
+{  //The setting counts as well as the running listener: at menu start the time sync comes before the listener's start
+   if (NetListenEnable || SettingGet(stgTCPListen)) return;
+   EthernetShutdown();
+}
+
+// On a C128 a /RESET that falls while the 8502 pushes PCL or P for a BRK, IRQ or NMI, or reads the low
+// vector byte after them, is lost: the 8502 is parked in that cycle while the Z80 starts the machine, and
+// it comes back with one vector byte as PCH and no reset sequence.  None of those cycles follows two CPU
+// reads, so /RESET falls on the third read in a row.  A read with BA low is the VIC's, and the 8502 can
+// be parked in any cycle behind it.  The watch stands in for the bus snoop it holds, as CloseDMASnoop does.
+// Only a C128 holds its CPU through a reset, so any other machine gets the plain assert.
+static bool (*ResetWatchHeld)(uint16_t Address, bool R_Wn);
+static volatile uint8_t ResetWatchReads;
+
+FASTRUN static bool ResetWatch(uint16_t Address, bool R_Wn)
+{
+   if (ResetWatchReads < 3)
+   {
+      if (!R_Wn || !GP9_BA(ReadGPIO9)) ResetWatchReads = 0;
+      else if (++ResetWatchReads == 3) { SetResetAssert; } // braces: on a TR+ the macro is two statements
+   }
+   return ResetWatchHeld != NULL && ResetWatchHeld(Address, R_Wn);
+}
+
+FLASHMEM void ResetAssertOnSafeCycle()
+{
+   if (HostIsC128())
+   {
+      ResetWatchHeld = fBusSnoop;
+      ResetWatchReads = 0;
+      __asm__ volatile("" ::: "memory"); // ResetWatch reads both as soon as fBusSnoop points at it
+      fBusSnoop = &ResetWatch;
+      const uint32_t Start = micros();
+      while (ResetWatchReads < 3 && micros() - Start < 1000); // a bad line holds the count for 43 cycles; without PHI2 nothing counts
+      if (fBusSnoop == &ResetWatch) fBusSnoop = ResetWatchHeld;
+   }
+   SetResetAssert;
+}
+
 FLASHMEM void SetUpMainMenuROM()
 {
    PendingfBusSnoop = fBusSnoop = NULL;
@@ -448,6 +516,7 @@ FLASHMEM void SetUpMainMenuROM()
    SetNMIDeassert;
    SetGameDeassert;
    SetExROMAssert; //emulate 8k cart ROM
+   DbgSnoopTap_Mark(SnoopMkLines);
    LOROM_Image = TeensyROMC64_bin;
    HIROM_Image = NULL;
    LOROM_Mask = HIROM_Mask = 0x1fff;
@@ -463,12 +532,14 @@ FLASHMEM void SetUpMainMenuROM()
    FreeGeoRAM();
    TRBlockUnmount();
    FreeSwiftlinkBuffs();
+   EthernetShutdownUnlessListening();
 #ifdef USB_MIDI_SERIAL_KEYBOARD
    UsbKbd_End();
 #endif
    RedirectEmptyDriveDirMenu();
    free((void*)MIDIRxBuf); MIDIRxBuf=NULL;
    IOHandlerInit(IOH_TeensyROM);  
+   DbgSnoopTap_Mark(SnoopMkHandler);
    //isrPHI2 reads and writes these through the outgoing handler until IOHandlerInit swaps it out
    free(TgetQueue); TgetQueue=NULL;
    free(LSFileName); LSFileName=NULL;

@@ -143,7 +143,7 @@
   * Accessed via `F8` from the main menu. Organized into indexed pages — settings changes take effect live and are stored in EEPROM (recalled on power-up).
   * Shared navigation, works from any page:
     * `CRSR Left/Right` Previous/Next page
-    * `1-9`, `0` Jump directly to a page (see page # below)
+    * `1-9`, `0`, `+` Jump directly to a page (see page # below)
     * `F1` Reboot TeensyROM (applies any power-up-only settings)
     * `Space Bar` Return to Main Menu
 
@@ -155,22 +155,12 @@
     * `a/A` Cycle forward/backward through available Special IO to apply when launching a PRG/CRT (see [Selecting and associating Special IO](#selecting-and-associating-special-io))
       * Current Kernal Replace file is shown **(TR+ only)** — select via `<Shift-K>` from the file browser
       * Current REU Pre-load/save file is shown **(TR+ only)** — select via `<Shift-R>` from the file browser
-    * `i/I` Cycle forward/backward through the REU sizes **(TR+ only)**: `Auto (RAM)` (default), `128K`, `256K` or `512K` in RAM, `1MB` to `16MB` on the SD card
+    * `b/B` Cycle forward/backward through the REU sizes **(TR+ only)**: `Auto (RAM)` (default), `128K`, `256K` or `512K` in RAM, `1MB` to `16MB` on the SD card
       * An REU on the SD card changes the REU file itself as the C64 runs, writes to the card, and is **not REU cycle compliant**: see [REU size, and REUs larger than RAM](REU_SD.md)
-  * User Interface/other:
-    * `b` Cycle Serial device connected to USB Host Port: None, [NFC Reader](NFC_Loader.md), or [TR Controller](https://github.com/SensoriumEmbedded/TeensyROMControl)
-      * Selected device is initialized on power-up/reboot
-    * `c` Cycle Alt Button action **(TR+ only)**: `AutoLaunch` (default), `Pause/Unpause`, `TR Menu`, `Reboot TR`, or `None`
-      * Only active when the button isn't already in use by a freezer cart or REU
-    * `d/D` Increment/Decrement Joystick 2 repeat speed for menu navigation
-    * `e` Toggle Show File Extensions
-    * `f` Toggle External Reset Detect **(TR+ only)**: when on (default), an external reset (C64 reset button, User port, etc.) returns to the TeensyROM menu, as if the TR menu button was pressed
-      * Turn it off when an external reset shouldn't return to the TR menu, such as when getting into C128 BASIC
-    * `g` Toggle TR+ REU with RetroReplay, SuperSnapshotV5, and Final Cartridge III 101% **(TR+ only)**
+    * `c` Toggle TR+ REU with RetroReplay, SuperSnapshotV5, and Final Cartridge III 101% **(TR+ only)**
       * On (default): those carts launch with the TR+ REU alongside them. A short press of the Alt button freezes; holding it 700 ms or longer saves the REU image
       * Off: they launch as the plain cartridge, with no TR+ REU
       * Only FC3 CRTs flagged as the REU-compatible 101% version (CRT subtype 1) get the REU
-    * `h/H` Increment/Decrement the USB mouse divider, 1 to 31 (default 4): a higher number makes the pointer slower. It takes effect at the next launch of GEOS, Minesweeper or other software with a TeensyROM USB mouse driver. See [TeensyROM USB mouse registers](TR_USB_Mouse.md#movement)
 
 ### 3. Config: Startup Options
   * On Main Menu Startup:
@@ -223,6 +213,11 @@
     * `d/D` RTC Hours down/up
     * `e/E` RTC Minutes down/up
     * `f/F` RTC Seconds down/up
+    * `g/G` RTC Year down/up (2000 to 2099)
+    * `h/H` RTC Month down/up
+    * `i/I` RTC Day down/up
+
+The local date is shown beside the RTC Adjustment heading. A clock that is behind the firmware's build date when the TeensyROM powers on or reboots is moved up to that date, so a board with no battery and no network still starts close to the right year.
 
 ### 7. Info: General
   * Current Ethernet IP Values: IP Address, Gateway IP, Subnet Mask
@@ -256,6 +251,17 @@
   * `u` Uninstall the extension (`y` to confirm). TeensyROM restarts afterwards
     * Also use `u` if the page says `None installed; slot not blank.` That means an earlier install or uninstall didn't finish
   * ***Important*** Uninstall any extension before loading an older firmware without extension support. That firmware can't update itself while an extension is installed
+
+### +. Config: User Interface/Other
+  * `a` Cycle Serial device connected to USB Host Port: None, [NFC Reader](NFC_Loader.md), or [TR Controller](https://github.com/SensoriumEmbedded/TeensyROMControl)
+    * Selected device is initialized on power-up/reboot
+  * `b` Cycle Alt Button action **(TR+ only)**: `AutoLaunch` (default), `Pause/Unpause`, `TR Menu`, `Reboot TR`, or `None`
+    * Only active when the button isn't already in use by a freezer cart or REU
+  * `c/C` Increment/Decrement Joystick 2 repeat speed for menu navigation
+  * `d` Toggle Show File Extensions
+  * `e` Toggle External Reset Detect **(TR+ only)**: when on (default), an external reset (C64 reset button, User port, etc.) returns to the TeensyROM menu, as if the TR menu button was pressed
+    * Turn it off when an external reset shouldn't return to the TR menu, such as when getting into C128 BASIC
+  * `f/F` Increment/Decrement the USB mouse divider, 1 to 31 (default 4): a higher number makes the pointer slower. It takes effect at the next launch of GEOS, Minesweeper or other software with a TeensyROM USB mouse driver. See [TeensyROM USB mouse registers](TR_USB_Mouse.md#movement)
 
 ## Selecting and associating Special IO
   * What is it?
