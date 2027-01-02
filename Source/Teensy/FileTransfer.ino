@@ -6,23 +6,16 @@ FLASHMEM bool GetPathParameter(char FileNamePath[])
     uint16_t CharNum = 0;
     char currentChar;
 
-    while (CharNum < MaxNamePathLength)
+    while (true)
     {
-        if (!SerialAvailabeTimeout())
-        {
-            SendU16(FailToken);
-            CmdChannel->print("Timed out getting path param!\n");
-            return false;
-        }
+        if (!SerialAvailabeTimeout()) return false;  // it has sent the FailToken
         currentChar = CmdChannel->read();
 
         if (currentChar == 0) break;
 
-        FileNamePath[CharNum] = currentChar;
-
-        CharNum++;
+        // Read on past the limit: what is left of the path would run as commands
+        if (CharNum < MaxNamePathLength) FileNamePath[CharNum++] = currentChar;
     }
-    FileNamePath[CharNum] = 0;
 
     if (CharNum == MaxNamePathLength)
     {
@@ -30,6 +23,7 @@ FLASHMEM bool GetPathParameter(char FileNamePath[])
         CmdChannel->print("Path too long!\n");
         return false;
     }
+    FileNamePath[CharNum] = 0;
     return true;
 }
 
@@ -138,7 +132,8 @@ FLASHMEM bool ReceiveFileData(File& file, uint32_t len, uint32_t& checksum)
 // its response token is on the wire. The rebuild this arms is left to the menu
 // rather than done now: LoadDirectory prints to Serial, which is CmdChannel,
 // and these commands answer in bare 2-byte tokens.
-FLASHMEM void NoteRemoteFileChange(const char FileNamePath[], uint32_t storageType)
+// FolderGone: FileNamePath was a folder, and has been deleted or renamed.
+FLASHMEM void NoteRemoteFileChange(const char FileNamePath[], uint32_t storageType, bool FolderGone = false)
 {
     const uint8_t device = LoadedListing::storageDevice(storageType);
 
@@ -146,7 +141,8 @@ FLASHMEM void NoteRemoteFileChange(const char FileNamePath[], uint32_t storageTy
     if (device == rmtSD) RemoteChangedSDCard = true;
 #endif
 
-    if (LoadedListing::invalidatedBy(FileNamePath, device, IO1[rWRegCurrMenuWAIT], DriveDirPath))
+    if (FolderGone ? LoadedListing::invalidatedWithout(FileNamePath, device, IO1[rWRegCurrMenuWAIT], DriveDirPath)
+                   : LoadedListing::invalidatedBy(FileNamePath, device, IO1[rWRegCurrMenuWAIT], DriveDirPath))
         RemoteChangedLoadedDir = true;
 }
 
@@ -573,6 +569,91 @@ FLASHMEM void DeleteFileCommand()
     if (!sourceFS) return;
 
     if (DeleteFile(filePath, *sourceFS)) NoteRemoteFileChange(filePath, storageType);
+}
+
+// Reads a path that isn't wanted any more, which would run as commands. Silent: the FailToken is sent.
+FLASHMEM void DiscardPathParameter()
+{
+    for (uint32_t last = millis(); millis() - last < SerialTimoutMillis; CmdInputPoll())
+    {
+        if (!CmdChannel->available()) continue;
+        if (CmdChannel->read() == 0) return;
+        last = millis();
+    }
+}
+
+// The storage type and one or two paths of a command, then its drive. nullptr after the FailToken is sent.
+FLASHMEM FS* GetStorageAndPaths(uint32_t* storageType, char path[], char path2[])
+{
+    if (!GetUInt(storageType, 1)) return nullptr;
+    if (!GetPathParameter(path))
+    {
+        if (path2) DiscardPathParameter();
+        return nullptr;
+    }
+    if (path2 && !GetPathParameter(path2)) return nullptr;
+    return GetStorageDevice(*storageType);
+}
+
+FLASHMEM void SendFileOpsResult(bool ok, const char* error)
+{
+    SendU16(ok ? AckToken : FailToken);
+    if (!ok) CmdChannel->printf("%s\n", error);
+}
+
+// Command:
+// Rename or move a file or folder on one storage device.
+//
+// Workflow:
+// Receive <-- RenameItemToken (0x64CE)
+// Send --> AckToken 0x64CC
+// Receive <-- SD_nUSB(1), Path(MaxNameLength, null terminator), New Path(MaxNameLength, null terminator)
+// Send --> 0x64CC on Pass, 0x9b7f on Fail
+//
+// Notes: Never replaces a file or folder, and makes no folders.
+FLASHMEM void RenameItemCommand()
+{
+    SendU16(AckToken);
+
+    uint32_t storageType;
+    char path[MaxNamePathLength], newPath[MaxNamePathLength], temp[MaxNamePathLength], error[FILEOPS_ERROR_SIZE];
+    FS* fs = GetStorageAndPaths(&storageType, path, newPath);
+    if (!fs) return;
+
+    const struct FileOpsIO io = {fs, MenuFsScan, MenuFsRemove, MenuFsExists, MenuFsRename};
+    const bool ok = FileOpsMove(&io, path, newPath, temp, sizeof newPath, error);
+    SendFileOpsResult(ok, error);
+    if (ok)
+    {
+        NoteRemoteFileChange(path, storageType, true);
+        NoteRemoteFileChange(newPath, storageType);
+    }
+}
+
+// Command:
+// Delete a folder with everything in it from the specified storage device.
+//
+// Workflow:
+// Receive <-- DeleteFolderToken (0x64CD)
+// Send --> AckToken 0x64CC
+// Receive <-- SD_nUSB(1), Folder Path(MaxNameLength, null terminator)
+// Send --> 0x64CC on Pass, 0x9b7f on Fail
+//
+// Notes: A failure partway stops there; what was deleted before it stays deleted.
+FLASHMEM void DeleteFolderCommand()
+{
+    SendU16(AckToken);
+
+    uint32_t storageType;
+    char path[MaxNamePathLength], error[FILEOPS_ERROR_SIZE];
+    bool changed;
+    FS* fs = GetStorageAndPaths(&storageType, path, nullptr);
+    if (!fs) return;
+
+    const struct FileOpsIO io = {fs, MenuFsScan, MenuFsRemove, MenuFsExists, MenuFsRename};
+    const bool ok = FileOpsDeleteFolder(&io, path, sizeof path, &changed, error);
+    SendFileOpsResult(ok, error);
+    if (changed) NoteRemoteFileChange(path, storageType, true);
 }
 
 FLASHMEM bool SendFileData(File& file, uint32_t len) {

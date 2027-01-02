@@ -59,6 +59,17 @@ int main(){
     assert(!invalidatedBy("New.prg",rmtSD,rmtSD,"/"));
     assert(!invalidatedBy(nullptr,rmtSD,rmtSD,"/"));
 
+    // A folder that is gone takes the listing of it, and of anything in it, along.
+    assert(invalidatedWithout("/Games",rmtSD,rmtSD,"/Games"));
+    assert(invalidatedWithout("/games/",rmtSD,rmtSD,"/Games"));
+    assert(invalidatedWithout("/Games",rmtSD,rmtSD,"/Games/Sub"));
+    assert(invalidatedWithout("/Games/Sub",rmtSD,rmtSD,"/Games"));
+    assert(invalidatedWithout("/Games",rmtSD,rmtSD,"/"));
+    assert(!invalidatedWithout("/Games",rmtSD,rmtSD,"/GamesOther"));
+    assert(!invalidatedWithout("/Games",rmtUSBDrive,rmtSD,"/Games"));
+    assert(!invalidatedWithout("/Games",rmtSD,rmtSD,"/Games/disk.d64*"));
+    assert(!invalidatedWithout(nullptr,rmtSD,rmtSD,"/"));
+
     puts("PASS: loaded-listing invalidation; device and root cases, prefix look-alikes, deeper writes, "
          "mounted images, the built-in menu and malformed paths");
 }

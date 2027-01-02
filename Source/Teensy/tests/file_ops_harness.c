@@ -3,6 +3,8 @@
 // file_ops_harness ROOT delete PATH         prints "files=<n> folders=<n>" of what went
 // file_ops_harness ROOT rename FOLDER OLD NEW
 //                                           prints "done" or "unchanged"
+// file_ops_harness ROOT move FROM TO         the remote rename: prints "done"
+// file_ops_harness ROOT deletefolder PATH    the remote folder delete: prints "changed=<0|1>"
 // file_ops_harness type START HEX...        feeds GETIN keys (hex) to the name editor, which starts with START;
 //                                           prints each key's echo as hex, then the name in brackets
 // file_ops_harness nameok NAME              prints "ok"
@@ -26,6 +28,8 @@ struct Drive
 static const char *Join(struct Drive *D, const char *Path)
 {
    snprintf(D->Full, sizeof D->Full, "%s%s", D->Root, Path);
+   // SdFat takes a path with a slash at its end
+   for (size_t Len = strlen(D->Full); Len > 1 && D->Full[Len - 1] == '/'; Len--) D->Full[Len - 1] = 0;
    return D->Full;
 }
 
@@ -183,6 +187,27 @@ int main(int argc, char **argv)
          case FileOpsRenameUnchanged: printf("unchanged\n"); return 0;
          default: fprintf(stderr, "%s\n", Error); return 1;
       }
+   }
+   if (strcmp(argv[2], "move") == 0 && argc == 5)
+   {
+      char To[384], Temp[384];
+      snprintf(To, sizeof To, "%s", argv[4]);
+      if (!FileOpsMove(&IO, argv[3], To, Temp, sizeof Temp, Error))
+      {
+         fprintf(stderr, "%s\n", Error);
+         return 1;
+      }
+      printf("done\n");
+      return 0;
+   }
+   if (strcmp(argv[2], "deletefolder") == 0)
+   {
+      bool Changed;
+      snprintf(Path, sizeof Path, "%s", argv[3]);
+      const bool Ok = FileOpsDeleteFolder(&IO, Path, sizeof Path, &Changed, Error);
+      printf("changed=%d\n", Changed);
+      if (!Ok) fprintf(stderr, "%s\n", Error);
+      return !Ok;
    }
    fprintf(stderr, "usage: see the top of file_ops_harness.c\n");
    return 2;

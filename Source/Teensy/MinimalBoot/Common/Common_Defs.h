@@ -87,6 +87,8 @@ static_assert(sizeof(strVersionNumber) <= 41, "strVersionNumber must fit the 40-
 #define CopyFileToken     0x64FF
 #define GetFileToken      0x64B0
 #define DeleteFileToken   0x64CF
+#define RenameItemToken   0x64CE
+#define DeleteFolderToken 0x64CD
 #define AckToken          0x64CC
 #define GetDirectoryToken 0x64DD  // regular JSON format, to be deprecated
 #define GetDirNDJSONToken 0x64DE  // NDJSON format

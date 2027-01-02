@@ -255,3 +255,64 @@ test('the info page shows a timestamp as date and time', { skip }, (t) => {
   assert.equal(run(['time', '2026', '12', '18', '13', '5', '9']).out, '2026-12-18 13:05:09');
   assert.equal(run(['time', '1980', '1', '1', '0', '0', '0']).out, '1980-01-01 00:00:00');
 });
+
+test('the remote rename moves files and folders by their paths', { skip }, (t) => {
+  const { drive, run } = build(t);
+  makeTree(drive, { 'a.prg': 'a', games: { 'g.d64': 'g' }, sub: {} });
+  assert.equal(run([drive, 'move', '/a.prg', '/sub/b.prg']).out, 'done');
+  assert.equal(run([drive, 'move', '/games', '/sub/games']).out, 'done');
+  assert.equal(run([drive, 'move', '/sub', '/sub2']).out, 'done'); // starts with the old name, but isn't in it
+  assert.equal(fs.readFileSync(path.join(drive, 'sub2/b.prg'), 'utf8'), 'a');
+  assert.equal(fs.readFileSync(path.join(drive, 'sub2/games/g.d64'), 'utf8'), 'g');
+});
+
+test('the remote rename replaces nothing and moves no folder into itself', { skip }, (t) => {
+  const { drive, run } = build(t);
+  makeTree(drive, { 'a.prg': 'a', 'B.PRG': 'b', games: { sub: {} } });
+  const refused = (from, to, why, env) => assert.deepEqual(run([drive, 'move', from, to], env),
+    { status: 1, out: '', err: why }, `${from} to ${to}`);
+  refused('/none', '/x', 'File not found');
+  refused('/a.prg', '/b.prg', 'File already exists');
+  refused('/a.prg', '/A.prg', 'File already exists');
+  refused('/games', '/games/x', "Can't move a folder into itself");
+  refused('/games/', '/games/x', "Can't move a folder into itself");
+  refused('/games', '//games//sub/x', "Can't move a folder into itself");
+  fs.symlinkSync('games', path.join(drive, 'GAMES~1')); // another name for it, as FAT's 8.3 names are
+  refused('/games', '/GAMES~1/sub/x', "Can't move a folder into itself");
+  fs.unlinkSync(path.join(drive, 'GAMES~1'));
+  refused('/games', '/none/x', 'No such folder to move to');
+  refused('/ a.prg', '/x', "A name can't start with a space or be just dots");
+  refused('/a.prg', '/games/ x', "A name can't start with a space or be just dots");
+  refused('/a.prg', '/games/../x', "A name can't start with a space or be just dots");
+  makeTree(drive, { elsewhere: {} });
+  refused('/games', '/elsewhere/g', 'Rename failed', { FAIL_RENAME: '2' });
+  refused('/', '/x', 'Not the drive itself');
+  fs.rmdirSync(path.join(drive, 'elsewhere'));
+  refused('/a.prg', '/c.prg', 'Rename failed', { FAIL_RENAME: '1' });
+  assert.deepEqual(fs.readdirSync(drive).sort(), ['B.PRG', 'a.prg', 'games']);
+});
+
+test('the remote folder delete takes one folder, never the drive, and says if anything went', { skip }, (t) => {
+  const { drive, run } = build(t);
+  makeTree(drive, { games, keep: { 'k.prg': 'x' } });
+  for (const all of ['/', '', '//']) {
+    assert.deepEqual(run([drive, 'deletefolder', all]),
+      { status: 1, out: 'changed=0', err: 'Not the drive itself' });
+  }
+  assert.equal(run([drive, 'deletefolder', '/none']).err, "Couldn't read folder none");
+  assert.equal(run([drive, 'deletefolder', '/keep/k.prg']).status, 1);
+  assert.equal(run([drive, 'deletefolder', '/ games']).out, 'changed=0');
+  const r = run([drive, 'deletefolder', '/games'], { FAIL_REMOVE: '/games' });
+  assert.deepEqual(r, { status: 1, out: 'changed=1', err: "Couldn't remove folder games" });
+  assert.deepEqual(run([drive, 'deletefolder', '/games']), { status: 0, out: 'changed=1', err: '' });
+  assert.deepEqual(run([drive, 'count', '/keep']).out, 'files=1 folders=0 capped=0');
+});
+
+test('the remote folder delete refuses what it can\'t finish, however much comes before that', { skip }, (t) => {
+  const { drive, run } = build(t);
+  fs.mkdirSync(path.join(drive, 'big', ...Array(26).fill('d')), { recursive: true });
+  for (let i = 0; i < 12000; i++) fs.writeFileSync(path.join(drive, 'big', `f${i}`), '');
+  const r = run([drive, 'deletefolder', '/big']);
+  assert.deepEqual(r, { status: 1, out: 'changed=0', err: 'Folders nested too deep: d' });
+  assert.equal(fs.readdirSync(path.join(drive, 'big')).length, 12001);
+});

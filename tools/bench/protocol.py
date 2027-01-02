@@ -22,6 +22,8 @@ WRITE_REU = 0x64FA         # TR+ only: needs Fab04_REU
 # Refused with FAIL + "Busy!" unless the board is sitting at its own menu:
 POST_FILE = 0x64BB
 DELETE_FILE = 0x64CF
+RENAME_ITEM = 0x64CE
+DELETE_FOLDER = 0x64CD
 GET_DIR_NDJSON = 0x64DE
 SET_RTC = 0x6474
 
@@ -53,6 +55,8 @@ FIRMWARE_NAMES = {
     'WriteREUToken': WRITE_REU,
     'PostFileToken': POST_FILE,
     'DeleteFileToken': DELETE_FILE,
+    'RenameItemToken': RENAME_ITEM,
+    'DeleteFolderToken': DELETE_FOLDER,
     'GetDirNDJSONToken': GET_DIR_NDJSON,
     'SetRTCToken': SET_RTC,
     'AckToken': ACK,

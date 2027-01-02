@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Folder delete and file or folder rename for the menu's INST/DEL and Shift+N keys, on the SD card or a USB
-// drive. The drive is reached only through the callbacks in struct FileOpsIO, so the host tests run all of
+// Folder delete and file or folder rename for the menu's INST/DEL and Shift+N keys, and for the remote
+// RenameItem and DeleteFolder commands (FileTransfer.ino), on the SD card or a USB drive. The drive is reached only through the callbacks in struct FileOpsIO, so the host tests run all of
 // it against a real directory (tests/file_ops_harness.c) and the firmware against SD or the USB drive
 // (StatusFunctions.c).
 //
@@ -54,8 +54,9 @@ struct FileOpsWalk
    size_t Size;
    uint32_t Depth;
    uint32_t Files, Folders;     // counted, or removed
+   uint32_t Cap;                // counting stops here
    bool Delete;
-   bool Stopped;                // a failure, or the count reached FILEOPS_COUNT_CAP
+   bool Stopped;                // a failure, or the count reached Cap
    char *Error;                 // set on a failure; NULL when the walk stopped at the cap
 };
 
@@ -111,7 +112,7 @@ FLASHMEM static bool FileOpsWalkEntry(void *Arg, const char *Name, bool IsDir)
 
    W->Path[Len] = 0;
    if (!Ok) W->Stopped = true;
-   else if (!W->Delete && W->Files + W->Folders >= FILEOPS_COUNT_CAP) W->Stopped = true;
+   else if (!W->Delete && W->Files + W->Folders >= W->Cap) W->Stopped = true;
    return !W->Stopped;
 }
 
@@ -133,7 +134,7 @@ FLASHMEM static bool FileOpsCount(const struct FileOpsIO *IO, char *Path, size_t
                                   uint32_t *Folders, bool *Capped, char *Error)
 {
    Error[0] = 0;
-   struct FileOpsWalk W = { IO, Path, Size, 0, 0, 0, false, false, Error };
+   struct FileOpsWalk W = { IO, Path, Size, 0, 0, 0, FILEOPS_COUNT_CAP, false, false, Error };
    const bool Ok = FileOpsWalkDir(&W);
    *Files = W.Files;
    *Folders = W.Folders;
@@ -147,7 +148,7 @@ FLASHMEM static bool FileOpsDeleteTree(const struct FileOpsIO *IO, char *Path, s
                                        uint32_t *Folders, char *Error)
 {
    Error[0] = 0;
-   struct FileOpsWalk W = { IO, Path, Size, 0, 0, 0, true, false, Error };
+   struct FileOpsWalk W = { IO, Path, Size, 0, 0, 0, UINT32_MAX, true, false, Error };
    bool Ok = FileOpsWalkDir(&W);
    *Files = W.Files;
    *Folders = W.Folders;
@@ -360,4 +361,111 @@ FLASHMEM static enum FileOpsRenamed FileOpsRename(const struct FileOpsIO *IO, co
    if (FileOpsJoin(To, Size, Folder, OldName)) IO->Rename(IO->Ctx, From, To);  // put the old name back
    FileOpsFail(Error, PSTR("Rename failed%s"), "");
    return FileOpsRenameFailed;
+}
+
+// ---- the remote commands: whole paths from a host ----
+
+// A path that SdFat takes as it is written: at least one name, and none that starts with a space, which SdFat
+// skips, so that "/ games" means "/games", or that is nothing but dots and spaces.
+FLASHMEM static bool FileOpsPathOk(const char *Path, char *Error)
+{
+   bool Any = false;
+   while (true)
+   {
+      while (*Path == '/') Path++;
+      if (!*Path) break;
+      const size_t Len = strcspn(Path, PSTR("/"));
+      if (Path[0] == ' ' || strspn(Path, PSTR(". ")) >= Len)
+      {
+         FileOpsFail(Error, PSTR("A name can't start with a space or be just dots%s"), "");
+         return false;
+      }
+      Any = true;
+      Path += Len;
+   }
+   if (!Any) FileOpsFail(Error, PSTR("Not the drive itself%s"), "");
+   return Any;
+}
+
+FLASHMEM static bool FileOpsStopScan(void *Arg, const char *Name, bool IsDir)
+{
+   (void)Arg; (void)Name; (void)IsDir;
+   return false;
+}
+
+FLASHMEM static bool FileOpsParentExists(const struct FileOpsIO *IO, char *Path)
+{
+   char *Slash = strrchr(Path, '/');
+   if (!Slash || Slash == Path) return true;
+   *Slash = 0;
+   const bool There = IO->Exists(IO->Ctx, Path);
+   *Slash = '/';
+   return There;
+}
+
+// Renames or moves a file, or a folder with what is in it, on one drive. Never replaces anything, so a change
+// of letter case alone takes the host two renames. Size is the room for each path; Temp is the caller's.
+//
+// SdFat would move a folder into itself, which cuts it off from the drive's tree. Comparing the paths can't
+// rule that out, as a folder also answers to its 8.3 name and to any case of its letters. So a folder that
+// moves elsewhere is first renamed where it is: if the place it goes to is gone then, that was inside it.
+FLASHMEM static bool FileOpsMove(const struct FileOpsIO *IO, const char *From, char *To, char *Temp, size_t Size,
+                                 char *Error)
+{
+   Error[0] = 0;
+   if (!FileOpsPathOk(From, Error) || !FileOpsPathOk(To, Error)) return false;
+   if (!IO->Exists(IO->Ctx, From)) FileOpsFail(Error, PSTR("File not found%s"), "");
+   else if (IO->Exists(IO->Ctx, To)) FileOpsFail(Error, PSTR("File already exists%s"), "");
+   else if (!FileOpsParentExists(IO, To)) FileOpsFail(Error, PSTR("No such folder to move to%s"), "");
+   if (Error[0]) return false;
+
+   const char *FromName = strrchr(From, '/'), *ToName = strrchr(To, '/');
+   const bool SamePlace = FromName && FromName[1] && ToName && FromName - From == ToName - To &&
+                          strncmp(From, To, (size_t)(ToName - To)) == 0;
+   if (SamePlace || !IO->Scan(IO->Ctx, From, FileOpsStopScan, NULL))
+   {
+      if (IO->Rename(IO->Ctx, From, To)) return true;
+      FileOpsFail(Error, PSTR("Rename failed%s"), "");
+      return false;
+   }
+
+   size_t Len = strlen(From);
+   while (Len > 1 && From[Len - 1] == '/') Len--;
+   unsigned Try = 0;
+   do
+   {
+      const int Made = snprintf(Temp, Size, PSTR("%.*s.~tr%u"), (int)Len, From, Try);
+      if (Made < 0 || (size_t)Made >= Size)
+      {
+         FileOpsFail(Error, PSTR("Path too long%s"), "");
+         return false;
+      }
+   } while (IO->Exists(IO->Ctx, Temp) && ++Try < 10);
+   if (Try == 10 || !IO->Rename(IO->Ctx, From, Temp))
+   {
+      FileOpsFail(Error, PSTR("Rename failed%s"), "");
+      return false;
+   }
+   if (!FileOpsParentExists(IO, To)) FileOpsFail(Error, PSTR("Can't move a folder into itself%s"), "");
+   else if (IO->Rename(IO->Ctx, Temp, To)) return true;
+   else FileOpsFail(Error, PSTR("Rename failed%s"), "");
+   if (!IO->Rename(IO->Ctx, Temp, From))
+      FileOpsFail(Error, PSTR("Failed, and it is now %.40s"), strrchr(Temp, '/') ? strrchr(Temp, '/') + 1 : Temp);
+   return false;
+}
+
+// Deletes a folder with everything in it. Path must hold room for the deepest name under it. What the walk
+// can't do is found before anything goes, so that check has no cap. Changed: something was removed.
+FLASHMEM static bool FileOpsDeleteFolder(const struct FileOpsIO *IO, char *Path, size_t Size, bool *Changed,
+                                         char *Error)
+{
+   *Changed = false;
+   Error[0] = 0;
+   if (!FileOpsPathOk(Path, Error)) return false;
+   struct FileOpsWalk Check = { IO, Path, Size, 0, 0, 0, UINT32_MAX, false, false, Error };
+   if (!FileOpsWalkDir(&Check)) return false;
+   uint32_t Files, Folders;
+   const bool Ok = FileOpsDeleteTree(IO, Path, Size, &Files, &Folders, Error);
+   *Changed = Ok || Files + Folders != 0;
+   return Ok;
 }

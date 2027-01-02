@@ -42,4 +42,18 @@ static FLASHMEM bool invalidatedBy(const char *path, uint8_t device,
    return insideDirectory(path, loadedDirectory);
 }
 
+// The same for a folder that was deleted or renamed: the loaded directory may be that folder, or in it.
+static FLASHMEM bool invalidatedWithout(const char *folder, uint8_t device,
+                                        uint8_t loadedDevice, const char *loadedDirectory)
+{
+   if (invalidatedBy(folder, device, loadedDevice, loadedDirectory)) return true;
+   if (!folder || folder[0] != '/' || device != loadedDevice) return false;
+   if (!reloadable(loadedDevice, loadedDirectory)) return false;
+
+   size_t length = strlen(folder);
+   while (length > 1 && folder[length - 1] == '/') length--;
+   if (strncasecmp(loadedDirectory, folder, length) != 0) return false;
+   return loadedDirectory[length] == 0 || loadedDirectory[length] == '/';
+}
+
 }

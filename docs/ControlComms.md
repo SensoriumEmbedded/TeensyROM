@@ -54,7 +54,7 @@ These commands are processed regardless of what handler is active, even if the T
 
 #### Conditionally-Available Commands
 These commands return `FailToken` (`0x9B7F`) followed by `"Busy!\n"` if the TeensyROM is not idle:
-  * All file operations (PostFile/SendFile, GetFile, GetDirectory, CopyFile, DeleteFile)
+  * All file operations (PostFile/SendFile, GetFile, GetDirectory, CopyFile, DeleteFile, RenameItem, DeleteFolder)
   * All SID-related commands (PauseSID, SetSIDSong, SetSIDSpeed*, SetSIDVoiceMute)
   * Other menu/UI commands (SetColor, Ping, Debug)
 
@@ -115,6 +115,8 @@ A C64 reset the TeensyROM doesn't see (reset detect disabled in Settings) doesn'
 |GetFileToken      | 0x64B0  | Retrieve file from TR storage |
 |CopyFileToken     | 0x64FF  | Copy file between directories |
 |DeleteFileToken   | 0x64CF  | Delete file from storage device |
+|RenameItemToken   | 0x64CE  | Rename or move a file or folder |
+|DeleteFolderToken | 0x64CD  | Delete a folder and everything in it |
 |GetDirectoryToken | 0x64DD  | List directory contents (JSON format - deprecated) |
 |GetDirNDJSONToken | 0x64DE  | List directory contents (NDJSON format) |
 |SetColorToken     | 0x6422  | Set a TR UI color value |
@@ -320,6 +322,40 @@ Deletes a file from the specified storage device on TeensyROM.
  
 **Handler:** `DeleteFileCommand()`
  
+---
+
+### Rename Item
+Renames or moves a file, or a folder with everything in it, on one storage device. Nothing is replaced: if the new path exists, the command fails with `File already exists`. FAT ignores letter case, so changing only that takes two renames, through another name. The folder to move to must exist, and a folder can't be moved into itself. A folder that moves to another one is renamed in its old place first, to `<name>.~tr0`, which is what it is called if the power fails in that moment.
+
+**Workflow** *(TeensyROM POV)*
+| Direction | Data |
+|:--|:--|
+| Receive | `RenameItemToken` — `0x64CE` |
+| Send | `AckToken` — `0x64CC` |
+| Receive | SD_nUSB (1), Path (MaxNameLength, null-terminated), New Path (MaxNameLength, null-terminated) |
+| Send | `0x64CC` on pass, `0x9B7F` and a line of text on fail |
+
+Firmware that predates this command answers the token with `Unk cmd: 0x64ce`. A sender that waits for the first `AckToken` stops there.
+
+**Handler:** `RenameItemCommand()`
+
+---
+
+### Delete Folder
+Deletes a folder and everything in it, including hidden files that List Directory leaves out. A folder nested too deep, or with too long a path in it, is refused before anything is deleted. In both commands, a path with a name that starts with a space or is only dots is refused, because SdFat would take it for another one. A failure partway stops there, and what was deleted before it stays deleted.
+
+**Workflow** *(TeensyROM POV)*
+| Direction | Data |
+|:--|:--|
+| Receive | `DeleteFolderToken` — `0x64CD` |
+| Send | `AckToken` — `0x64CC` |
+| Receive | SD_nUSB (1), Folder Path (MaxNameLength, null-terminated) |
+| Send | `0x64CC` on pass, `0x9B7F` and a line of text on fail |
+
+Firmware that predates this command answers the token with `Unk cmd: 0x64cd`.
+
+**Handler:** `DeleteFolderCommand()`
+
 ---
 
 ### List Directory
