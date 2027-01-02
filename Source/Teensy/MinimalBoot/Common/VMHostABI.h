@@ -102,7 +102,7 @@ enum : uint32_t { VM_HOSTID_MAGIC = 0x3248564du };  // 'MVH2'
 // boot name with its marker and machine pair, the boot indicator) moves or changes
 // meaning. The lower 16 bits are the settings version, VM_EEP_SETTINGS: it changes when
 // any other settings field moves, changes size or meaning, or gets new defaults, and
-// the main image then resets the user's settings. A host decides whether to run with
+// the main image then upgrades or resets the user's settings. A host decides whether to run with
 // vm_eep_layout_ok() alone, and returns to the menu when it fails; checking the
 // settings bits there stops the host on every firmware update that only changes
 // settings. A host that reads or writes any other EEPROM field also checks

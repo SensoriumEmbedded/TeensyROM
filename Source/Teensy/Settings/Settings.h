@@ -150,4 +150,5 @@ bool SettingSet(uint8_t Id, int32_t Value);  // false, with nothing written, whe
 
 void SettingsLoadMirrors();
 void SettingsSaveMirror(uint8_t MirrorReg);  // the C64 wrote this register: store its byte
+bool SettingsUpgrade();  // at start: false when the stored settings can't be brought up to this version
 void SettingsWriteDefaults(SettingGroup First, SettingGroup Last);  // the addresses, the MAC, the SID and the download path have theirs in code
