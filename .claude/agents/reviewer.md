@@ -104,10 +104,11 @@ on, goes back unfixed as **advisory**.
   `--no-extensions` choice on both) and report RAM1 code, RAM1 padding, RAM1
   free for local variables, RAM2 and flash for each image the change
   compiles into. A crossed 32 KB bank, a floor breached, new DTCM strings that
-  could live in flash, a buffer nothing uses any more, and RAM2 held
-  permanently (a new `DMAMEM` global, or a heap block kept after its feature
-  is done, which shrinks the largest REU a user can run) are findings. RAM2 is
-  allocated when the feature starts and freed when it ends.
+  could live in flash, a lookup table GCC made from a `switch`, a
+  buffer nothing uses any more, and RAM2 held permanently (a new `DMAMEM`
+  global, or a heap block kept after its feature is done, which shrinks the
+  largest REU a user can run) are findings. RAM2 is allocated when the feature
+  starts and freed when it ends.
 - **Read before judging.** `docs/Architecture/Constraints.md` for anything on
   the PHI2 path, in DMA, or in RAM placement; `Teensy-Firmware.md` for the
   module; `Known-Issues.md`, where a defect already recorded is not new. A fix
@@ -140,6 +141,12 @@ on, goes back unfixed as **advisory**.
     need them, a teardown that does not flush or close, a remote command that
     touches `SerialStringBuf` or `ptrSerialString` while the C64 may be reading
     them;
+  - a multi-step write that a power cut or a failed write leaves in a state the
+    next run takes for a good one, or that a later close brings back;
+  - a new check that refuses a file, path or command the current firmware runs;
+  - a selectable entry added in the middle of a list EEPROM stores by number;
+  - a test that passes only on CI's Ubuntu: output or sources split on `\n`
+    alone, or a harness using a function MinGW lacks;
   - a chip-register write or 6502 patch checked only against documentation,
     not against VICE's chip model and the real ROM bytes, or one that leaves a
     register in a state the next code does not expect;

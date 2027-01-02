@@ -39,6 +39,12 @@ CI runs all of them on every push. A firmware change is not done until both
 targets build: `Fab04_Features` compiles TR+-only code in and out, so one
 target can break while the other builds.
 
+CI runs the tests on Ubuntu only, and `npm test` has to pass on Windows too. A
+MinGW harness writes `\r\n`, and a checkout can have CRLF sources: split both
+on `/\r?\n/`. MinGW and glibc before 2.38 have no `strlcpy` or `strlcat`, so a
+harness brings its own (`ram_banks_harness.cpp` shows how). The bench scripts
+also run on Python versions older than yours.
+
 ## The rules that bite hardest
 
 [Constraints.md](docs/Architecture/Constraints.md) has the reasons and the
@@ -61,10 +67,12 @@ history; this is the list to hold in your head.
   reaches, `FLASHMEM` is a timing bug, not a saving.
 - **Strings and tables go to flash.** New messages use `PSTR()` and new const
   tables `PROGMEM`, unless the ISR reads them; `F()` is only a cast on Teensy 4,
-  so its strings stay in DTCM. A buffer nothing uses any more is deleted. DTCM
-  grows in 1 KiB and 4 KiB alignment steps, so a few hundred bytes of new
-  strings can cost the plain TR 4 KiB of free-for-locals. RAM2 and the rest
-  are in CONTRIBUTING.md's "Before you open a PR" checklist.
+  so its strings stay in DTCM. GCC can turn a `switch` or an `if` chain into a
+  lookup table in DTCM, even in a `FLASHMEM` function: use an explicit `PROGMEM`
+  table, or `optimize("no-tree-switch-conversion")` on that function. A buffer
+  nothing uses any more is deleted. DTCM grows in 1 KiB and 4 KiB alignment
+  steps, so a few hundred bytes of new strings can cost the plain TR 4 KiB of
+  free-for-locals. RAM2 and the rest are in CONTRIBUTING.md's "Before you open a PR" checklist.
 - **A feature costs nothing while it is off.** Its background work runs from
   its IO handler's `PollingHndlr`, not from `loop()`. A mode that does not need
   a register does not answer at it: other cartridges and programs probe IO1 and
@@ -83,6 +91,15 @@ history; this is the list to hold in your head.
   acknowledged never refuses silently afterwards. Error codes match the
   contract their caller reads, such as [ControlComms.md](docs/ControlComms.md)
   for the remote protocol.
+- **A write can stop at any point.** Power goes off, a card is pulled, a write
+  fails. After each step of a multi-step write, the next run has to finish the
+  job or start it over, never take a half-written state for a good one, and a
+  close after a failed write must not bring the file back. Test a stop after
+  each write, not only at the end of a phase.
+- **Numbers saved in EEPROM stay put.** Special IO is saved as its
+  `enumIOHandlers` number, so once a release has carried a list like that, a new
+  selectable entry goes at the end of the selectable ones. Where two lists must
+  match, a `static_assert` on their sizes catches the entry someone forgets.
 - **Emulated chips and patched 6502 code match the real thing.** Check a chip
   register's behavior against VICE's model of that chip, and a patch to ROM or
   C64 code against the actual ROM bytes, not a datasheet summary: the CIA's TOD
@@ -156,7 +173,9 @@ Findings" rather than paraphrasing them.
    network, an SD card, an NFC tag). A value this code produced is not an
    input. On the firmware a guard is not free: it costs RAM1, and on the PHI2
    path it costs nanoseconds, so one with no input is a defect, not caution.
-   Validate once, where the value enters.
+   Validate once, where the value enters. A new check does not refuse a file,
+   path or command that today's firmware runs correctly; for a cartridge file,
+   the Ultimate's loader is the reference for what to accept.
 4. **File it** only when it cannot be fixed here *and* it names the caller at
    `file:line`, the input that reaches it, and the wrong result. "Cannot be
    fixed here" means it is outside the class this change fixes, needs a design

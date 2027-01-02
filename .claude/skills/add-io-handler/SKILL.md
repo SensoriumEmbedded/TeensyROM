@@ -43,7 +43,9 @@ There are explicit "Synch order/qty" comments in the code warning that these mus
 add your handler in the same position (relative to neighboring handlers) in all three:
 
 - **`Source/Teensy/MinimalBoot/Common/Menu_Regs.h`** — add `IOH_<Name>` to the
-  `enumIOHandlers` enum.
+  `enumIOHandlers` enum. A handler users can select goes after the last selectable one,
+  never between two: EEPROM holds the choice by number, so a shifted entry loads the wrong
+  handler after an update.
 - **`Source/Teensy/MinimalBoot/Common/IOHandlers.h`** — add both the
   `#include "IO_Handlers/IOH_<Name>.c"` line and the `&IOHndlr_<Name>` entry in the
   `IOHandler[]` array, at the same position as the enum.

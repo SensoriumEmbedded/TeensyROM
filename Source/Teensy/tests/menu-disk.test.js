@@ -156,7 +156,7 @@ function list(kind, image, limit = 1000) {
     fs.writeFileSync(input, image);
     const ran = spawnSync(harness(), ['list', KIND[kind], input, limit], { encoding: 'utf8' });
     assert.equal(ran.status, 0, ran.stderr);
-    return ran.stdout.trim().split('\n');
+    return ran.stdout.trim().split(/\r?\n/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

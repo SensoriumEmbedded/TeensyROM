@@ -164,6 +164,12 @@ step 3's rules, not quietly patched.
 Answer in the PR what a review will ask, before asking for one. CONTRIBUTING.md's
 "Before you open a PR" checklist applies; these go further.
 
+- **Current `main`, merged in.** Fetch and merge upstream's `main`, rebuild any
+  generated header that conflicts (`npm run build:c64`) instead of picking a
+  side, and run the gates on the result. A clean merge can still break: read what
+  landed since the branch point for a setting, handler or changed signature this
+  change has to cover. Do it again when another PR lands and this one
+  conflicts, including one of your own.
 - **Memory, base against head.** CI's build log prints the memory report for
   each image under `[minimal]`, `[main]` and `[extension]`, so no local build
   is needed: compare this PR's head run with the run on `main` at the merge
@@ -180,7 +186,8 @@ Answer in the PR what a review will ask, before asking for one. CONTRIBUTING.md'
   figures re-taken from its CI run. When the cause is not obvious, build both
   sides locally with `--skip-combine` and diff `arm-none-eabi-nm -S
   --size-sort -C` of their ELFs: ITCM symbols sit at `0x0000_0000`, DTCM at
-  `0x2000_0000`.
+  `0x2000_0000`. Diff the DTCM symbols too when RAM1 variables grew: a
+  `CSWTCH` table is a `switch` GCC moved there.
 - **Re-read the words after every fix round,** whether the fix came from a
   review, CI or a comment: the title, the description and the code comments,
   against the final code. The title becomes the merge commit's subject, and a
