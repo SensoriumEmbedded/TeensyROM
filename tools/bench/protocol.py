@@ -14,6 +14,8 @@ LAUNCH_FILE = 0x6444
 RESET_C64 = 0x64EE
 VERSION_INFO = 0x6476
 FW_CHECK = 0x64E0
+C64_PAUSE_ON = 0x6431
+C64_PAUSE_OFF = 0x6430
 READ_C64_MEM = 0x64FD      # TR+ only: needs Fab04_FullDMACapable
 WRITE_C64_MEM = 0x64FB     # TR+ only
 WRITE_C64_SPANS = 0x64FC   # TR+ only
@@ -46,6 +48,8 @@ FIRMWARE_NAMES = {
     'ResetC64Token': RESET_C64,
     'VersionInfoToken': VERSION_INFO,
     'FWCheckToken': FW_CHECK,
+    'C64PauseOnToken': C64_PAUSE_ON,
+    'C64PauseOffToken': C64_PAUSE_OFF,
     'ReadC64MemToken': READ_C64_MEM,
     'WriteC64MemToken': WRITE_C64_MEM,
     'WriteC64SpansToken': WRITE_C64_SPANS,
