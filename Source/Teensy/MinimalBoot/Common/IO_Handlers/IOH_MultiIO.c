@@ -345,6 +345,8 @@ FLASHMEM void PollingHndlr_MultiIO()
 
 // ---- The saved set and the settings page -------------------------------------------------------------------------------------
 
+extern uint8_t CurrentIOHandler;
+
 // The page shows the picked set, not the running one
 FLASHMEM static void MultiIOShowSet(IOSMask Picked, IOSCfg Cfg)
 {
@@ -367,6 +369,32 @@ FLASHMEM void MultiIOLoadSaved()
    MultiIOShowSet(Picked, MultiIOCfg);
 }
 
+FLASHMEM static void MultiIOSave(IOSMask Mask, IOSCfg Cfg)
+{
+   EEPROM.write(eepAdMultiIOMask1, (uint8_t)Mask);
+   EEPROM.write(eepAdMultiIOMask2, (uint8_t)(Mask >> 8));
+   EEPROM.write(eepAdMultiIOCfg1, (uint8_t)Cfg);
+   EEPROM.write(eepAdMultiIOCfg2, (uint8_t)(Cfg >> 8));
+   IO1[rwRegMultiIOCfg2] = (uint8_t)(Cfg >> 8);   // the REU size row writes this register back whole: keep its copy current
+}
+
+// A row's setting for the settings catalog, counted from its first, Off
+FLASHMEM uint8_t MultiIOGetRow(uint8_t Row)
+{
+   const IOSCfg Cfg = MultiIOSavedCfg();
+   return IOS_RowSetting(MultiIOSavedMask(Cfg), Cfg, Row) - IOSRows[Row].First;
+}
+
+FLASHMEM bool MultiIOSetRow(uint8_t Row, uint8_t Setting)
+{
+   IOSCfg  Cfg  = MultiIOSavedCfg();
+   IOSMask Mask = MultiIOSavedMask(Cfg);
+   if (!IOS_PickSetting(&Mask, &Cfg, Row, Setting)) return false;
+   MultiIOSave(Mask, Cfg);
+   if (CurrentIOHandler == IOH_TeensyROM) MultiIOLoadSaved();   // outside the menu MultiIOMask is the running program's set
+   return true;
+}
+
 // rsMultiIOChange (wRegMultiIOToggle): step one row of the set to its next setting that is offered (IOS_StepRow) and save it, so what
 // the page shows is what runs. Nothing while Special IO is Off: the page greys the rows then, and the set waits as it was.
 FLASHMEM void MultiIOChange()
@@ -376,11 +404,7 @@ FLASHMEM void MultiIOChange()
    if (IO1[rwRegNextIOHndlr] == IOH_MultiIO)
    {
       IOS_StepRow(&Mask, &Cfg, MultiIORequest);
-      EEPROM.write(eepAdMultiIOMask1, (uint8_t)Mask);
-      EEPROM.write(eepAdMultiIOMask2, (uint8_t)(Mask >> 8));
-      EEPROM.write(eepAdMultiIOCfg1, (uint8_t)Cfg);
-      EEPROM.write(eepAdMultiIOCfg2, (uint8_t)(Cfg >> 8));
-      IO1[rwRegMultiIOCfg2] = (uint8_t)(Cfg >> 8);   // the REU size row writes this register back whole: keep its copy current
+      MultiIOSave(Mask, Cfg);
       MultiIOPrintSet(PSTR("Multi IO set"), IOS_Run(Mask, Cfg), Cfg);
    }
    MultiIOMask = IOS_Run(Mask, Cfg);

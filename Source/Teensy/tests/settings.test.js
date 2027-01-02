@@ -23,7 +23,13 @@ const skip = !commandExists('c++') && !inCi && 'c++ is not on PATH';
 const RELEASE_USB_TYPE = '-DUSB_MIDI_SERIAL_KEYBOARD';   // tools/lib/usb-keyboard.mjs
 const BOARDS = {
   TR: [RELEASE_USB_TYPE],
+  'TR from the Arduino IDE': [],
   'TR+': [RELEASE_USB_TYPE, '-DFab04_REU', '-DFab04_KernalReplace', '-DFab04_Freezers', '-DFab04_BiDirReset', '-DFab04_SpecialButton'],
+};
+const ABSENT_SERVICES = {
+  TR: ['reu', 'kernal_replace'],
+  'TR from the Arduino IDE': ['reu', 'kernal_replace', 'usb_keyboard'],
+  'TR+': [],
 };
 const FLAG = { launch: 1, reboot: 2, inverted: 4, signed: 8, absent: 16 };
 const WIDTH = { word: 2, ipv4: 4, mac: 6 };
@@ -59,17 +65,12 @@ function numericCommands() {
   }).join('\n');
 }
 
-function handlerNames() {
-  const dir = path.join(COMMON, 'IO_Handlers');
-  const source = fs.readdirSync(dir).filter((file) => file.endsWith('.c')).map((file) => readSource(path.join(dir, file))).join('\n');
-  return new Map([...source.matchAll(/^stcIOHandlers IOHndlr_(\w+)\s*=\s*\{\s*"([^"]*)"/gm)].map(([, handler, name]) => [handler, name]));
-}
-
-// [enumIOHandlers name, menu name] of each handler the Settings menu can select, whatever the board
-function selectableHandlers() {
-  const names = handlerNames();
-  const list = readText(path.join(COMMON, 'IOHandlers.h')).split('stcIOHandlers* IOHandler[]')[1].split('*not* manually selectable')[0];
-  return [...list.matchAll(/&IOHndlr_(\w+),\s*\/\/(IOH_\w+)/g)].map(([, handler, id]) => [id, names.get(handler)]);
+// The part of the Multi IO handler that reads and saves the set
+function multiIOSettings() {
+  const source = readText(path.join(COMMON, 'IO_Handlers/IOH_MultiIO.c'));
+  const section = source.match(/^\/\/ ---- The saved set and the settings page [\s\S]*?(?=^\/\/ ---- )/m);
+  assert.ok(section, 'no section on the saved set');
+  return section[0];
 }
 
 const harnesses = {};
@@ -78,6 +79,7 @@ function harness(board) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-'));
   fs.writeFileSync(path.join(dir, 'settings_firmware_defs.h'), firmwareDefs());
   fs.writeFileSync(path.join(dir, 'settings_at_commands.h'), numericCommands());
+  fs.writeFileSync(path.join(dir, 'settings_multi_io.h'), multiIOSettings());
   const exe = path.join(dir, 'harness');
   const built = spawnSync('c++', [
     '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-c99-designator', ...BOARDS[board], '-I', dir, '-o', exe, HARNESS_SOURCE,
@@ -97,7 +99,14 @@ const run = (board, ...commands) => lines(board, 'run', commands.join('\n'));
 
 function size(setting) {
   if (setting.mask) return 1;
+  if (setting.type === 'service') return 4;
   return WIDTH[setting.type] ?? setting.max;
+}
+
+// A service's bits are in the two bytes of the set, then the two of its cfg
+function ownedBits(setting, byte) {
+  if (setting.type !== 'service') return setting.mask || 0xff;
+  return ((setting.services | (setting.serviceCfg << 16)) >>> (8 * byte)) & 0xff;
 }
 
 const ascii = (address, text) => [...text, '\0'].map((char, i) => [address + i, char.charCodeAt(0)]);
@@ -129,6 +138,7 @@ const DEFAULT_BYTES = {
     ...ascii(3976, 'SD:/reu.reu'),
   ],
 };
+DEFAULT_BYTES['TR from the Arduino IDE'] = DEFAULT_BYTES.TR;
 
 for (const board of Object.keys(BOARDS)) {
   test(`${board}: the defaults are the bytes v0.9 writes, and nothing else is written`, { skip }, () => {
@@ -141,7 +151,7 @@ for (const board of Object.keys(BOARDS)) {
     for (const setting of catalog(board)) {
       for (let i = 0; i < size(setting); i++) {
         for (let bit = 0; bit < 8; bit++) {
-          if (setting.mask && !(setting.mask & (1 << bit))) continue;
+          if (!(ownedBits(setting, i) & (1 << bit))) continue;
           const place = `${setting.address + i}.${bit}`;
           assert.equal(owner.get(place), undefined, `${setting.key} and ${owner.get(place)} share ${place}`);
           owner.set(place, setting.key);
@@ -165,7 +175,8 @@ for (const board of Object.keys(BOARDS)) {
   });
 
   test(`${board}: each value a setting allows reads back and changes no other setting`, { skip }, () => {
-    const scalars = catalog(board).filter(({ type }) => ['bool', 'enum', 'int', 'word'].includes(type));
+    const scalars = catalog(board).filter(({ type, flags }) =>
+      ['bool', 'enum', 'int', 'word'].includes(type) || (type === 'service' && !(flags & FLAG.absent)));
     const getAll = scalars.map(({ key }) => `get ${key}`);
     const defaults = scalars.map((setting) => setting.default);
     assert.deepEqual(run(board, ...getAll).map(Number), defaults);
@@ -193,10 +204,86 @@ for (const board of Object.keys(BOARDS)) {
   });
 }
 
-test('special_io lists every handler the menu can select, under the name the menu shows', () => {
-  const table = readSource(path.join(FIRMWARE_ROOT, 'Settings/SettingsCatalog.h')).match(/SpecialIOChoices\[\] PROGMEM =\s*\{([\s\S]*?)^\};/m)[1];
-  const rows = [...table.matchAll(/\{(IOH_\w+),\s*"\w+",\s*"([^"]*)"\}/g)].map(([, id, label]) => [id, label]);
-  assert.deepEqual(rows, selectableHandlers());
+// eepAdMultiIOMask1, Mask2, Cfg1 and Cfg2
+const SET_BYTES = [4241, 4242, 4243, 4244].map((address) => `eeprom ${address}`);
+const EEPROM_OFF = ['0', '0', '0', '0'];
+
+for (const board of Object.keys(BOARDS)) {
+  const services = () => catalog(board).filter(({ type }) => type === 'service');
+  const special = () => catalog(board).find(({ key }) => key === 'special_io');
+  const turnOn = () => `set special_io ${special().choices.find(({ key }) => key === 'on').value}`;
+
+  test(`${board}: every row of the settings page's Multi IO set has a key, with the row's settings in order`, { skip }, () => {
+    const ROWS = [0, 1, 2, 3, 4, 6, 7, 8, 9];   // 5 is reserved for TDrive
+    assert.deepEqual(services().map(({ row }) => row).sort((a, b) => a - b), ROWS);
+    for (const { key, choices, page } of services()) {
+      assert.deepEqual(choices.map(({ value }) => value), [...choices.keys()], key);
+      assert.deepEqual(choices.map(({ label }) => label), page, key);
+    }
+  });
+
+  test(`${board}: a key stores the bytes the settings page stores`, { skip }, () => {
+    for (const { key, row, choices, flags } of services()) {
+      if (flags & FLAG.absent) continue;
+      for (const { value } of choices.slice(1)) {
+        const byKey = run(board, turnOn(), `set ${key} ${value}`, ...SET_BYTES);
+        const byPage = run(board, turnOn(), ...Array(value).fill(`step ${row}`), ...SET_BYTES);
+        assert.deepEqual(byKey, ['ok', 'ok', ...byPage.slice(1)], `${key}=${value}`);
+        assert.notDeepEqual(byPage.slice(1), EEPROM_OFF, `${key}=${value}`);
+      }
+    }
+  });
+
+  test(`${board}: a service the board lacks is refused`, { skip }, () => {
+    const absent = services().filter(({ flags }) => flags & FLAG.absent).map(({ key }) => key);
+    assert.deepEqual(absent, ABSENT_SERVICES[board]);
+    for (const key of absent) assert.deepEqual(run(board, `set ${key} 1`, ...SET_BYTES), ['refused', ...EEPROM_OFF], key);
+  });
+
+  test(`${board}: special_io takes only Off and On, not a single service's handler`, { skip }, () => {
+    const allowed = special().choices.map(({ value }) => value);
+    for (let handler = 0; handler < 128; handler++) {
+      assert.deepEqual(run(board, `set special_io ${handler}`), [allowed.includes(handler) ? 'ok' : 'refused'], String(handler));
+    }
+  });
+}
+
+test('a service that cannot run beside the set is refused and the set stays', { skip }, () => {
+  assert.deepEqual(
+    run('TR+', 'set untested_io 1', 'set midi 3', 'set reu 1', 'get midi', 'get reu', 'set midi 0', 'set reu 1', 'get reu'),
+    ['ok', 'ok', 'refused', '3', '0', 'ok', 'ok', '1'],
+  );
+});
+
+test('a set no one has tested is refused until untested sets are allowed', { skip }, () => {
+  assert.deepEqual(
+    run('TR', 'set midi 1', 'set usb_mouse 1', 'get usb_mouse', 'set untested_io 1', 'set usb_mouse 1', 'get midi', 'get usb_mouse'),
+    ['ok', 'refused', '0', 'ok', 'ok', '1', '1'],
+  );
+});
+
+test('hiding untested sets clears an untested set and keeps a tested one', { skip }, () => {
+  assert.deepEqual(
+    run('TR', 'set untested_io 1', 'set midi 1', 'set untested_io 0', 'get midi',
+      'set untested_io 1', 'set usb_mouse 1', 'set untested_io 0', 'get midi', 'get usb_mouse'),
+    ['ok', 'ok', 'ok', '1', 'ok', 'ok', 'ok', '0', '0'],
+  );
+});
+
+test('untested_io and the REU size share a byte and a register without disturbing each other', { skip }, () => {
+  const { mirror } = catalog('TR+').find(({ key }) => key === 'reu_size');
+  assert.deepEqual(
+    run('TR+', 'set reu_size 14', 'set untested_io 1', 'get reu_size', `reg ${mirror}`, 'set reu_size 8', 'get untested_io', `reg ${mirror}`),
+    ['ok', 'ok', '14', String(0x8e), 'ok', '1', String(0x88)],
+  );
+});
+
+test('a key set in the menu shows on the page; set while a program runs, it leaves that program\'s set alone', { skip }, () => {
+  const ALONE = 0;   // IOH_None
+  const [, , page, inMenu, , whileRunning, mouse] = run('TR', 'set untested_io 1', 'set midi 2', 'page', 'running',
+    `handler ${ALONE}`, 'set usb_mouse 1', 'running', 'get usb_mouse');
+  assert.match(page, /^Off\|Sequential {3}\|/);
+  assert.deepEqual([inMenu, whileRunning, mouse], ['1', '1', '1']);
 });
 
 test('an inverted setting is on while its stored bit is clear', { skip }, () => {
@@ -292,13 +379,13 @@ const TYPE_TEXT = {
 
 function valueText(setting, value) {
   if (setting.type === 'bool') return value ? 'on' : 'off';
-  if (setting.type === 'enum') return `\`${setting.choices.find((choice) => choice.value === value).key}\``;
+  if (['enum', 'service'].includes(setting.type)) return `\`${setting.choices.find((choice) => choice.value === value).key}\``;
   if (['int', 'word'].includes(setting.type)) return String(value);
   return setting.text ? `\`${setting.text.trimEnd()}\`` : '';
 }
 
 function choicesText(plus, tr) {
-  if (plus.type !== 'enum') return TYPE_TEXT[plus.type](plus);
+  if (!['enum', 'service'].includes(plus.type)) return TYPE_TEXT[plus.type](plus);
   if (plus.group === 'Colors') return 'color';
   const onTR = new Set(tr.choices.map(({ key }) => key));
   return plus.choices.map(({ key }) => `\`${key}\`${onTR.has(key) || tr.flags & FLAG.absent ? '' : ' (TR+)'}`).join(', ');

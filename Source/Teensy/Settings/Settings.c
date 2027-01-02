@@ -30,6 +30,7 @@ FLASHMEM static bool IsAllowed(const SettingDef &Def, int32_t Value)
 FLASHMEM int32_t SettingGet(uint8_t Id)
 {
    const SettingDef &Def = SettingDefs[Id];
+   if (Def.Type == stService) return MultiIOGetRow(Def.ServiceRow);
    if (Def.Type == stWord)
    {
       uint16_t Word;
@@ -43,6 +44,7 @@ FLASHMEM bool SettingSet(uint8_t Id, int32_t Value)
 {
    const SettingDef &Def = SettingDefs[Id];
    if (!IsAllowed(Def, Value)) return false;
+   if (Def.Type == stService) return MultiIOSetRow(Def.ServiceRow, Value);
 
    if (Def.Type == stWord)
    {

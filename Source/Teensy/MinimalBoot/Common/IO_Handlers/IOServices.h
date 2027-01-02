@@ -30,6 +30,9 @@
 #ifndef PROGMEM   // the host tests
    #define PROGMEM
 #endif
+#ifndef FLASHMEM   // the host tests
+   #define FLASHMEM
+#endif
 
 typedef uint16_t IOSMask;      // RegMultiIOBits: a picked set (eepAdMultiIOMask1/2), or a running one (IOS_Run)
 typedef uint16_t IOSCfg;       // RegMultiIOCfgMasks (eepAdMultiIOCfg1/2)
@@ -427,23 +430,32 @@ static inline void IOS_SetRow(IOSMask *Mask, IOSCfg *Cfg, uint8_t Row, uint8_t n
    if (n || R.Bits == 0) *Cfg = (*Cfg & ~R.CfgMask) | S.Cfg;   // a row of cfg bits only (r) clears them at its first setting
 }
 
+// Row at setting n, if that leaves a set that is allowed (IOS_Allowed); false, with nothing changed, if not. Hiding untested sets
+// while the set is one clears it.
+FLASHMEM static inline bool IOS_PickSetting(IOSMask *Mask, IOSCfg *Cfg, uint8_t Row, uint8_t n)
+{
+   IOSMask m = *Mask;
+   IOSCfg  c = *Cfg;
+   IOS_SetRow(&m, &c, Row, n);
+   if (!IOS_Allowed(m, c))
+   {
+      if (Row != mrowUntested || n != 0) return false;
+      m = 0;
+   }
+   *Mask = m;
+   *Cfg = c;
+   return true;
+}
+
 // wRegMultiIOToggle: Row steps to its next setting that leaves a set that fits and is allowed (IOS_Allowed). Turning a service Off
 // can leave an untested set: then it is skipped too, so a set comes apart in tested steps.
-// Hiding untested sets while the set is one clears it.
 static inline void IOS_StepRow(IOSMask *Mask, IOSCfg *Cfg, uint8_t Row)
 {
    if (Row >= mrowNum || IOSRows[Row].Width == 0) return;   // a reserved row (TDrive) steps nowhere
    const stcIOSRow &R = IOSRows[Row];
    const uint8_t Cur = IOS_RowSetting(*Mask, *Cfg, Row) - R.First;
    for (uint8_t k = 1; k <= R.Num; k++)
-   {
-      const uint8_t n = (Cur + k) % R.Num;
-      IOSMask m = *Mask;
-      IOSCfg  c = *Cfg;
-      IOS_SetRow(&m, &c, Row, n);
-      if (IOS_Allowed(m, c)) { *Mask = m; *Cfg = c; return; }
-      if (Row == mrowUntested && n == 0) { *Mask = 0; *Cfg = c; return; }
-   }
+      if (IOS_PickSetting(Mask, Cfg, Row, (Cur + k) % R.Num)) return;
 }
 
 // True when Row could be switched on in this set: one of its settings past Off leaves an allowed set.

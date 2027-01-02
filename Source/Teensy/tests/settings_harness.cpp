@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 // settings_harness: the settings catalog over an in-memory EEPROM. settings.test.js writes
 // settings_firmware_defs.h from the firmware's own EEPROM map and colors, and settings_at_commands.h
-// from its AT commands with a numeric argument. Arguments:
+// from its AT commands with a numeric argument, and settings_multi_io.h from the part of IOH_MultiIO.c
+// that saves the Multi IO set. Arguments:
 //   catalog            one JSON object per setting
 //   defaults           "address value" for every byte SettingsWriteDefaults writes, with IO1 not allocated yet
 //   network-defaults   the same, for the network group alone
 //   run                reads commands from stdin, over an EEPROM of defaults with the IO1 registers loaded:
 //                        get <key>, set <key> <value>, eeprom <address>, poke <address> <byte>,
 //                        reg <register>, c64 <register> <byte> (what the IO1 handler and main loop do), load,
+//                        step <row> (wRegMultiIOToggle), handler <number> (the running IO handler),
+//                        running (MultiIOMask), page (rsstMultiIO's fields),
 //                        dhcptime <text>, dhcpresp <text>, mac <text> (the AT commands' argument)
 #include <cstdint>
 #include <cstdio>
@@ -18,8 +21,11 @@
 
 #define FLASHMEM
 #define PROGMEM
+#define PSTR(Text) Text
+#define IOS_HOST
 #include "settings_firmware_defs.h"
 #include "../MinimalBoot/Common/Menu_Regs.h"
+#include "../MinimalBoot/Common/IO_Handlers/IOServices.h"
 #include "../Settings/Settings.h"
 
 static constexpr int EEPROMSize = 4284;
@@ -51,6 +57,12 @@ static void EEPwriteNBuf(uint16_t addr, const uint8_t *buf, uint16_t len)
    while (len--) EEPROM.write(addr + len, buf[len]);
 }
 
+static uint8_t CurrentIOHandler = IOH_TeensyROM;
+static volatile uint8_t MultiIORequest;
+static char MultiIODescr[IOS_DescribeSize];
+static void MultiIOPrintSet(const char *, IOSMask, IOSCfg) {}
+#include "settings_multi_io.h"
+
 #include "../Settings/Settings.c"
 
 enum ATRespCode { ATRC_OK, ATRC_ERROR };
@@ -65,7 +77,7 @@ static void AddMACToRxQueueLN(const uint8_t *) {}
 static void PrintCatalog()
 {
    static const char *Groups[] = {"General", "Startup", "Hot keys", "Colors", "MIDI", "Time", "Network"};
-   static const char *Types[] = {"bool", "enum", "int", "word", "path", "drive_path", "drive_file", "ipv4", "mac"};
+   static const char *Types[] = {"bool", "enum", "int", "word", "path", "drive_path", "drive_file", "ipv4", "mac", "service"};
    for (int Id = 0; Id < NumSettings; Id++)
    {
       const SettingDef &Def = SettingDefs[Id];
@@ -79,8 +91,27 @@ static void PrintCatalog()
       for (int Num = 0; Num < Def.NumChoices; Num++)
          std::printf("%s{\"value\":%d,\"key\":\"%s\",\"label\":\"%s\"}", Num ? "," : "",
             Def.Choices[Num].Value, Def.Choices[Num].Key, Def.Choices[Num].Label);
-      std::printf("]}\n");
+      std::printf("]");
+      if (Def.Type == stService)
+      {
+         const stcIOSRow &Row = IOSRows[Def.ServiceRow];
+         std::printf(",\"row\":%d,\"services\":%d,\"serviceCfg\":%d,\"page\":[", Def.ServiceRow, Row.Bits, Row.CfgMask);
+         for (int Num = 0; Num < Row.Num; Num++) std::printf("%s\"%s\"", Num ? "," : "", IOSSettings[Row.First + Num].Label);
+         std::printf("]");
+      }
+      std::printf("}\n");
    }
+}
+
+static void PrintPage()
+{
+   const char *Field = MultiIODescr;
+   while (Field < MultiIODescr + sizeof MultiIODescr)
+   {
+      std::printf("%s|", Field);
+      Field += std::strlen(Field) + 1;
+   }
+   std::printf("\n");
 }
 
 static int IdOf(const std::string &Key)
@@ -107,6 +138,10 @@ static void Run()
       else if (Command == "dhcpresp" && std::cin >> Key) std::printf("%s\n", AT_DHCPRESP(&Key[0]) == ATRC_OK ? "ok" : "refused");
       else if (Command == "mac" && std::cin >> Key) std::printf("%s\n", AT_MAC(&Key[0]) == ATRC_OK ? "ok" : "refused");
       else if (Command == "load") SettingsLoadMirrors();
+      else if (Command == "handler" && std::cin >> Where) CurrentIOHandler = Where;
+      else if (Command == "running") std::printf("%d\n", MultiIOMask);
+      else if (Command == "page") PrintPage();
+      else if (Command == "step" && std::cin >> Where) { MultiIORequest = Where; MultiIOChange(); }
       else std::exit(2);
    }
 }
@@ -126,6 +161,7 @@ int main(int argc, char **argv)
       return 0;
    }
 
+   std::memset(Bytes + eepAdMPESettings, 0, EEPROMSize - eepAdMPESettings);   // as SetEEPDefaults does
    static uint8_t Registers[256];
    IO1 = Registers;
    SettingsLoadMirrors();

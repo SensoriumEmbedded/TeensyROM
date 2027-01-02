@@ -4,6 +4,7 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 - **Storage.** The catalog describes the EEPROM map in `Common_Defs.h`; it does not change it. Several settings share a byte, and `SettingSet()` changes only its own bits.
 - **IO1 registers.** Settings the C64 menu edits also have an IO1 register holding the same byte as EEPROM. The C64 reads and writes that register. The PHI2 interrupt only notes which register was written, and `SettingsSaveMirror()` stores it from the main loop. The interrupt reads the registers it needs and never calls the catalog, which is `FLASHMEM` code over a `PROGMEM` table.
+- **Services.** `special_io` switches Special IO Off or On, and each service of the Multi IO set has its own key ([Special_IO_Services.md](/docs/Special_IO_Services.md)). `SettingSet()` changes one row of the set, as its key on the settings page does, so it refuses a service that can't run beside the others, one the board lacks, and an untested set while `untested_io` is off. To swap two services that can't run together, turn the first off before turning the second on. Turning `untested_io` off while the set is an untested one clears the set. Services keep their settings while `special_io` is off.
 - **Text.** Keys and names are `char` arrays inside the table, not pointers: a string literal behind a pointer is placed in RAM1 even when the table is in flash.
 - **Boards.** Both boards have the same settings at the same addresses. One whose hardware a TeensyROM lacks is marked `sfAbsent` there.
 - **MinimalBoot and extensions** do not carry the catalog. They read the few EEPROM bytes they need directly.
@@ -12,8 +13,9 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 1. Place it in EEPROM: free bits of a `eepAdPwrUpDefaults` byte, or new bytes from the unused area in `InternalEEPROMmap`. Both hold zero on boards already in use, so zero has to mean the default, with `sfZeroIsDefault` if the default is not zero; otherwise the EEPROM version must change (see the version comment in `Common_Defs.h`).
 2. Add its id to `SettingId` and its entry to `SettingDefs[]`, in the same position. A text default goes in `SettingTextDefaults[]`.
-3. If the C64 edits it through a new register, add that register to the group in `IO1Hndlr_TeensyROM()` that requests `rsWriteEEPROM`.
-4. Run `UPDATE_SETTINGS_CATALOG=1 node --test Source/Teensy/tests/settings.test.js` to update the list below, then `npm test`.
+3. A Multi IO service needs no address of its own: use `ServiceSetting` with its row, and the row's settings as the choices, in the same order.
+4. If the C64 edits it through a new register, add that register to the group in `IO1Hndlr_TeensyROM()` that requests `rsWriteEEPROM`.
+5. Run `UPDATE_SETTINGS_CATALOG=1 node --test Source/Teensy/tests/settings.test.js` to update the list below, then `npm test`.
 
 ## Keys
 
@@ -24,7 +26,16 @@ Every user setting is described once, in the `SettingDefs[]` table in `Source/Te
 
 | Key | Menu name | Values | Default | Notes |
 |---|---|---|---|---|
-| `special_io` | Special IO | `none`, `swiftlink`, `swiftlink_noweb`, `midi_datel`, `midi_sequential`, `midi_passport`, `midi_namesoft`, `reu` (TR+), `kernal_replace` (TR+), `debug`, `reu_usb` (TR+), `georam`, `usb_mouse`, `usb_keyboard`, `multi_io` | `none` | per launch |
+| `special_io` | Special IO | `off`, `on` | `off` | per launch |
+| `midi` | MIDI | `off`, `datel`, `sequential`, `passport`, `namesoft` | `off` | per launch |
+| `swiftlink` | SwiftLink | `off`, `on`, `web` | `off` | per launch |
+| `reu` | REU | `off`, `on` | `off` | TR+ only, per launch |
+| `georam` | GeoRAM | `off`, `on` | `off` | per launch |
+| `usb_mouse` | USB Mouse In | `off`, `on` | `off` | per launch |
+| `kernal_replace` | Kernal Repl | `off`, `on` | `off` | TR+ only, per launch |
+| `usb_keyboard` | USB Keyboard Out | `off`, `on` | `off` | per launch |
+| `debug` | Debug | `off`, `on` | `off` | per launch |
+| `untested_io` | Untested IO combos | `off`, `on` | `off` |  |
 | `kernal_file` | Kernal replace file | file path |  | TR+ only, per launch |
 | `reu_file` | REU Pre-load/save file | file path | `SD:/reu.reu` | TR+ only, per launch |
 | `reu_size` | REU Size | `auto`, `ram_128k`, `ram_256k`, `ram_512k`, `sd_1m`, `sd_2m`, `sd_4m`, `sd_8m`, `sd_16m` | `auto` | TR+ only, per launch |

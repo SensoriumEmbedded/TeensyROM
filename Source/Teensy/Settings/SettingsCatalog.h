@@ -12,6 +12,11 @@
 #else
    #define sfNeedsKernalReplace sfAbsent
 #endif
+#ifdef USB_MIDI_SERIAL_KEYBOARD
+   #define sfNeedsUSBKeyboard 0
+#else
+   #define sfNeedsUSBKeyboard sfAbsent
+#endif
 #ifdef Fab04_Freezers
    #define sfNeedsFreezers 0
 #else
@@ -32,34 +37,38 @@
 
 static const SettingChoice SpecialIOChoices[] PROGMEM =
 {
-   {IOH_None,             "none",            "None"},
-   {IOH_Swiftlink,        "swiftlink",       "Swift-Turbo/Modem"},
-   {IOH_SwiftlinkLite,    "swiftlink_noweb", "Swift-Turbo No Web"},
-   {IOH_MIDI_Datel,       "midi_datel",      "MIDI:Datel/Siel"},
-   {IOH_MIDI_Sequential,  "midi_sequential", "MIDI:Sequential"},
-   {IOH_MIDI_Passport,    "midi_passport",   "MIDI:Passport/Sent"},
-   {IOH_MIDI_NamesoftIRQ, "midi_namesoft",   "MIDI:Namesoft IRQ"},
-#ifdef Fab04_REU
-   {IOH_REU,              "reu",             "512KB REU"},
-#endif
-#ifdef Fab04_KernalReplace
-   {IOH_KernalReplace,    "kernal_replace",  "Kernal Replace"},
-#endif
-   {IOH_Debug,            "debug",           "Debug"},
-#ifdef Fab04_REU
-   {IOH_REU_TRPage,       "reu_usb",         "REU+USB Mouse/Disk"},
-#endif
-   {IOH_GeoRAM,           "georam",          "GeoRAM"},
-   {IOH_USBMouse,         "usb_mouse",       "USB Mouse In"},
-#ifdef USB_MIDI_SERIAL_KEYBOARD
-   {IOH_UsbKbd,           "usb_keyboard",    "USB Keyboard Out"},
-#else
-   {IOH_UsbKbd,           "usb_keyboard",    "None"},
-#endif
-   {IOH_MultiIO,          "multi_io",        "Multi IO"},
+   {IOH_None,    "off", "Off"},
+   {IOH_MultiIO, "on",  "On"},
 };
-static_assert(sizeof(SpecialIOChoices)/sizeof(SpecialIOChoices[0]) == LastSelectableIOH + 1,
-              "SpecialIOChoices must list every selectable handler in enumIOHandlers");
+
+// A service's choices are the settings of its row in IOSSettings, in the same order
+static const SettingChoice OffOnChoices[] PROGMEM =
+{
+   {0, "off", "Off"},
+   {1, "on",  "On"},
+};
+
+static const SettingChoice MIDIChoices[] PROGMEM =
+{
+   {0, "off",        "Off"},
+   {1, "datel",      "Datel/Siel"},
+   {2, "sequential", "Sequential"},
+   {3, "passport",   "Passport/Sent"},
+   {4, "namesoft",   "Namesoft IRQ"},
+};
+
+static const SettingChoice SwiftLinkChoices[] PROGMEM =
+{
+   {0, "off", "Off"},
+   {1, "on",  "On"},
+   {2, "web", "Web"},
+};
+
+static const SettingChoice UntestedIOChoices[] PROGMEM =
+{
+   {0, "off", "Hide"},
+   {1, "on",  "Allow"},
+};
 
 static const SettingChoice REUSizeChoices[] PROGMEM =
 {
@@ -111,13 +120,16 @@ static const SettingChoice ColorChoices[] PROGMEM =
 };
 
 #define BoolSetting(Key, Label, Group, Flags, Mask, Mirror, EepAddr, Default) \
-   {Key, Label, Group, stBool, Flags, Mask, Mirror, EepAddr, 0, 1, Default, NULL, 0}
+   {Key, Label, Group, stBool, Flags, Mask, Mirror, EepAddr, 0, 0, 1, Default, NULL, 0}
 #define EnumSetting(Key, Label, Group, Flags, Mask, Mirror, EepAddr, Default, Table) \
-   {Key, Label, Group, stEnum, Flags, Mask, Mirror, EepAddr, 0, 0xff, Default, Table, sizeof(Table)/sizeof(Table[0])}
+   {Key, Label, Group, stEnum, Flags, Mask, Mirror, EepAddr, 0, 0, 0xff, Default, Table, sizeof(Table)/sizeof(Table[0])}
 #define IntSetting(Key, Label, Group, Type, Flags, Mask, Mirror, EepAddr, Min, Max, Default) \
-   {Key, Label, Group, Type, Flags, Mask, Mirror, EepAddr, Min, Max, Default, NULL, 0}
+   {Key, Label, Group, Type, Flags, Mask, Mirror, EepAddr, 0, Min, Max, Default, NULL, 0}
 #define BlockSetting(Key, Label, Group, Type, Flags, EepAddr, Size) \
-   {Key, Label, Group, Type, Flags, 0, NoMirror, EepAddr, 0, Size, 0, NULL, 0}
+   {Key, Label, Group, Type, Flags, 0, NoMirror, EepAddr, 0, 0, Size, 0, NULL, 0}
+// Its default, off, is the 0 that SetEEPDefaults writes to everything from eepAdMPESettings on
+#define ServiceSetting(Key, Label, Flags, Row, Table) \
+   {Key, Label, sgGeneral, stService, Flags, 0, NoMirror, eepAdMultiIOMask1, Row, 0, sizeof(Table)/sizeof(Table[0]) - 1, 0, Table, sizeof(Table)/sizeof(Table[0])}
 
 #define HotKeySetting(Num) \
    BlockSetting("hot_key_" #Num, "Hot Key #" #Num, sgHotKeys, stPath, 0, eepAdHotKeyPaths + (Num-1)*MaxPathLength, MaxPathLength)
@@ -131,6 +143,15 @@ static const SettingChoice ColorChoices[] PROGMEM =
 static const SettingDef SettingDefs[NumSettings] PROGMEM =
 {
    [stgSpecialIO]      = EnumSetting("special_io", "Special IO", sgGeneral, sfLaunch, 0xff, rwRegNextIOHndlr, eepAdNextIOHndlr, IOH_None, SpecialIOChoices),
+   [stgMIDI]           = ServiceSetting("midi", "MIDI", sfLaunch, mrowMIDI, MIDIChoices),
+   [stgSwiftLink]      = ServiceSetting("swiftlink", "SwiftLink", sfLaunch, mrowSwiftLink, SwiftLinkChoices),
+   [stgREU]            = ServiceSetting("reu", "REU", sfLaunch | sfNeedsREU, mrowREU, OffOnChoices),
+   [stgGeoRAM]         = ServiceSetting("georam", "GeoRAM", sfLaunch, mrowGeoRAM, OffOnChoices),
+   [stgUSBMouse]       = ServiceSetting("usb_mouse", "USB Mouse In", sfLaunch, mrowUSBMouse, OffOnChoices),
+   [stgKernalReplace]  = ServiceSetting("kernal_replace", "Kernal Repl", sfLaunch | sfNeedsKernalReplace, mrowKernalReplace, OffOnChoices),
+   [stgUSBKeyboard]    = ServiceSetting("usb_keyboard", "USB Keyboard Out", sfLaunch | sfNeedsUSBKeyboard, mrowUSBKbdOut, OffOnChoices),
+   [stgDebug]          = ServiceSetting("debug", "Debug", sfLaunch, mrowDebug, OffOnChoices),
+   [stgUntestedIO]     = ServiceSetting("untested_io", "Untested IO combos", 0, mrowUntested, UntestedIOChoices),
    [stgKernalFile]     = BlockSetting("kernal_file", "Kernal replace file", sgGeneral, stPath, sfLaunch | sfNeedsKernalReplace, eepAdKERNALBinName, MaxPathLength),
    [stgREUFile]        = BlockSetting("reu_file", "REU Pre-load/save file", sgGeneral, stPath, sfLaunch | sfNeedsREU, eepAdREUFilename, MaxPathLength),
    [stgREUSize]        = EnumSetting("reu_size", "REU Size", sgGeneral, sfLaunch | sfNeedsREU, rmio2RAMSizeMask, rwRegMultiIOCfg2, eepAdMultiIOCfg2, 0, REUSizeChoices),

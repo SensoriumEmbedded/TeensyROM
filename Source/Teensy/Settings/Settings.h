@@ -8,6 +8,15 @@
 enum SettingId : uint8_t  // same order as SettingDefs[]
 {
    stgSpecialIO,
+   stgMIDI,
+   stgSwiftLink,
+   stgREU,
+   stgGeoRAM,
+   stgUSBMouse,
+   stgKernalReplace,
+   stgUSBKeyboard,
+   stgDebug,
+   stgUntestedIO,
    stgKernalFile,
    stgREUFile,
    stgREUSize,
@@ -91,6 +100,7 @@ enum SettingType : uint8_t
    stDriveFile,   // RegMenuTypes drive byte, then a terminated folder and a terminated file name
    stIPv4,
    stMAC,
+   stService,     // a row of the Multi IO set (IOSRows): the value is the setting's place in the row
 };
 
 enum SettingFlags : uint8_t
@@ -121,6 +131,7 @@ struct SettingDef
    uint8_t Mask;                 // the setting's bits in its byte; 0 when it owns whole bytes
    uint8_t MirrorReg;            // the IO1 register that holds the byte, or NoMirror
    uint16_t EepAddr;
+   uint8_t ServiceRow;           // RegMultiIORows, for stService
    int32_t Min, Max;             // Max is the stored size for the path types
    int32_t Default;
    const SettingChoice *Choices;
