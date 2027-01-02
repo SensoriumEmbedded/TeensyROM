@@ -167,5 +167,5 @@ which one it uses, so folding case is what makes that question not matter.
 
     python3 tools/bench/runtests.py
 
-runs every test here, spread over one process per CPU. `python3 -m unittest discover -s
-tools/bench` runs the same tests one at a time. Neither needs a board.
+runs every test here, spread over one process per CPU, 61 at most. `python3 -m unittest
+discover -s tools/bench` runs the same tests one at a time. Neither needs a board.

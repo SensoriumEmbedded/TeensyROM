@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run the bench tests in parallel, one worker process per CPU.   runtests.py
+"""Run the bench tests in parallel, one worker process per CPU, 61 at most.   runtests.py
 
 Runs what `python3 -m unittest discover -s tools/bench` runs, and exits nonzero
 when a test fails, a test module does not import, or a worker dies.
@@ -13,7 +13,8 @@ import unittest
 from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORKERS = os.cpu_count() or 1
+MAX_WORKERS = 61  # ProcessPoolExecutor refuses more on Windows
+WORKERS = min(os.cpu_count() or 1, MAX_WORKERS)
 
 
 def flatten(suite):
