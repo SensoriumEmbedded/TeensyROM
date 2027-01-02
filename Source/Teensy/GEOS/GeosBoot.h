@@ -12,6 +12,8 @@
 #define GEOS_JUMP_COUNT      10
 #define GEOS_TYPE_BYTE       0x4e
 #define GEOS_JUMP_OPCODE     0x4c
+#define GEOS128_BANK_1_IO    0x7e     // MMU: RAM bank 1 under the I/O area
+#define GEOS128_BANK_0_IO    0x3e
 #define GEOS_AUTO_EXEC       14
 #define GEOS_SYSTEM_FILE     4
 #define GEOS_CONFIG_NAME     "CONFIG"
@@ -73,6 +75,15 @@ static inline void GeosCopyFromFlash(uint8_t *To, const uint8_t *From, size_t Si
 
 static bool GeosInDriverArea(uint16_t Address) { return Address >= GEOS_DRIVER_AREA && Address < GEOS_DRIVER_AREA + GEOS_DRIVER_SIZE; }
 
+// A jump slot Wheels has no routine for
+static const uint8_t GeosEmptySlot[] = { 0xea, 0xea, 0x60 };
+
+FLASHMEM static bool GeosIsJumpSlot(const uint8_t *Slot)
+{
+   if (!memcmp(Slot, GeosEmptySlot, sizeof GeosEmptySlot)) return true;
+   return Slot[0] == GEOS_JUMP_OPCODE && GeosInDriverArea(GeosWord(Slot + 1));
+}
+
 // Whether a stock disk driver's tables start here: the vectors and the jump slots all point into the driver, and
 // the type byte names a 1541, 1571 or 1581
 FLASHMEM static bool GeosIsDriverAt(const uint8_t *At)
@@ -85,8 +96,7 @@ FLASHMEM static bool GeosIsDriverAt(const uint8_t *At)
    }
    for (int i = 0; i < GEOS_JUMP_COUNT; i++)
    {
-      const uint8_t *Slot = At + GEOS_JUMP_SLOTS + 3 * i;
-      if (Slot[0] != GEOS_JUMP_OPCODE || !GeosInDriverArea(GeosWord(Slot + 1))) return false;
+      if (!GeosIsJumpSlot(At + GEOS_JUMP_SLOTS + 3 * i)) return false;
    }
    return Type >= 1 && Type <= 3;
 }
@@ -101,13 +111,25 @@ static int32_t GeosFindDriver(const uint8_t *Data, uint32_t Size)
    return -1;
 }
 
+// The TR's driver code, moved to run at Start in Driver
+FLASHMEM static void GeosPlaceCode(uint8_t *Driver, uint16_t Start, const struct GeosDiskDriver *With)
+{
+   uint8_t *Code = Driver + (Start - GEOS_DRIVER_AREA);
+
+   memcpy(Code, With->Code, With->Size);
+   for (uint16_t i = 0; i < With->RelocationCount; i++)
+   {
+      uint8_t *Word = Code + With->Relocations[i];
+      GeosPutWord(Word, GeosWord(Word) + Start - With->Base);
+   }
+}
+
 // The TR's driver goes over the stock driver's code from InitForIO up to ReadBlock, provided no vector or jump slot
 // it leaves alone points there, and every vector it implements is pointed at its own routines. Replaced routines
 // outside that run stay where they are, unused: GEOS 128 keeps NewDisk after ReadBlock.
 FLASHMEM static bool GeosReplaceTransport(uint8_t *Driver, const struct GeosDiskDriver *With)
 {
    uint16_t Start = GeosWord(Driver + 2 * VecInitForIO), End = GeosWord(Driver + 2 * VecReadBlock);
-   uint8_t *Code = Driver + (Start - GEOS_DRIVER_AREA);
 
    if (End <= Start || (size_t)(End - Start) < With->Size) return false;
    for (int i = VecCount; i < GEOS_VECTOR_WORDS; i++)
@@ -121,12 +143,7 @@ FLASHMEM static bool GeosReplaceTransport(uint8_t *Driver, const struct GeosDisk
       bool Repointed = i == JumpSendTSBytes || i == JumpGetDOSError || i == JumpReadLink;
       if (!Repointed && Target >= Start && Target < End) return false;
    }
-   memcpy(Code, With->Code, With->Size);
-   for (uint16_t i = 0; i < With->RelocationCount; i++)
-   {
-      uint8_t *Word = Code + With->Relocations[i];
-      GeosPutWord(Word, GeosWord(Word) + Start - With->Base);
-   }
+   GeosPlaceCode(Driver, Start, With);
    for (int i = 0; i < VecCount; i++) GeosPutWord(Driver + 2 * i, Start + With->Entries[i]);
    GeosPutWord(Driver + GEOS_JUMP_SLOTS + 3 * JumpSendTSBytes + 1, Start + With->Entries[EntrySendTSBytes]);
    GeosPutWord(Driver + GEOS_JUMP_SLOTS + 3 * JumpGetDOSError + 1, Start + With->Entries[EntryGetDOSError]);
@@ -401,7 +418,7 @@ FLASHMEM static bool GeosSetUpConfigure(struct GeosDisk *Disk, struct GeosDisk *
 // Has GEOS's stock CONFIGURE run at start-up, set up for the TR, and every other configuration file stop being
 // auto-executed, since it would look for a disk drive where the TR is. Original is the disk this one was copied
 // from, or NULL. Scratch holds CONFIGURE's records meanwhile.
-static inline bool GeosPrepareConfigure(struct GeosDisk *Disk, struct GeosDisk *Original, uint8_t *Scratch, uint32_t Capacity, bool *Changed)
+FLASHMEM static bool GeosPrepareConfigure(struct GeosDisk *Disk, struct GeosDisk *Original, uint8_t *Scratch, uint32_t Capacity, bool *Changed)
 {
    d64_dir_t Dir;
    d64_entry_t Entry;
@@ -523,23 +540,70 @@ FLASHMEM static void Geos128SetClock(uint8_t *Run, const struct GeosDate *Now)
    Date[11] = Now->Day;
 }
 
-static const struct GeosClockRun Geos128ClockRuns[] = { { Geos128StartUp, sizeof Geos128StartUp, Geos128SetClock } };
+static const struct GeosClockRun Geos128ClockRuns[] PROGMEM = { { Geos128StartUp, sizeof Geos128StartUp, Geos128SetClock } };
 
-// Sets the date and time GEOS starts with. Leaves the body as it is, and returns false, for a boot file whose
-// start-up code is not the one the target knows
-static bool GeosSetClock(uint8_t *Body, uint32_t Length, const struct GeosTarget *Target, const struct GeosDate *Now)
+// GDOS64 starts from GD.FBOOT, a PRG of its own. The run takes in the loop behind its clock code, which loads
+// A with 0 twice more: the bytes that the seconds need.
+static const uint8_t Gdos64StartDate[] PROGMEM = { 0xa9, 0x16, 0x8d, 0x16, 0x85, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0xa9, 0x01, 0x8d, 0x18, 0x85 };
+static const uint8_t Gdos64StartClock[] PROGMEM =
 {
-   for (uint8_t i = 0; i < Target->ClockRunCount; i++)
+   0xa9, 0x81, 0x8d, 0x0b, 0xdc,                   // hour 1 PM
+   0xa9, 0x00, 0x8d, 0x0a, 0xdc,                   // minute 0
+   0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,             // second and tenths 0; the tenths start the clock
+   0xa9, 0x30, 0x85, 0x01,                         // IO out
+   0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
+   0xa9, 0x00, 0x8d, 0xc5, 0x88,
+};
+
+FLASHMEM static void Gdos64SetDate(uint8_t *Run, const struct GeosDate *Now)
+{
+   Run[1] = Now->Year;
+   Run[6] = Now->Month;
+   Run[11] = Now->Day;
+}
+
+FLASHMEM static void Gdos64SetTime(uint8_t *Run, const struct GeosDate *Now)
+{
+   const uint8_t StartClock[sizeof Gdos64StartClock] =
    {
-      const struct GeosClockRun *Run = &Target->ClockRuns[i];
-      if (!GeosFindOnce(Body, Length, Run->Pattern, Run->Size)) return false;
+      0xa9, GeosTodHour(Now->Hour), 0x8d, 0x0b, 0xdc,
+      0xa9, GeosBcd(Now->Minute), 0x8d, 0x0a, 0xdc,
+      0xa9, GeosBcd(Now->Second), 0x8d, 0x09, 0xdc,
+      0xa9, 0x00, 0x8d, 0x08, 0xdc,
+      0xa0, 0x30, 0x84, 0x01,                      // by way of Y, so that A stays 0
+      0xa2, 0x06, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa,
+      0x8d, 0xc5, 0x88,
+   };
+
+   memcpy(Run, StartClock, sizeof StartClock);
+}
+
+static const struct GeosClockRun Gdos64ClockRuns[] PROGMEM =
+{
+   { Gdos64StartDate, sizeof Gdos64StartDate, Gdos64SetDate },
+   { Gdos64StartClock, sizeof Gdos64StartClock, Gdos64SetTime },
+};
+
+// Sets the date and time a GEOS starts with. Leaves the body as it is, and returns false, for a boot file whose
+// start-up code does not have each of the runs
+FLASHMEM static bool GeosSetClock(uint8_t *Body, uint32_t Length, const struct GeosClockRun *Runs, uint8_t RunCount,
+                                  const struct GeosDate *Now)
+{
+   for (uint8_t i = 0; i < RunCount; i++)
+   {
+      if (!GeosFindOnce(Body, Length, Runs[i].Pattern, Runs[i].Size)) return false;
    }
-   for (uint8_t i = 0; i < Target->ClockRunCount; i++)
+   for (uint8_t i = 0; i < RunCount; i++)
    {
-      const struct GeosClockRun *Run = &Target->ClockRuns[i];
-      Run->Set(GeosFindOnce(Body, Length, Run->Pattern, Run->Size), Now);
+      Runs[i].Set(GeosFindOnce(Body, Length, Runs[i].Pattern, Runs[i].Size), Now);
    }
    return true;
+}
+
+// Any other PRG does not have the runs, so its name does not matter
+FLASHMEM static inline bool Gdos64SetClock(uint8_t *Prg, uint32_t Length, const struct GeosDate *Now)
+{
+   return GeosSetClock(Prg, Length, Gdos64ClockRuns, sizeof Gdos64ClockRuns / sizeof Gdos64ClockRuns[0], Now);
 }
 
 // GEOS 128 leaves "CBM" and $03E4 in bank 1 at $FFF5, and the C128 kernal resumes there on every reset until the
@@ -560,24 +624,28 @@ static bool GeosBreakResetKey(struct GeosDisk *Disk, uint8_t *Image, uint32_t Le
    return true;
 }
 
+FLASHMEM static bool GeosPlaceDriver(struct GeosDisk *Disk, uint8_t *Image, uint32_t Length, uint32_t Capacity)
+{
+   int32_t Driver = GeosFindDriver(Image + 2, Length - 2);
+
+   (void)Capacity;
+   if (Driver >= 0 && GeosReplaceTransport(Image + 2 + Driver, Disk->Target->DiskDriver)) return true;
+   return GeosFail(Disk, PSTR("the boot file's disk driver is not one the TR can replace"));
+}
+
 // The boot file as GEOS starts from it, load address first: the disk driver's transport replaced, any reset key
 // broken, and the clock set to Now where the start-up code is one the target knows
 FLASHMEM static inline bool GeosBuildBootImage(struct GeosDisk *Disk, const struct GeosDate *Now, uint8_t *Out, uint32_t Capacity,
                                       uint32_t *Length, bool *ClockSet)
 {
    const struct GeosTarget *Target = Disk->Target;
-   int32_t Driver;
 
    if (!Target->BootFile) return GeosFail(Disk, PSTR("this version has no boot file to start from"));
    if (!GeosReadFile(Disk, Target->BootFile, Out, Capacity, Length)) return false;
    if (*Length < 2 + GEOS_DRIVER_SIZE) return GeosFail(Disk, PSTR("the boot file is too short"));
-   Driver = GeosFindDriver(Out + 2, *Length - 2);
-   if (Driver < 0 || !GeosReplaceTransport(Out + 2 + Driver, Target->DiskDriver))
-   {
-      return GeosFail(Disk, PSTR("the boot file's disk driver is not one the TR can replace"));
-   }
+   if (!Target->PlaceDriver(Disk, Out, *Length, Capacity)) return false;
    if (!GeosBreakResetKey(Disk, Out, *Length)) return false;
-   *ClockSet = GeosSetClock(Out + 2, *Length - 2, Target, Now);
+   *ClockSet = GeosSetClock(Out + 2, *Length - 2, Target->ClockRuns, Target->ClockRunCount, Now);
    return true;
 }
 
@@ -628,6 +696,7 @@ static inline bool GeosBuildC128Boot(struct GeosDisk *Disk, const struct GeosDat
    GeosPutWord(Roml + GEOS128_BOOT_PARAMS, Load);
    GeosPutWord(Roml + GEOS128_BOOT_PARAMS + 2, Pages);
    GeosPutWord(Roml + GEOS128_BOOT_PARAMS + 4, Disk->Target->BootEntry);
+   GeosPutWord(Roml + GEOS128_BOOT_PARAMS + 6, Disk->Target->BootMemory);
    for (size_t i = 0; i < sizeof Geos128BootPageAt / sizeof Geos128BootPageAt[0]; i++) Roml[Geos128BootPageAt[i]] = RegsPage;
    *Image = File + 2;
    *ImageSize = Length - 2;

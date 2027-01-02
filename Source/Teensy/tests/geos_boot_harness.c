@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// geos_boot_harness 64|128 IN.d81 OUT OUT.d81 [HOUR MINUTE SECOND]: builds the GEOS 64 boot PRG, or the GEOS 128 boot ROM
+// geos_boot_harness 64|128|wheels64|wheels128 IN.d81 OUT OUT.d81 [HOUR MINUTE SECOND]: builds the GEOS 64 boot PRG, or the GEOS 128 boot ROM
 // and the boot image behind it, from the disk, sets up its CONFIGURE files, sets the clock to 2026-10-21 at
 // that time (15:07:42 if not given), and writes both. Prints "changed=<0|1> clock=<0|1> mouse=<0|1>", the last whether
 // the TR mouse driver on the disk was brought up to date, and for GEOS 128
@@ -7,6 +7,8 @@
 // block device's page the GEOS 128 boot ROM is built for, beside GeoRAM if not set. ORIGINAL is the disk IN.d81 was
 // copied from. With CUT_AFTER set, the power goes at the block write after that many: OUT.d81 is the disk as it was
 // left, and the exit code is 3.
+//
+// geos_boot_harness gdos IN.prg OUT.prg HOUR MINUTE SECOND: sets the clock in a GDOS64 start program. Prints "clock=<0|1>".
 #include <stdlib.h>
 
 #include "../GEOS/GeosTargets.h"
@@ -48,18 +50,38 @@ static bool WriteBlock(void *Context, uint32_t Offset, const uint8_t *Block)
    return true;
 }
 
+static int SetGdosClock(char **argv)
+{
+   struct GeosDate Now = { 26, 10, 21, (uint8_t)atoi(argv[4]), (uint8_t)atoi(argv[5]), (uint8_t)atoi(argv[6]) };
+   FILE *File = fopen(argv[2], "rb");
+
+   if (!File) return 2;
+   Size = fread(Prg, 1, sizeof Prg, File);
+   fclose(File);
+   printf("clock=%d\n", Gdos64SetClock(Prg, Size, &Now));
+   File = fopen(argv[3], "wb");
+   fwrite(Prg, 1, Size, File);
+   fclose(File);
+   return 0;
+}
+
 int main(int argc, char **argv)
 {
+   if (argc == 7 && !strcmp(argv[1], "gdos")) return SetGdosClock(argv);
+
    struct GeosDate Now = { 26, 10, 21, 15, 7, 42 };
    static struct GeosDisk Disk, Original;
    uint32_t Length, BootSize = 0;
    const uint8_t *Boot = NULL;
+   const struct GeosLauncher *Launcher;
    const char *RegsPage = getenv("REGS_PAGE"), *OriginalPath = getenv("ORIGINAL"), *CutAfter = getenv("CUT_AFTER");
    bool Is128, Changed, Refreshed, ClockSet, Built;
    FILE *File;
 
    if ((argc != 5 && argc != 8) || !(File = fopen(argv[2], "rb"))) return 2;
-   Is128 = !strcmp(argv[1], "128");
+   Launcher = !strcmp(argv[1], "64") ? &Geos64Launcher : !strcmp(argv[1], "128") ? &Geos128Launcher
+            : !strcmp(argv[1], "wheels64") ? &Wheels64Launcher : &Wheels128Launcher;
+   Is128 = Launcher->Machine == GeosC128;
    OutPath = argv[4];
    if (CutAfter) WritesLeft = atol(CutAfter);
    if (argc == 8)
@@ -71,7 +93,7 @@ int main(int argc, char **argv)
    Size = fread(Image, 1, sizeof Image, File);
    fclose(File);
 
-   Disk.Target = Is128 ? &Geos128Launcher.Target : &Geos64Launcher.Target;
+   Disk.Target = &Launcher->Target;
    Disk.Context = Image;
    Disk.Read = ReadBlock;
    Disk.Write = WriteBlock;
@@ -85,7 +107,7 @@ int main(int argc, char **argv)
       GeosDiskOpen(&Original, fread(OriginalImage, 1, sizeof OriginalImage, File));
       fclose(File);
    }
-   Built = GeosRefreshDriver(&Disk, &Refreshed) && GeosPrepareConfigure(&Disk, OriginalPath ? &Original : NULL, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
+   Built = GeosRefreshDriver(&Disk, &Refreshed) && Disk.Target->PrepareDisk(&Disk, OriginalPath ? &Original : NULL, Prg, sizeof Prg, &Changed) && (Is128 ? GeosBuildC128Boot(&Disk, &Now, RegsPage ? (uint8_t)strtol(RegsPage, NULL, 16) : GEOS_REGS_BESIDE_GEORAM,
                                      Prg, sizeof Prg, &Boot, &BootSize, &ClockSet)
                  : GeosBuildBootPrg(&Disk, &Now, Prg, sizeof Prg, &Length, &ClockSet));
    if (!Built)

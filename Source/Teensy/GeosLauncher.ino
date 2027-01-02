@@ -119,13 +119,29 @@ FLASHMEM static bool GeosCopyFile(const char *From, const char *To)
 }
 
 // TimeLib's year() and friends run from boot with no sync provider set, so the RTC is read directly
-FLASHMEM static struct GeosDate GeosToday()
+FLASHMEM static struct GeosDate GeosDateIn(uint32_t Seconds)
 {
    int8_t Timezone = SettingGet(stgTimezone);
    tmElements_t Now;
 
-   breakTime(Teensy3Clock.get() + (int16_t)Timezone * 30 * 60, Now);
+   breakTime(Teensy3Clock.get() + Seconds + (int16_t)Timezone * 30 * 60, Now);
    return (struct GeosDate){ (uint8_t)(tmYearToCalendar(Now.Year) % 100), Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second };
+}
+
+FLASHMEM static struct GeosDate GeosToday()
+{
+   return GeosDateIn(0);
+}
+
+// From here to GDOS64's clock code takes 1.2 s, measured on an NTSC C128 in C64 mode, and the RTC is read in whole
+// seconds, which loses half of one on average
+#define GdosSecondsToClockStart 2
+
+FLASHMEM void GdosStartClock(uint8_t *Prg, uint32_t Size)
+{
+   struct GeosDate Now = GeosDateIn(GdosSecondsToClockStart);
+
+   if (Gdos64SetClock(Prg, Size, &Now)) SendMsgPrintfln(PSTR("Set the GDOS64 clock"));
 }
 
 FLASHMEM static bool GeosPatchFile(const struct GeosLauncher *Launcher, const char *Path, char *Error, size_t ErrorSize)
@@ -298,7 +314,7 @@ FLASHMEM static bool GeosStart(const struct GeosLauncher *Launcher, const char *
    GeosPath(OriginalPath, sizeof OriginalPath, Launcher, OriginalName);
    OriginalImage = SD.open(OriginalPath, FILE_READ);
    if (OriginalImage) GeosDiskOn(Launcher, &OriginalImage, &Original);
-   Built = GeosRefreshDriver(&Disk, &Changed) && GeosPrepareConfigure(&Disk, OriginalImage ? &Original : NULL, RAM_Image, RAM_ImageSize, &Changed) &&
+   Built = GeosRefreshDriver(&Disk, &Changed) && Launcher->Target.PrepareDisk(&Disk, OriginalImage ? &Original : NULL, RAM_Image, RAM_ImageSize, &Changed) &&
            (Launcher->Machine == GeosC128
          ? GeosBuildC128Boot(&Disk, &Now, GeosIOHandler() == IOH_GeoRAM ? GEOS_REGS_BESIDE_GEORAM : GEOS_REGS_BESIDE_REU, RAM_Image, RAM_ImageSize, &Boot, &Length, &ClockSet)
          : GeosBuildBootPrg(&Disk, &Now, RAM_Image, RAM_ImageSize, &Length, &ClockSet));
@@ -319,6 +335,90 @@ FLASHMEM static bool GeosStart(const struct GeosLauncher *Launcher, const char *
    return true;
 }
 
+#ifdef Fab04_REU
+FLASHMEM static bool GdosSettingsReady(const char *ReuFile)
+{
+   switch (GdosCheckSettings(GeosIOHandler() == IOH_REU_TRPage, REUSizeSetting(), ReuFile))
+   {
+      case GdosNoReu:
+         SendMsgPrintfln(PSTR("GDOS64 needs the REU. In Settings (F8),\r\npage 2, set Special IO to\r\nREU+USB Mouse/Disk"));
+         return false;
+      case GdosReuTooSmall:
+         SendMsgPrintfln(PSTR("GDOS64 needs a 16MB REU. In Settings\r\n(F8), page 2, set TR+ REU Size to\r\n16MB (SD)"));
+         return false;
+      case GdosOtherReuFile:
+         SendMsgPrintfln(PSTR("The REU file is not GDOS64's. Highlight\r\ngdos64.reu in /GDOS64 on the SD card\r\nand press Shift-R"));
+         return false;
+      case GdosReady:
+         break;
+   }
+   return true;
+}
+
+// An REU file that is missing or cut short would start as zeros, or be extended with them
+FLASHMEM static bool GdosReuFileComplete(const char *Path)
+{
+   File Reu = SD.open(Path, FILE_READ);
+   bool Complete = Reu && Reu.size() >= GDOS_REU_SIZE;
+
+   Reu.close();
+   return Complete;
+}
+
+FLASHMEM static bool GdosLoadStartFile(StructMenuItem *Item)
+{
+   File Prg = SD.open(PSTR(GDOS_FOLDER "/" GDOS_START_FILE), FILE_READ);
+   uint32_t Length = Prg ? Prg.size() : 0;
+   bool Loaded = Length > 2 && Length <= RAM_ImageSize && Prg.read(RAM_Image, Length) == Length;
+
+   Prg.close();
+   if (!Loaded) return false;
+   Item->Code_Image = RAM_Image;
+   Item->ItemType = rtFilePrg;
+   Item->Size = Length;
+   return true;
+}
+
+FLASHMEM static bool LaunchGdos(StructMenuItem *Item)
+{
+   char ReuFile[MaxPathLength];
+
+   if (!SDFullInit())
+   {
+      SendMsgPrintfln(PSTR("GDOS64 starts from the SD card.\r\nInsert the card."));
+      return false;
+   }
+   if (!SD.exists(PSTR(GDOS_FOLDER "/" GDOS_START_FILE)))
+   {
+      SendMsgPrintfln(PSTR("Copy gdos64.prg and gdos64.reu\r\nto /GDOS64 on the SD card, then\r\nselect this again. The guide, GDOS64\r\nUsage, says how to make them."));
+      return false;
+   }
+   EEPreadStr(eepAdREUFilename, ReuFile);
+   if (!GdosSettingsReady(ReuFile)) return false;
+   if (!GdosReuFileComplete(ReuFile + sizeof "SD:" - 1))
+   {
+      SendMsgPrintfln(PSTR("The REU file is missing or is not 16MB:\r\n%s"), ReuFile);
+      return false;
+   }
+   FreeCrtChips();
+   if (GdosLoadStartFile(Item)) return true;
+   SendMsgPrintfln(PSTR("gdos64.prg could not be loaded"));
+   return false;
+}
+
+static_assert(GDOS_LARGEST_RAM_REU == 1024ul << rmio2RAMSizeMaxRAM, "GDOS_LARGEST_RAM_REU is the largest REU the TR keeps in RAM");
+
+// GEOS and Wheels take the whole REU for themselves
+FLASHMEM static bool GdosReuFileInTheWay(const struct GeosLauncher *Launcher)
+{
+   char ReuFile[MaxPathLength];
+
+   EEPreadStr(eepAdREUFilename, ReuFile);
+   if (!GdosWouldBeOverwritten(GeosIOHandler() == IOH_REU_TRPage, REUSizeSetting(), ReuFile)) return false;
+   SendMsgPrintfln(PSTR("%s would write over GDOS64.\r\nChoose another REU file (Shift-R), or\r\nset TR+ REU Size to Auto (RAM)"), Launcher->Title);
+   return true;
+}
+#endif
 
 FLASHMEM bool LaunchGeos(const struct GeosLauncher *Launcher, StructMenuItem *Item)
 {
@@ -326,6 +426,9 @@ FLASHMEM bool LaunchGeos(const struct GeosLauncher *Launcher, StructMenuItem *It
    uint8_t Count, Used = 0;
    bool BootDiskFound = false;
 
+#ifdef Fab04_REU
+   if (Launcher->Machine == GeosInReu) return LaunchGdos(Item);
+#endif
    if (Launcher->Machine == GeosC128 && !HostIsC128())
    {
       SendMsgPrintfln(PSTR("%s needs a C128"), Launcher->Title);
@@ -336,6 +439,9 @@ FLASHMEM bool LaunchGeos(const struct GeosLauncher *Launcher, StructMenuItem *It
       SendMsgPrintfln(PSTR("%s starts from your boot disk\r\nimage on the SD card. Insert the card."), Launcher->Title);
       return false;
    }
+#ifdef Fab04_REU
+   if (GdosReuFileInTheWay(Launcher)) return false;
+#endif
    Count = GeosListImages(Launcher, Names);
    for (uint8_t i = 0; i < Count && !*BootName; i++)
    {

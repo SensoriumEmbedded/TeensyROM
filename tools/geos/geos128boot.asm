@@ -1,8 +1,8 @@
 ; SPDX-License-Identifier: MIT
-; A C128 function ROM that starts GEOS 128 with no drive: it pulls the boot image the firmware built through the
-; TR block device's BOOT command (docs/TR_Block_Device.md) into RAM bank 1, then enters it as GEOS's own ROM
+; A C128 function ROM that starts GEOS 128 or Wheels 128 with no drive: it pulls the boot image the firmware built through the
+; TR block device's BOOT command (docs/TR_Block_Device.md) into RAM bank 1 (Wheels: bank 0), then enters it as GEOS's own ROM
 ; loader does. geos128boot.mjs turns it into Source/Teensy/GEOS/Geos128Boot.h; build with acme.
-; The firmware fills in bootLoad, bootPages and bootEntry, and puts the block device's page in every register address.
+; The firmware fills in bootLoad, bootPages, bootEntry and bootMemory, and puts the block device's page in every register address.
 
 MMU_CR = $ff00
 MMU_RAM_SHARE = $d506
@@ -70,6 +70,7 @@ loaderRom
 bootLoad  !word 0
 bootPages !word 0
 bootEntry !word 0
+bootMemory !word BANK_1_IO       ; the MMU setting to load and enter the image under
 
 start   sei
         lda #BANK_0_IO
@@ -80,7 +81,7 @@ start   sei
         sta VIC_CONTROL
         lda #CLOCK_1MHZ
         sta VIC_CLOCK
-        lda #BANK_1_IO
+        lda bootMemory
         sta MMU_CR
         lda bootLoad
         sta dst

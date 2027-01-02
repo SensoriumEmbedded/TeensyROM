@@ -177,6 +177,18 @@ StructMenuItem dirTest_Diags[] =
 #endif
 };
 
+StructMenuItem dirDesktops[] = 
+{
+     rtDirectory, IOH_None         , (char*)UpDirString                        , NULL, 0 , //one dir level max, up Dir is always root
+     rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 64"                        , (uint8_t*)&Wheels64Launcher          , sizeof(Wheels64Launcher) ,
+     rtGEOS     , IOH_GeoRAM       , (char*)"Wheels 128                 +C128" , (uint8_t*)&Wheels128Launcher         , sizeof(Wheels128Launcher) ,
+#ifdef Fab04_REU
+     rtGEOS     , IOH_REU_TRPage   , (char*)"GDOS64"                           , (uint8_t*)&Gdos64Launcher            , sizeof(Gdos64Launcher) ,
+#endif
+};
+
 StructMenuItem dirUtilities[] = 
 {
      rtDirectory, IOH_None         , (char*)UpDirString                        , NULL, 0 , //one dir level max, up Dir is always root
@@ -196,8 +208,6 @@ StructMenuItem dirUtilities[] =
      rtFilePrg  , IOH_None         , (char*)"S.A.M.     ]RECITER   SAY\"hello\"", (uint8_t*)sam_prg                   , sizeof(sam_prg) ,
      rtFilePrg  , IOH_Swiftlink    , (char*)"Simple SwiftLink Term (dev ref)"  , (uint8_t*)SST_prg                    , sizeof(SST_prg) ,
      rtFilePrg  , IOH_TR_BASIC     , (char*)"Segment+Dot Matrix Digital Clock" , (uint8_t*)shclock_tr_prg             , sizeof(shclock_tr_prg) ,
-     rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 64"                          , (uint8_t*)&Geos64Launcher            , sizeof(Geos64Launcher) ,
-     rtGEOS     , IOH_GeoRAM       , (char*)"GEOS 128                   +C128" , (uint8_t*)&Geos128Launcher           , sizeof(Geos128Launcher) ,
 //     rtFilePrg  , IOH_Swiftlink    , (char*)"V-1541.19k.sl         +SwiftLink ", (uint8_t*)v1541wrap_prg              , sizeof(v1541wrap_prg) ,
 #ifdef USB_MIDI_SERIAL_KEYBOARD   //the tools/build-firmware.mjs USB type, not an Arduino IDE build
      rtFilePrg  , IOH_UsbKbd       , (char*)"PETSKEY: C64 keys as USB keyboard", (uint8_t*)PETSKEY_prg                , sizeof(PETSKEY_prg) ,
@@ -340,5 +350,6 @@ StructMenuItem TeensyROMMenu[] =
  /**7**/ rtDirectory, IOH_None           , (char*)"/Utilities"                       , (uint8_t*)dirUtilities               , sizeof(dirUtilities) ,
  /* 8 */ rtDirectory, IOH_None           , (char*)"/Text + PETSCII + Docs"           , (uint8_t*)dirTEXT_PETSCII            , sizeof(dirTEXT_PETSCII) ,
  /**9**/ rtDirectory, IOH_None           , (char*)"/TeensyROM Specific"              , (uint8_t*)dirTeensyROMSpecific       , sizeof(dirTeensyROMSpecific) ,
+ /* 10*/ rtDirectory, IOH_None           , (char*)"/Desktop Environments"            , (uint8_t*)dirDesktops                , sizeof(dirDesktops) ,
 };
 

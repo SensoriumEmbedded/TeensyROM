@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { Mos6502 } from '../../../tools/lib/mos6502.mjs';
 import { commandExists } from '../../../tools/lib/toolchain.mjs';
 
 const FIRMWARE_ROOT = path.resolve(import.meta.dirname, '..');
@@ -98,12 +99,14 @@ const ALARM_SELECT = 0x80;
 const TOD_TENTHS = 0xdc08;
 const TOD_HOURS = 0xdc0b;
 const PM = 0x80;
+const UNKNOWN_INDEX = 0x5a;
 
 // Runs the start-up clock code the way a 6526 takes it: writes go to the alarm while CRB selects it, and writing
 // hour 12 flips AM/PM. Returns the TOD registers it sets, tenths first; CRB and other stores land in memory.
-function runClock(code, memory = {}) {
+function runClock(code, memory = {}, crb = ALARM_SELECT) {
   let a = 0;
-  let crb = ALARM_SELECT;
+  let x = UNKNOWN_INDEX;
+  let y = UNKNOWN_INDEX;
   const tod = [];
   const write = (address, value) => {
     if (address === CRB) memory[CRB] = crb = value;
@@ -120,6 +123,13 @@ function runClock(code, memory = {}) {
     else if (op === 0xad && word === CRB) (a = crb), (pc += 3);
     else if (op === 0x8d) write(word, a), (pc += 3);
     else if (op === 0xea) pc += 1;
+    else if (op === 0xa2) (x = code[pc + 1]), (pc += 2);
+    else if (op === 0xa0) (y = code[pc + 1]), (pc += 2);
+    else if (op === 0x84) write(code[pc + 1], y), (pc += 2);
+    else if (op === 0x85) write(code[pc + 1], a), (pc += 2);
+    else if (op === 0x9d) write(word + x, a), (pc += 3);
+    else if (op === 0xca) (x = (x - 1) & 0xff), (pc += 1);
+    else if (op === 0x10) pc += 2 + (x & 0x80 ? 0 : code.readInt8(pc + 1));
     else assert.fail(`unexpected opcode $${op.toString(16)}`);
   }
   return tod;
@@ -181,16 +191,16 @@ class Disk {
     return slot;
   }
 
-  // A record's bytes, read back along its chain from the index block
+  // The image offsets of a record's sectors, along its chain from the index block
+  recordSectors(slot, i, image = this.image) {
+    const index = offsetOf(image[slot + SLOT_FIRST], image[slot + SLOT_FIRST + 1]);
+    const sectors = [offsetOf(image[index + 2 + 2 * i], image[index + 3 + 2 * i])];
+    for (let at = sectors[0]; image[at]; sectors.push(at)) at = offsetOf(image[at], image[at + 1]);
+    return sectors;
+  }
+
   record(slot, i, image = this.image) {
-    let o = offsetOf(image[slot + SLOT_FIRST], image[slot + SLOT_FIRST + 1]);
-    const chunks = [];
-    for (let at = offsetOf(image[o + 2 + 2 * i], image[o + 3 + 2 * i]); ; ) {
-      const last = !image[at];
-      chunks.push(image.subarray(at + 2, last ? at + image[at + 1] + 1 : at + SECTOR));
-      if (last) return Buffer.concat(chunks);
-      at = offsetOf(image[at], image[at + 1]);
-    }
+    return Buffer.concat(this.recordSectors(slot, i, image).map((at) => image.subarray(at + 2, image[at] ? at + SECTOR : at + image[at + 1] + 1)));
   }
 
   writeChain(data) {
@@ -334,6 +344,52 @@ test('the TOD holds noon and midnight as 12 PM and 12 AM', { skip }, () => {
       assert.deepEqual(runClock(r.prg.subarray(place, place + START_CLOCK.length)), [0x00, 0x00, 0x30, held], `${hour}:30`);
     }
   });
+});
+
+const GDOS_DATE = [0xa9, 0x16, 0x8d, 0x16, 0x85, 0xa9, 0x01, 0x8d, 0x17, 0x85, 0xa9, 0x01, 0x8d, 0x18, 0x85];
+const GDOS_CLOCK = [
+  0xa9, 0x81, 0x8d, 0x0b, 0xdc, 0xa9, 0x00, 0x8d, 0x0a, 0xdc, 0x8d, 0x09, 0xdc, 0x8d, 0x08, 0xdc,
+  0xa9, 0x30, 0x85, 0x01, 0xa2, 0x06, 0xa9, 0x00, 0x9d, 0xf1, 0x8f, 0xca, 0x10, 0xfa, 0xa9, 0x00, 0x8d, 0xc5, 0x88,
+];
+const NOP = 0xea;
+
+function setGdosClock(prg, time) {
+  let result;
+  withHarness((_launch, dir) => {
+    const [input, output] = [path.join(dir, 'in.prg'), path.join(dir, 'out.prg')];
+    fs.writeFileSync(input, prg);
+    const r = run([path.join(dir, 'harness'), 'gdos', input, output, ...time.map(String)]);
+    assert.equal(r.status, 0, r.err);
+    result = { out: r.out, prg: fs.readFileSync(output) };
+  });
+  return result;
+}
+
+test('a GDOS64 start program gets the date and time, and does the rest as before', { skip }, () => {
+  const prg = Buffer.from([0x01, 0x08, ...GDOS_CLOCK, NOP, ...GDOS_DATE, NOP]);
+  const at = 2;
+  for (const [hour, held] of [[15, PM | 0x03], [12, PM | 0x12], [0, 0x12]]) {
+    const r = setGdosClock(prg, [hour, 47, 38]);
+    assert.match(r.out, /clock=1/);
+    assert.equal(r.prg.length, prg.length);
+    const [stock, patched] = [{}, {}];
+    runClock(prg.subarray(at, at + GDOS_CLOCK.length), stock, 0);
+    const tod = runClock(r.prg.subarray(at, at + GDOS_CLOCK.length), patched, 0);
+    assert.deepEqual(tod, [0x00, 0x38, 0x47, held], `${hour}:47:38`);
+    assert.deepEqual(patched, stock);
+    const date = {};
+    runClock(r.prg.subarray(at + GDOS_CLOCK.length + 1, prg.length - 1), date);
+    assert.deepEqual(date, { 0x8516: 26, 0x8517: 10, 0x8518: 21 });
+  }
+});
+
+test('a PRG with only one of the GDOS64 runs is left alone', { skip }, () => {
+  for (const run of [GDOS_CLOCK, GDOS_DATE]) {
+    const prg = Buffer.from([0x01, 0x08, ...run]);
+    const r = setGdosClock(prg, [15, 7, 42]);
+    assert.match(r.out, /clock=0/);
+    assert.equal(r.prg.equals(prg), true);
+  }
 });
 
 test('a boot file without the known start-up code keeps the date and time it has', { skip }, () => {
@@ -878,3 +934,204 @@ for (const version of ['64', '128']) {
     });
   });
 }
+
+// Wheels 4.4 as its disks have it: Toolbox's record 0 detects drives and its record 4 is the 1581 driver, whose turbo
+// code ends the record; the boot file holds the driver of the drive it shipped for
+const WHEELS_TYPE_1581 = 3;
+const WHEELS_DRIVER_LENGTH = 2940;
+const WHEELS_EXIT_TURBO = 0x9300;
+const WHEELS_LEAVE = 0x9340;
+const WHEELS_KEEP_STATE = 0x971e;
+const WHEELS_RELEASE = 0x9755;
+const WHEELS_DETECT_AT = 3 * (SECTOR - 2) + 226;   // across two sectors, as Wheels 64 has it
+const WHEELS_TOOLBOX_LOAD = 0x0400;
+const WHEELS_DETECT = {
+  device: 0x2bbf, listen: 0x2420, cmd: 0x1333, is1541: 0x12ea, is1581: 0x1312,
+};
+const UNLISTEN = 0xffae;
+const le = (address) => [address & 0xff, address >> 8];
+const CLEAR_ALARM_LENGTH = 8;
+const WHEELS64_MAINS_CHECK = [
+  0x2c, 0x12, 0xd0, 0x10, 0xfb, 0xad, 0x12, 0xd0, 0xc9, 0x18, 0x90, 0xf9, 0xad, 0x11, 0xd0, 0x30, 0x03,
+  0xa2, 0x00, 0x2c, 0xa2, 0x01, 0x8e, 0xa6, 0x02, 0x29, 0x80, 0x8d, 0x0e, 0xdc, 0x8d, 0x0e, 0xdd,
+];
+const wheelsDate = (day, month, year) => [[day, 0x18, 0x1a], [month, 0x17, 0x19], [year, 0x16, 0x18]]
+  .flatMap(([value, low, copy]) => [0xa9, value, 0x8d, low, 0x85, 0x8d, copy, 0xc0]);
+const WHEELS = {
+  wheels64: {
+    toolbox: 'Toolbox 64', boot: 'SYSTEM1', load: 0x0b00, size: 21760, driverAt: 0x5000 - 0x0b00, shippedType: 1,
+    clock: [...START_CLOCK.slice(0, CLEAR_ALARM_LENGTH), ...WHEELS64_MAINS_CHECK, ...START_CLOCK.slice(CLEAR_ALARM_LENGTH)], beforeClock: WHEELS64_MAINS_CHECK,
+    date: wheelsDate(1, 1, 99), driver: path.join(FIRMWARE_ROOT, 'GEOS/TRDriverWheels64.h'), prefix: 'TRDriverWheels64',
+  },
+  wheels128: {
+    toolbox: 'Toolbox 128', boot: '128SYSTEM1', load: 0x2800, size: 38912, driverAt: 0x7000 - 0x2800, shippedType: 2,
+    clock: START_CLOCK, beforeClock: [],
+    date: wheelsDate(5, 12, 98), driver: path.join(FIRMWARE_ROOT, 'GEOS/TRDriverWheels128.h'), prefix: 'TRDriverWheels128',
+    resetKey: { at: 0x6ff5 - 0x2800, bytes: RESET_KEY },
+  },
+};
+
+function wheelsDriver() {
+  const driver = Buffer.alloc(WHEELS_DRIVER_LENGTH, 0xea);
+  const vectors = [0x9140, 0x9180, WHEELS_EXIT_TURBO, 0x9380, 0x93c0, 0x9400, 0x9440, 0x9480, 0x94c0, 0x9500];
+  for (let i = 0; i < 24; i++) driver.writeUInt16LE(vectors[i] ?? 0x9600 + i, 2 * i);
+  for (let i = 0; i < JUMP_COUNT; i++) driver.set([0x4c, ...le(0x9700 + i)], JUMP_SLOTS + 3 * i);
+  driver.set([0xea, 0xea, 0x60], JUMP_SLOTS + 3 * 6);
+  driver[TYPE_BYTE] = WHEELS_TYPE_1581;
+  driver.set([0x8a, 0x48, 0x20, ...le(WHEELS_LEAVE), 0x20, ...le(WHEELS_KEEP_STATE), 0x68, 0xaa, 0x60], WHEELS_EXIT_TURBO - DRIVER_AREA);
+  driver.set([0x20, 0x00, 0x93, 0xa5, 0x8e, 0x8d, 0x00, 0xdd, 0x2c, 0x00, 0xdd, 0x10, 0xfb, 0x60], WHEELS_RELEASE - DRIVER_AREA);
+  return driver;
+}
+
+function wheelsDetection() {
+  const { device, listen, cmd, is1541, is1581 } = WHEELS_DETECT;
+  const code = Buffer.alloc(0x500, 0xea);
+  code.set([
+    0xad, ...le(device), 0x20, ...le(listen), 0x30, 0x13, 0x20, 0xae, 0xff, 0x20, ...le(cmd), 0xd0, 0x0a,
+    0x20, ...le(is1541), 0xd0, 0x05, 0x20, ...le(is1581), 0xf0, 0x01, 0x60, 0x20, 0xae, 0xff, 0x20, 0xab, 0xff, 0xa9, 0x00, 0x60,
+    0xea, 0xea, 0xa9, WHEELS_TYPE_1581, 0x60,
+  ], WHEELS_DETECT_AT);
+  return code;
+}
+
+function wheelsDisk(target, { records = [wheelsDetection(), Buffer.alloc(300, 1), Buffer.alloc(300, 2), Buffer.alloc(300, 3), wheelsDriver()] } = {}) {
+  const disk = new Disk();
+  const shipped = stockDriver();
+  shipped[TYPE_BYTE] = target.shippedType;
+  const { file, body } = bootFile(shipped, [...target.clock, ...target.date], { ...target, startUpAt: START_AT_IN_BODY });
+  const toolbox = disk.addVlir(target.toolbox, records);
+  disk.addFile(target.boot, file);
+  return { disk, toolbox, records, body };
+}
+
+// What the detection of record 0 answers for a device, with drives of the given kinds on the bus: their type bytes
+function detect(code, device, drives) {
+  const ram = new Uint8Array(0x10000);
+  ram.set(code, WHEELS_TOOLBOX_LOAD);
+  ram[WHEELS_DETECT.device] = device;
+  const type = drives[device];
+  const answer = (value) => [0xa9, value, 0x60];
+  ram.set(answer(type === undefined ? 0x80 : 0), WHEELS_DETECT.listen);
+  ram.set(answer(type >= 0x10 ? type : 0), WHEELS_DETECT.cmd);
+  ram.set(answer(type === 1 || type === 2 ? type : 0), WHEELS_DETECT.is1541);
+  ram.set(answer(type === WHEELS_TYPE_1581 ? type : 0), WHEELS_DETECT.is1581);
+  for (const kernal of [UNLISTEN, 0xffab]) ram[kernal] = 0x60;
+  const at = WHEELS_TOOLBOX_LOAD + WHEELS_DETECT_AT;
+  ram.set([0x20, ...le(at)], 0x0200);
+  const cpu = new Mos6502({ read: (a) => ram[a], write: (a, v) => (ram[a] = v) });
+  let listening = false;
+  cpu.pc = 0x0200;
+  cpu.run((c) => {
+    if (c.pc === WHEELS_DETECT.listen) listening = true;
+    if (c.pc === UNLISTEN) listening = false;
+    if (c.pc === WHEELS_DETECT.cmd) assert.equal(listening, false, 'the device is let go before it is asked what it is');
+    return c.pc === 0x0203;
+  });
+  return cpu.a;
+}
+
+for (const [version, target] of Object.entries(WHEELS)) {
+  const name = version.replace('wheels', 'Wheels ');
+  const code = arrayIn(target.driver)(`${target.prefix}Code`);
+  const entries = arrayIn(target.driver)(`${target.prefix}Entries`);
+  const relocations = arrayIn(target.driver)(`${target.prefix}Relocations`);
+  const body = (r) => (version === 'wheels128' ? r.boot : r.prg.subarray(2 + target.load - BASIC_START));
+
+  test(`${name}: Toolbox's 1581 driver gets the TR transport, and the boot file that driver`, { skip }, () => {
+    withHarness((launch) => {
+      const { disk, toolbox, records, body: stock } = wheelsDisk(target);
+      const r = launch(disk, [], version);
+      assert.equal(r.status, 0, r.err);
+      assert.match(r.out, /changed=1/);
+
+      const expected = wheelsDriver();
+      const moved = Buffer.from(code);
+      for (const at of relocations) moved.writeUInt16LE(moved.readUInt16LE(at) + WHEELS_RELEASE - DRIVER_AREA, at);
+      moved.copy(expected, WHEELS_RELEASE - DRIVER_AREA);
+      expected[WHEELS_LEAVE - DRIVER_AREA] = 0x60;
+      for (const i of [0, 1, 4, 5, 6, 7, 8, 9]) expected.writeUInt16LE(WHEELS_RELEASE + entries[i], 2 * i);
+      for (const [slot, entry] of [[7, 11], [9, 12]]) expected.writeUInt16LE(WHEELS_RELEASE + entries[entry], JUMP_SLOTS + 3 * slot + 1);
+      assert.equal(disk.record(toolbox, 4, r.image).equals(expected), true, 'record 4');
+      for (const i of [1, 2, 3]) assert.equal(disk.record(toolbox, i, r.image).equals(records[i]), true, `record ${i}`);
+
+      const boot = Buffer.from(stock);
+      boot.fill(0, target.driverAt, target.driverAt + DRIVER_SIZE);
+      expected.copy(boot, target.driverAt);
+      if (target.resetKey) boot[target.resetKey.at] = 0;
+      const clockAt = START_AT_IN_BODY + target.beforeClock.length;
+      const dateAt = START_AT_IN_BODY + target.clock.length;
+      const memory = {};
+      assert.deepEqual(runClock(body(r).subarray(clockAt, dateAt), memory), [0x02, 0x42, 0x07, PM | 0x03], '3:07:42 PM');
+      assert.deepEqual(memory, { [CRB]: 0 });
+      boot.set(target.beforeClock, START_AT_IN_BODY);
+      body(r).copy(boot, clockAt, clockAt, dateAt);
+      boot.set(wheelsDate(21, 10, 26), dateAt);
+      assert.equal(body(r).equals(boot), true, 'the boot file');
+
+      const again = launch({ image: r.image }, [], version);
+      assert.match(again.out, /changed=0/);
+      assert.equal(again.image.equals(r.image), true);
+      assert.equal(again.prg.equals(r.prg), true);
+    });
+  });
+
+  test(`${name}: Toolbox finds the TR as a 1581 at device 8, and any other drive but a 1581 as before`, { skip }, () => {
+    withHarness((launch) => {
+      const { disk, toolbox, records } = wheelsDisk(target);
+      const patched = disk.record(toolbox, 0, launch(disk, [], version).image);
+      const CMD_HD = 0x20;
+      const drives = { 9: 1, 10: 2, 11: CMD_HD, 12: WHEELS_TYPE_1581 };
+      assert.deepEqual([9, 10, 11].map((d) => detect(records[0], d, drives)), [1, 2, CMD_HD], 'the stand-in detection');
+      assert.equal(detect(patched, 8, drives), WHEELS_TYPE_1581, 'with nothing on the serial bus');
+      assert.deepEqual([9, 10, 11, 12, 13].map((d) => detect(patched, d, drives)), [1, 2, CMD_HD, 0, 0]);
+    });
+  });
+
+  test(`${name}: a set-up the power cut short after any write is finished by the next launch`, { skip }, () => {
+    withHarness((launch) => {
+      const { disk } = wheelsDisk(target);
+      const whole = launch(disk, [], version).image;
+      let cuts = 0;
+      for (const { writes, image } of powerCuts(launch, disk.image, version)) {
+        const r = launch({ image }, [], version);
+        assert.equal(r.status, 0, `cut after ${writes} writes: ${r.err}`);
+        assert.equal(r.image.equals(whole), true, `cut after ${writes} writes`);
+        cuts++;
+      }
+      assert.ok(cuts > 3);
+    });
+  });
+
+  test(`${name}: a Toolbox that is not the known one is refused`, { skip }, () => {
+    withHarness((launch) => {
+      const other = (change) => {
+        const { records } = wheelsDisk(target);
+        change(records);
+        return launch(wheelsDisk(target, { records }).disk, [], version);
+      };
+      for (const [why, change, error] of [
+        ['record 4 a 1571 driver', (r) => (r[4][TYPE_BYTE] = 2), /1581 driver is not one the TR knows/],
+        ['no turbo code', (r) => r[4].fill(0xea, WHEELS_RELEASE - DRIVER_AREA), /1581 driver is not one the TR knows/],
+        ['another ExitTurbo', (r) => (r[4][WHEELS_EXIT_TURBO - DRIVER_AREA] = 0xea), /1581 driver is not one the TR knows/],
+        ['ExitTurbo leaving through code outside the driver', (r) => r[4].writeUInt16LE(0x8000, WHEELS_EXIT_TURBO - DRIVER_AREA + 3), /1581 driver is not one the TR knows/],
+        ['turbo code too short for the TR code', (r) => (r[4] = r[4].subarray(0, WHEELS_RELEASE - DRIVER_AREA + 100)), /1581 driver is not one the TR knows/],
+        ['no record 4', (r) => (r.length = 4), /Toolbox is not one the TR knows/],
+        ['no 1581 answer in reach of the detection', (r) => r[0].fill(0xea, WHEELS_DETECT_AT + 36), /detection is not one the TR knows/],
+        ['no detection', (r) => r[0].fill(0xea), /detection is not one the TR knows/],
+        ['the detection twice', (r) => (r[0] = Buffer.concat([r[0], r[0]])), /detection is not one the TR knows/],
+      ]) {
+        const r = other(change);
+        assert.equal(r.status, 1, why);
+        assert.match(r.err, error, why);
+      }
+    });
+  });
+}
+
+test('Wheels 128 is loaded and entered in RAM bank 0', { skip }, () => {
+  withHarness((launch) => {
+    const r = launch(wheelsDisk(WHEELS.wheels128).disk, [], 'wheels128');
+    assert.equal(r.status, 0, r.err);
+    assert.deepEqual([0, 2, 4, 6].map((at) => r.rom.readUInt16LE(BOOT_PARAMS + at)), [0x2800, 38912 / SECTOR, 0x2800, 0x3e]);
+  });
+});
